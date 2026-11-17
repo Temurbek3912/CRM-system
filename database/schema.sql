@@ -270,16 +270,10 @@ CREATE TABLE notifications_log (
 SET FOREIGN_KEY_CHECKS = 1;
 
 -- ---------------------------------------------------------------------
--- Начальные данные: филиал и учётная запись владельца.
--- Создаются ВСЕГДА, при обычном импорте одного этого файла — даже без
--- демо-данных (database/seed_demo.sql) войти в свежую базу будет чем.
---
--- Логин владельца: nishonova
--- Пароль:          543210
--- Обязательно смените пароль после первого входа: Настройки → Профиль.
+-- Начальные данные: только филиал.
+-- Учётной записи владельца здесь НЕТ (и пароля по умолчанию тоже): при первом
+-- открытии программы мастер /setup попросит владельца придумать логин и пароль.
 -- ---------------------------------------------------------------------
 INSERT INTO branches (id, name, city, address, phone, is_active) VALUES
   (1, 'Made in Moda', '', '', '', 1);
 
-INSERT INTO users (id, branch_id, full_name, username, phone, password_hash, role, is_active, created_at) VALUES
-  (1, 1, 'Nishonova', 'nishonova', '', '$2b$12$b7vLCwcvMjd0Ucg5soJXcOTYJfYHHYw9dYhpHcAoHoa5cP8f7pitq', 'owner', 1, NOW());

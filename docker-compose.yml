@@ -31,7 +31,7 @@ services:
         condition: service_healthy
     environment:
       QARZ_CONFIG: /app/docker/config.docker.php
-      QARZ_SEED_DEMO: "1"   # при создании пустой базы сразу загрузить демо-данные
+      QARZ_SEED_DEMO: "${QARZ_SEED_DEMO:-1}"   # 1 — при создании пустой базы загрузить демо-данные; 0 — чистая база (мастер /setup)
       TZ: Asia/Tashkent
     ports:
       - "127.0.0.1:8080:8000"

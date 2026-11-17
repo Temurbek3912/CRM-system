@@ -10,6 +10,7 @@ use App\Controllers\ReportController;
 use App\Controllers\ReturnController;
 use App\Controllers\SaleController;
 use App\Controllers\SettingsController;
+use App\Controllers\SetupController;
 use App\Core\Auth;
 use App\Core\Csrf;
 use App\Core\I18n;
@@ -48,6 +49,11 @@ $router->post('/lang/{code}', function (string $code) {
     header('Location: ' . $back);
     exit;
 });
+
+// -- Мастер первого запуска (только пока в базе нет ни одного сотрудника) ----
+$setup = new SetupController();
+$router->get('/setup', [$setup, 'show']);
+$router->post('/setup', [$setup, 'store']);
 
 // -- Авторизация -------------------------------------------------------
 $auth = new AuthController();

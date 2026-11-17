@@ -13,10 +13,13 @@
 
 SET NAMES utf8mb4;
 
--- Филиал (id=1) и владелец (nishonova) уже созданы в schema.sql —
--- здесь их не дублируем, чтобы импорт не упал на PRIMARY KEY.
+-- Филиал (id=1) уже создан в schema.sql. Демо-владелец nishonova/543210 создаётся
+-- ТОЛЬКО здесь (в рабочей установке без демо-данных владельца создаёт мастер /setup).
+-- INSERT IGNORE: если владелец с id=1 уже создан через мастер, он не перезаписывается.
+INSERT IGNORE INTO users (id, branch_id, full_name, username, phone, password_hash, role, is_active, created_at) VALUES
+  (1, 1, 'Nishonova', 'nishonova', '', '$2b$12$b7vLCwcvMjd0Ucg5soJXcOTYJfYHHYw9dYhpHcAoHoa5cP8f7pitq', 'owner', 1, NOW());
 
--- Демо-сотрудники (владелец nishonova уже создан в schema.sql)
+-- Демо-сотрудники
 INSERT INTO users (id, branch_id, full_name, username, phone, password_hash, role, is_active, created_at) VALUES
   (2, 1, 'Dilnoza Yusupova', 'dilnoza', '+998 90 111 22 33', '$2b$12$zMyjRwUOa96rnDoe8W/DY.n/m66.hDbU1oWzoBj/wqgW3HAJdLCAe', 'manager', 1, '2026-03-03 09:00:00'),
   (3, 1, 'Sardor Aliyev', 'sardor', '+998 90 777 66 55', '$2b$12$zMyjRwUOa96rnDoe8W/DY.n/m66.hDbU1oWzoBj/wqgW3HAJdLCAe', 'cashier', 1, '2026-03-03 09:00:00');
