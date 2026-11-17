@@ -108,6 +108,34 @@ $statusLabels = [
                                 <?= t('overview.remaining') ?>: <?= View::money($p['remaining']) ?>
                             </span>
                         </div>
+                        <?php if (in_array($p['status'], ['active', 'overdue'], true) && $p['overdue']['count'] > 0): ?>
+                            <div class="alert alert-danger" style="margin-bottom:10px; font-size:13px;">
+                                <?= t('debts.overdue_full', ['count' => $p['overdue']['count'], 'days' => $p['overdue']['days'], 'amount' => View::money($p['overdue']['amount'])]) ?>
+                            </div>
+                        <?php endif; ?>
+                        <?php $sched = $schedules[$p['id']] ?? []; ?>
+                        <?php if ($sched): ?>
+                            <details style="margin-bottom:10px;">
+                                <summary style="cursor:pointer; font-size:13px; color:var(--ink-secondary);"><?= t('schedule.title') ?> (<?= count($sched) ?>)</summary>
+                                <table class="data" style="margin-top:8px;">
+                                    <thead><tr><th>№</th><th><?= t('schedule.due_date') ?></th><th><?= t('schedule.amount_due') ?></th><th><?= t('schedule.amount_paid') ?></th></tr></thead>
+                                    <tbody>
+                                    <?php foreach ($sched as $row): ?>
+                                        <?php
+                                        $rowPaid = (float)$row['amount_paid'] + 0.005 >= (float)$row['amount_due'];
+                                        $rowLate = !$rowPaid && $row['due_date'] < date('Y-m-d');
+                                        ?>
+                                        <tr<?= $rowLate ? ' style="color:var(--danger);"' : '' ?>>
+                                            <td style="font-size:13px;"><?= (int)$row['seq'] ?></td>
+                                            <td style="font-size:13px;"><?= View::e(date('d.m.Y', strtotime($row['due_date']))) ?></td>
+                                            <td style="font-size:13px;"><?= View::money($row['amount_due']) ?></td>
+                                            <td style="font-size:13px;"><?= $rowPaid ? '✓' : View::money($row['amount_paid']) ?></td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                    </tbody>
+                                </table>
+                            </details>
+                        <?php endif; ?>
 
                         <?php if (in_array($p['status'], ['active', 'overdue'], true) && (float)$p['remaining'] > 0): ?>
                             <form method="post" action="/debts/<?= (int)$p['id'] ?>/pay" style="display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap; align-items:center;">
@@ -135,7 +163,7 @@ $statusLabels = [
                                     <?php foreach ($payments as $pay): ?>
                                         <tr>
                                             <td style="font-size:13px;"><?= View::e($pay['paid_at']) ?></td>
-                                            <td style="font-size:13px;"><?= View::money($pay['amount']) ?></td>
+                                            <td style="font-size:13px;"><?= View::money($pay['amount']) ?><?php if ($pay['kind'] !== 'payment'): ?> <span class="badge"><?= t('ledger.' . $pay['kind']) ?></span><?php endif; ?></td>
                                             <td style="font-size:13px;"><?= View::e($pay['received_by_name'] ?? '—') ?></td>
                                             <td style="font-size:13px; color:var(--ink-secondary);"><?= View::e($pay['note'] ?: '—') ?></td>
                                         </tr>

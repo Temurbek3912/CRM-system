@@ -28,6 +28,10 @@ use App\Core\View;
 </head>
 <body>
 <div>
+    <?php if (!empty($_SESSION['flash_success'])): ?>
+        <div class="alert alert-success no-print" role="status" style="max-width:320px;"><?= Icon::svg('check') ?> <?= View::e($_SESSION['flash_success']) ?></div>
+        <?php unset($_SESSION['flash_success']); ?>
+    <?php endif; ?>
     <div class="receipt">
         <img src="/assets/img/logo.gif" alt="" style="display:block; max-width:140px; margin:0 auto 10px;">
         <h2><?= t('sales.receipt') ?> <?= View::e($sale['receipt_number']) ?></h2>
@@ -81,6 +85,18 @@ use App\Core\View;
                 <p style="margin:0 0 4px;"><strong><?= t('sales.installment_for', ['months' => (int)$plan['months']]) ?></strong></p>
                 <p style="margin:0;"><?= t('sales.down_payment') ?>: <?= View::money($plan['down_payment']) ?></p>
                 <p style="margin:0;"><?= t('sales.monthly') ?>: <?= View::money($plan['monthly_amount']) ?></p>
+                <?php if (!empty($schedule)): ?>
+                    <p style="margin:8px 0 2px;"><strong><?= t('schedule.title') ?></strong></p>
+                    <table style="width:100%; font-size:12.5px;">
+                        <?php foreach ($schedule as $row): ?>
+                            <tr>
+                                <td><?= (int)$row['seq'] ?>.</td>
+                                <td><?= View::e(date('d.m.Y', strtotime($row['due_date']))) ?></td>
+                                <td style="text-align:right;"><?= number_format((float)$row['amount_due'], 0, '.', ' ') ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </table>
+                <?php endif; ?>
             </div>
         <?php endif; ?>
 
@@ -89,7 +105,9 @@ use App\Core\View;
 
     <div class="toolbar no-print">
         <button class="btn btn-primary" onclick="window.print()"><?= Icon::svg('printer') ?> <?= t('common.print') ?></button>
-        <a href="/sales/<?= (int)$sale['id'] ?>/return" class="btn btn-ghost"><?= Icon::svg('undo') ?> <?= t('sales.make_return') ?></a>
+        <?php if (\App\Core\Auth::role() !== 'cashier'): ?>
+            <a href="/sales/<?= (int)$sale['id'] ?>/return" class="btn btn-ghost"><?= Icon::svg('undo') ?> <?= t('sales.make_return') ?></a>
+        <?php endif; ?>
         <a href="/sales" class="btn btn-ghost"><?= t('sales.back_to_list') ?></a>
     </div>
 </div>

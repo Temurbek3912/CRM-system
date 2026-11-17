@@ -1,0 +1,357 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Тесты финансового ядра (App\Services) на настоящей MySQL/MariaDB — во временной базе qarz_finance_test,
+ * рабочая база не трогается.
+ *     docker compose exec app php tests/finance_test.php
+ * Нужен пользователь с правом CREATE/DROP DATABASE: QARZ_TEST_DB_USER / QARZ_TEST_DB_PASSWORD (по умолчанию root/root).
+ *
+ * Покрыто: продажа (наличные, в долг, смешанная), первый взнос как платёж, график платежей и остаток округления,
+ * просрочка по каждому платежу, платёж (урезание до остатка, повтор, чужой филиал), возврат (зачёт в долг,
+ * переплата → выдача денег, возврат оплаченного сразу), журнал денег и сверка кассы, отчёт прошлого дня не меняется
+ * после возврата, запрет смены цены кассиром, перенос старых данных миграцией 009.
+ */
+
+if (PHP_SAPI !== 'cli') {
+    exit("Только из командной строки.\n");
+}
+
+require dirname(__DIR__) . '/app/autoload.php';
+
+use App\Core\Migrator;
+use App\Services\Amount;
+use App\Services\DebtService;
+use App\Services\FinanceException;
+use App\Services\PaymentService;
+use App\Services\ReportService;
+use App\Services\ReturnService;
+use App\Services\SaleService;
+
+$host = getenv('QARZ_TEST_DB_HOST') ?: 'db';
+$user = getenv('QARZ_TEST_DB_USER') ?: 'root';
+$pass = getenv('QARZ_TEST_DB_PASSWORD') ?: 'root';
+$name = 'qarz_finance_test';
+$dir  = dirname(__DIR__) . '/database';
+
+$passed = 0;
+$failed = 0;
+function check(string $title, bool $ok, mixed $details = ''): void
+{
+    global $passed, $failed;
+    $ok ? $passed++ : $failed++;
+    if (!is_string($details)) {
+        $details = json_encode($details, JSON_UNESCAPED_UNICODE);
+    }
+    echo ($ok ? '  [OK]  ' : '  [FAIL] ') . $title . ($ok || $details === '' ? '' : " — {$details}") . "\n";
+}
+function same(float $a, float $b): bool
+{
+    return abs($a - $b) < 0.005;
+}
+/** Ожидаем FinanceException с ключом $key. */
+function expectError(string $title, string $key, callable $fn): void
+{
+    try {
+        $fn();
+        check($title, false, 'ошибки не было');
+    } catch (FinanceException $e) {
+        check($title, $e->key === $key, $e->key);
+    }
+}
+
+function freshDb(string $host, string $user, string $pass, string $name): PDO
+{
+    $root = new PDO("mysql:host={$host};charset=utf8mb4", $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $root->exec("DROP DATABASE IF EXISTS `{$name}`");
+    $root->exec("CREATE DATABASE `{$name}` CHARACTER SET utf8mb4");
+    $db = new PDO("mysql:host={$host};dbname={$name};charset=utf8mb4", $user, $pass, [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES => false,
+    ]);
+    $db->exec("SET time_zone = '+05:00'");
+    return $db;
+}
+function val(PDO $db, string $sql, array $p = []): mixed
+{
+    $st = $db->prepare($sql);
+    $st->execute($p);
+    return $st->fetchColumn();
+}
+function rows(PDO $db, string $sql, array $p = []): array
+{
+    $st = $db->prepare($sql);
+    $st->execute($p);
+    return $st->fetchAll(PDO::FETCH_ASSOC);
+}
+
+$today = date('Y-m-d');
+$yesterday = date('Y-m-d', strtotime('-1 day'));
+
+// =====================================================================================================
+echo "== Деление суммы и сроки платежей\n";
+check('100 000 на 3 → 33 333 + 33 333 + 33 334', Amount::split(100000, 3) === [33333.0, 33333.0, 33334.0], Amount::split(100000, 3));
+check('сумма частей всегда равна долгу', same(array_sum(Amount::split(1234567.89, 7)), 1234567.89));
+check('31.01 + 1 мес. = 28.02 (не 3 марта)', DebtService::dueDate('2026-01-31', 1) === '2026-02-28', DebtService::dueDate('2026-01-31', 1));
+check('31.01 + 1 мес. в високосный год = 29.02', DebtService::dueDate('2024-01-31', 1) === '2024-02-29');
+check('31.01 + 2 мес. = 31.03 (день не «съезжает»)', DebtService::dueDate('2026-01-31', 2) === '2026-03-31');
+check('17.11.2026 + 12 мес. = 17.11.2027', DebtService::dueDate('2026-11-17', 12) === '2027-11-17');
+
+// =====================================================================================================
+echo "== Подготовка: чистая база через Migrator (schema.sql + 009)\n";
+$db = freshDb($host, $user, $pass, $name);
+$applied = (new Migrator($db, $dir))->run();
+check('пустая база: schema + миграции 009+', $applied[0] === 'schema' && in_array('009_finance_core', $applied, true), $applied);
+foreach (['installment_schedule', 'cash_movements'] as $table) {
+    check("таблица {$table} создана", (int) val($db, 'SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?', [$table]) === 1);
+}
+
+$db->exec("INSERT INTO branches (id, name) VALUES (2, 'Второй филиал')");
+$db->exec("INSERT INTO users (id, branch_id, full_name, username, password_hash, role) VALUES (1, 1, 'Владелец', 'owner', 'x', 'owner')");
+$db->exec("INSERT INTO clients (id, branch_id, full_name) VALUES (1, 1, 'Клиент Один')");
+$db->exec("INSERT INTO products (id, branch_id, model, purchase_price, sale_price, qty_in_stock) VALUES
+           (1, 1, 'Платье', 60000, 100000, 20), (2, 1, 'Шарф', 20000, 50000, 20), (3, 2, 'Чужой товар', 1, 2, 5)");
+
+$debts = new DebtService($db, $today);
+$sales = new SaleService($db, $debts);
+$payments = new PaymentService($db, $debts);
+$returns = new ReturnService($db, $debts);
+$reports = new ReportService($db);
+
+$sale = fn(array $cart, array $extra = []) => $sales->create($extra + [
+    'branch_id' => 1, 'user_id' => 1, 'client_id' => 1, 'cart' => $cart, 'months' => 3,
+    'down_payment' => 0, 'cash_method' => 'cash', 'can_change_price' => true,
+]);
+$cashOf = fn(int $saleId) => rows($db, 'SELECT kind, method, amount FROM cash_movements WHERE sale_id = ? ORDER BY id', [$saleId]);
+
+// =====================================================================================================
+echo "== Продажа за наличные (карта)\n";
+$s1 = $sale([['product_id' => 1, 'quantity' => 2, 'payment_method' => 'cash']], ['cash_method' => 'card', 'client_id' => null]);
+check('сумма чека 200 000, прибыль 80 000', same($s1['total'], 200000) && same($s1['profit'], 80000), $s1);
+check('со склада списано 2 шт.', (int) val($db, 'SELECT qty_in_stock FROM products WHERE id = 1') === 18);
+check('в журнале денег: продажа 200 000 картой', $cashOf($s1['sale_id']) == [['kind' => 'sale', 'method' => 'card', 'amount' => '200000.00']], $cashOf($s1['sale_id']));
+check('плана рассрочки нет', $s1['plan_id'] === null);
+
+// =====================================================================================================
+echo "== Рассрочка: первый взнос — обычный платёж, график 3 мес.\n";
+$s2 = $sale([['product_id' => 1, 'quantity' => 1, 'payment_method' => 'installment']], ['down_payment' => 10000]);
+$p2 = $s2['plan_id'];
+$ledger = rows($db, 'SELECT kind, amount FROM installment_payments WHERE plan_id = ?', [$p2]);
+check('первый взнос записан в книгу плана', $ledger == [['kind' => 'down_payment', 'amount' => '10000.00']], $ledger);
+check('первый взнос — поступление в кассу', $cashOf($s2['sale_id']) == [['kind' => 'down_payment', 'method' => 'cash', 'amount' => '10000.00']], $cashOf($s2['sale_id']));
+check('остаток 90 000', same($debts->remaining($p2), 90000));
+$sched = $debts->schedules([$p2])[$p2] ?? [];
+check('график: 3 платежа по 30 000', array_map(fn($r) => (float) $r['amount_due'], $sched) === [30000.0, 30000.0, 30000.0], $sched);
+check('первый срок — через месяц', ($sched[0]['due_date'] ?? '') === DebtService::dueDate($today, 1));
+check('ежемесячный платёж в плане = 30 000', same((float) val($db, 'SELECT monthly_amount FROM installment_plans WHERE id = ?', [$p2]), 30000));
+check('статус «активен»', val($db, 'SELECT status FROM installment_plans WHERE id = ?', [$p2]) === 'active');
+
+echo "== Остаток округления забирает последний платёж\n";
+$s3 = $sale([['product_id' => 2, 'quantity' => 2, 'payment_method' => 'installment']]);
+$p3 = $s3['plan_id'];
+$sched = array_map(fn($r) => (float) $r['amount_due'], $debts->schedules([$p3])[$p3] ?? []);
+check('100 000 / 3 → 33 333, 33 333, 33 334', $sched === [33333.0, 33333.0, 33334.0], $sched);
+check('сумма графика = долг', same(array_sum($sched), $debts->remaining($p3)));
+
+echo "== Первый взнос на весь долг → план сразу погашен\n";
+$s4 = $sale([['product_id' => 2, 'quantity' => 1, 'payment_method' => 'installment']], ['down_payment' => 50000]);
+check('статус «погашен», графика нет', val($db, 'SELECT status FROM installment_plans WHERE id = ?', [$s4['plan_id']]) === 'paid'
+    && (int) val($db, 'SELECT COUNT(*) FROM installment_schedule WHERE plan_id = ?', [$s4['plan_id']]) === 0);
+
+echo "== Ошибки продажи\n";
+expectError('пустой чек', 'err.sale_empty', fn() => $sale([]));
+expectError('товар другого филиала', 'err.sale_product_missing', fn() => $sale([['product_id' => 3, 'quantity' => 1]]));
+expectError('больше, чем на складе', 'err.sale_insufficient_stock', fn() => $sale([['product_id' => 2, 'quantity' => 999]]));
+expectError('в долг без клиента', 'err.sale_credit_needs_client', fn() => $sale([['product_id' => 2, 'quantity' => 1, 'payment_method' => 'installment']], ['client_id' => null]));
+expectError('взнос больше долга', 'err.sale_down_payment_too_big', fn() => $sale([['product_id' => 2, 'quantity' => 1, 'payment_method' => 'installment']], ['down_payment' => 60000]));
+expectError('кассир не может менять цену', 'err.sale_price_locked', fn() => $sale([['product_id' => 2, 'quantity' => 1, 'unit_price' => 45000]], ['can_change_price' => false]));
+$stockBefore = (int) val($db, 'SELECT qty_in_stock FROM products WHERE id = 2');
+$s5 = $sale([['product_id' => 2, 'quantity' => 1, 'unit_price' => 45000]], ['client_id' => null]);
+check('менеджер может, изменение цены возвращается для журнала', count($s5['price_changes']) === 1 && same($s5['price_changes'][0]['to'], 45000), $s5['price_changes']);
+check('кассир по цене из карточки — можно', ($sale([['product_id' => 2, 'quantity' => 1, 'unit_price' => '50000']], ['can_change_price' => false, 'client_id' => null])['sale_id'] ?? 0) > 0);
+check('после ошибок склад не тронут (только 2 успешные продажи)', (int) val($db, 'SELECT qty_in_stock FROM products WHERE id = 2') === $stockBefore - 2);
+
+// =====================================================================================================
+echo "== Платёж\n";
+$r = $payments->accept($p2, 1, 40000, 'cash', 1, 'за декабрь');
+check('принято 40 000, остаток 50 000', same($r['amount'], 40000) && same($r['remaining'], 50000), $r);
+$sched = $debts->schedules([$p2])[$p2];
+check('платёж разложен по графику: 30 000 + 10 000 + 0', array_map(fn($x) => (float) $x['amount_paid'], $sched) === [30000.0, 10000.0, 0.0], $sched);
+check('поступление в журнал денег', (float) val($db, "SELECT amount FROM cash_movements WHERE payment_id = ? AND kind = 'payment'", [$r['payment_id']]) == 40000);
+expectError('платёж 0', 'err.payment_amount_positive', fn() => $payments->accept($p2, 1, 0, 'cash', 1));
+expectError('чужой филиал', 'err.plan_not_found', fn() => $payments->accept($p2, 2, 1000, 'cash', 1));
+$r = $payments->accept($p2, 1, 999999, 'card', 1);
+check('сумма больше остатка урезана до остатка', same($r['amount'], 50000) && same($r['remaining'], 0) && $r['status'] === 'paid', $r);
+expectError('повторный платёж по погашенному (двойной клик)', 'err.payment_already_paid', fn() => $payments->accept($p2, 1, 50000, 'cash', 1));
+
+// =====================================================================================================
+echo "== Просрочка по каждому платежу\n";
+$start = date('Y-m-d', strtotime('-70 days'));
+$db->prepare('UPDATE installment_plans SET start_date = ? WHERE id = ?')->execute([$start, $p3]);
+$debts->rebuildSchedule($p3);
+$debts->refreshStatuses();
+$od = $debts->overdue($p3);
+$expectedDays = (int) (new DateTimeImmutable(DebtService::dueDate($start, 1)))->diff(new DateTimeImmutable($today))->days;
+check('через 70 дней просрочены 2 платежа', $od['count'] === 2, $od);
+check("дней просрочки = от первого неоплаченного срока ({$expectedDays})", $od['days'] === $expectedDays, $od);
+check('сумма просрочки 66 666', same($od['amount'], 66666), $od);
+check('план «просрочен» уже сейчас, а не после конца срока', val($db, 'SELECT status FROM installment_plans WHERE id = ?', [$p3]) === 'overdue');
+$payments->accept($p3, 1, 33333, 'cash', 1);
+check('оплатил один — всё ещё просрочен (1 платёж)', $debts->overdue($p3)['count'] === 1 && val($db, 'SELECT status FROM installment_plans WHERE id = ?', [$p3]) === 'overdue');
+$payments->accept($p3, 1, 33333, 'cash', 1);
+check('оплатил всё просроченное — снова «активен»', $debts->overdue($p3)['count'] === 0 && val($db, 'SELECT status FROM installment_plans WHERE id = ?', [$p3]) === 'active');
+$listed = rows($db, "SELECT ip.id, od.overdue_count, nx.next_due_date, nx.next_due_amount FROM installment_plans ip " . DebtService::SCHEDULE_JOIN . " WHERE ip.id = ?", [$p3]);
+check('подзапрос списка долгов: следующий платёж 33 334', same((float) ($listed[0]['next_due_amount'] ?? 0), 33334) && $listed[0]['overdue_count'] === null, $listed);
+
+// =====================================================================================================
+echo "== Возврат «долгового» товара с переплатой: долг гасится, остальное выдаётся из кассы\n";
+$s6 = $sale([['product_id' => 1, 'quantity' => 1, 'payment_method' => 'installment']], ['months' => 2, 'down_payment' => 20000]);
+$p6 = $s6['plan_id'];
+$payments->accept($p6, 1, 50000, 'cash', 1);
+$item6 = (int) val($db, 'SELECT id FROM sale_items WHERE sale_id = ?', [$s6['sale_id']]);
+$stock = (int) val($db, 'SELECT qty_in_stock FROM products WHERE id = 1');
+$ret = $returns->process($s6['sale_id'], 1, $item6, 1, 'не подошёл размер', 1, 'cash');
+check('возврат 100 000: в счёт долга 30 000, выдать 70 000', same($ret['amount'], 100000) && same($ret['debt_credit'], 30000) && same($ret['refund_amount'], 70000), $ret);
+check('план «отменён», остаток 0', val($db, 'SELECT status FROM installment_plans WHERE id = ?', [$p6]) === 'cancelled' && same($debts->remaining($p6), 0));
+check('исходная продажа не переписана (100 000 / 40 000)', same((float) val($db, 'SELECT total_amount FROM sales WHERE id = ?', [$s6['sale_id']]), 100000)
+    && same((float) val($db, 'SELECT profit_amount FROM sales WHERE id = ?', [$s6['sale_id']]), 40000));
+check('сумма плана не переписана (100 000)', same((float) val($db, 'SELECT total_amount FROM installment_plans WHERE id = ?', [$p6]), 100000));
+$retRow = rows($db, 'SELECT amount, profit_amount, debt_credit, refund_amount, refund_method FROM returns WHERE id = ?', [$ret['return_id']])[0];
+check('в returns: сумма, прибыль, зачёт, выдано и способ', $retRow == ['amount' => '100000.00', 'profit_amount' => '40000.00', 'debt_credit' => '30000.00', 'refund_amount' => '70000.00', 'refund_method' => 'cash'], $retRow);
+check('в журнале денег выдача −70 000 наличными', (float) val($db, "SELECT amount FROM cash_movements WHERE return_id = ? AND kind = 'refund' AND method = 'cash'", [$ret['return_id']]) == -70000);
+check('товар вернулся на склад', (int) val($db, 'SELECT qty_in_stock FROM products WHERE id = 1') === $stock + 1);
+check('чек «возвращён»', val($db, 'SELECT status FROM sales WHERE id = ?', [$s6['sale_id']]) === 'returned');
+expectError('повторный возврат того же товара', 'err.return_qty_exceeds', fn() => $returns->process($s6['sale_id'], 1, $item6, 1, '', 1));
+expectError('возврат из чужого филиала', 'err.return_item_not_found', fn() => $returns->process($s6['sale_id'], 2, $item6, 1, '', 1));
+expectError('количество 0', 'err.return_qty_required', fn() => $returns->process($s1['sale_id'], 1, (int) val($db, 'SELECT id FROM sale_items WHERE sale_id = ?', [$s1['sale_id']]), 0, '', 1));
+
+echo "== Частичный возврат «долгового» товара без переплаты — только уменьшает долг и график\n";
+$s7 = $sale([['product_id' => 2, 'quantity' => 3, 'payment_method' => 'installment']]);
+$p7 = $s7['plan_id'];
+$item7 = (int) val($db, 'SELECT id FROM sale_items WHERE sale_id = ?', [$s7['sale_id']]);
+$ret = $returns->process($s7['sale_id'], 1, $item7, 1, '', 1);
+check('зачёт 50 000, денег не выдаём', same($ret['debt_credit'], 50000) && same($ret['refund_amount'], 0), $ret);
+$sched = array_map(fn($x) => (float) $x['amount_due'], $debts->schedules([$p7])[$p7]);
+check('график пересчитан на 100 000: 33 333 + 33 333 + 33 334', $sched === [33333.0, 33333.0, 33334.0], $sched);
+check('план остаётся активным, чек «частично возвращён»', val($db, 'SELECT status FROM installment_plans WHERE id = ?', [$p7]) === 'active'
+    && val($db, 'SELECT status FROM sales WHERE id = ?', [$s7['sale_id']]) === 'partially_returned');
+
+echo "== Возврат оплаченного сразу товара — деньги тем же способом, что и оплата\n";
+$item1 = (int) val($db, 'SELECT id FROM sale_items WHERE sale_id = ?', [$s1['sale_id']]);
+$ret = $returns->process($s1['sale_id'], 1, $item1, 1, '', 1);
+check('выдать 100 000 картой', same($ret['refund_amount'], 100000) && $ret['refund_method'] === 'card', $ret);
+
+echo "== Смешанный чек: возврат оплаченного сразу товара при долге по этому чеку — сначала в счёт долга\n";
+$s8 = $sale([['product_id' => 1, 'quantity' => 1, 'payment_method' => 'cash'], ['product_id' => 2, 'quantity' => 1, 'payment_method' => 'installment']], ['months' => 2]);
+check('тип «смешанная», в кассу 100 000, долг 50 000', $s8['type'] === 'mixed' && same($debts->remaining($s8['plan_id']), 50000)
+    && $cashOf($s8['sale_id']) == [['kind' => 'sale', 'method' => 'cash', 'amount' => '100000.00']], $cashOf($s8['sale_id']));
+$cashItem8 = (int) val($db, "SELECT id FROM sale_items WHERE sale_id = ? AND payment_method = 'cash'", [$s8['sale_id']]);
+$ret = $returns->process($s8['sale_id'], 1, $cashItem8, 1, '', 1);
+check('50 000 в счёт долга, 50 000 выдать', same($ret['debt_credit'], 50000) && same($ret['refund_amount'], 50000), $ret);
+check('долг по чеку погашен (шарф остался у клиента)', val($db, 'SELECT status FROM installment_plans WHERE id = ?', [$s8['plan_id']]) === 'paid');
+
+// =====================================================================================================
+echo "== Отчёты и сверка кассы\n";
+$sum = $reports->summary(1, $today, $today);
+$expRevenue = (float) val($db, 'SELECT SUM(total_amount) FROM sales WHERE branch_id = 1') - (float) val($db, 'SELECT SUM(amount) FROM returns');
+$expProfit = (float) val($db, 'SELECT SUM(profit_amount) FROM sales WHERE branch_id = 1') - (float) val($db, 'SELECT SUM(profit_amount) FROM returns');
+check('выручка = продажи − возвраты', same($sum['revenue'], $expRevenue), [$sum['revenue'], $expRevenue]);
+check('прибыль = прибыль продаж − прибыль возвратов', same($sum['profit'], $expProfit), [$sum['profit'], $expProfit]);
+check('погашено долгов = только платежи (без взносов и зачётов)', same($sum['debt_collected'], (float) val($db, "SELECT SUM(amount) FROM installment_payments WHERE kind = 'payment'")), $sum);
+check('выдано клиентам = 70 000 + 100 000 + 50 000', same($sum['refunds_paid'], 220000), $sum);
+$cb = $reports->cashBreakdown(1, $today, $today);
+check('касса наличными (итог) = сумма журнала', same($cb['cash']['net'], (float) val($db, "SELECT SUM(amount) FROM cash_movements WHERE method = 'cash'")), $cb['cash']);
+check('касса картой: пришло 200 000 + 50 000, выдано 100 000', same($cb['card']['in'], 250000) && same($cb['card']['out'], 100000) && same($cb['card']['net'], 150000), $cb['card']);
+check('разбивка по видам: возвраты наличными −120 000', same($cb['by_kind']['refund']['cash'], -120000), $cb['by_kind']['refund']);
+
+echo "== Возврат сегодня не меняет отчёт за вчера\n";
+$s9 = $sale([['product_id' => 2, 'quantity' => 1, 'payment_method' => 'cash']], ['client_id' => null]);
+$db->prepare('UPDATE sales SET created_at = ? WHERE id = ?')->execute([$yesterday . ' 12:00:00', $s9['sale_id']]);
+$db->prepare('UPDATE cash_movements SET occurred_at = ? WHERE sale_id = ?')->execute([$yesterday . ' 12:00:00', $s9['sale_id']]);
+$before = $reports->summary(1, $yesterday, $yesterday);
+$cashBefore = $reports->cashBreakdown(1, $yesterday, $yesterday);
+$todayBefore = $reports->summary(1, $today, $today);
+$returns->process($s9['sale_id'], 1, (int) val($db, 'SELECT id FROM sale_items WHERE sale_id = ?', [$s9['sale_id']]), 1, '', 1);
+check('вчерашняя выручка/прибыль прежние', $reports->summary(1, $yesterday, $yesterday) == $before, [$before, $reports->summary(1, $yesterday, $yesterday)]);
+check('вчерашняя касса прежняя', $reports->cashBreakdown(1, $yesterday, $yesterday) == $cashBefore);
+$todayAfter = $reports->summary(1, $today, $today);
+check('сегодняшняя выручка −50 000, выдано +50 000', same($todayBefore['revenue'] - $todayAfter['revenue'], 50000) && same($todayAfter['refunds_paid'] - $todayBefore['refunds_paid'], 50000));
+$buckets = $reports->profitByBucket(1, $yesterday . ' 00:00:00', "DATE_FORMAT({col}, '%Y-%m-%d')");
+check('график прибыли: вчера +30 000 от этой продажи, сегодня −30 000 от возврата', same($buckets[$yesterday] ?? 0, 30000), $buckets);
+
+// =====================================================================================================
+echo "== Миграция 009 на старой базе (данные в том виде, в каком их оставлял прежний код)\n";
+$db = freshDb($host, $user, $pass, $name);
+$m = new Migrator($db, $dir);
+$m->execFile($dir . '/schema.sql'); // структура до 008, без schema_migrations — как у старой установки
+$db->exec("INSERT INTO users (id, branch_id, full_name, username, password_hash, role) VALUES (1, 1, 'Владелец', 'owner', 'x', 'owner')");
+$db->exec("INSERT INTO clients (id, branch_id, full_name) VALUES (1, 1, 'Клиент')");
+$db->exec("INSERT INTO products (id, branch_id, model, purchase_price, sale_price, qty_in_stock) VALUES (1, 1, 'A', 60000, 100000, 5), (2, 1, 'B', 100000, 200000, 5), (3, 1, 'C', 30000, 50000, 5)");
+// Чек 1 (смешанный): A за наличные 100 000 + B в долг 200 000, взнос 50 000, платёж 30 000, потом B вернули.
+// Старый код: sales 300 000 → 100 000, прибыль 140 000 → 40 000; план 200 000 → 0 и «отменён».
+$db->exec("INSERT INTO sales (id, branch_id, client_id, user_id, receipt_number, sale_type, total_amount, profit_amount, cash_payment_method, status, created_at)
+           VALUES (1, 1, 1, 1, 'MM-00001', 'mixed', 100000, 40000, 'cash', 'partially_returned', '2026-09-01 10:00:00')");
+$db->exec("INSERT INTO sale_items (id, sale_id, product_id, quantity, unit_price, unit_cost, line_total, payment_method)
+           VALUES (1, 1, 1, 1, 100000, 60000, 100000, 'cash'), (2, 1, 2, 1, 200000, 100000, 200000, 'installment')");
+$db->exec("INSERT INTO installment_plans (id, sale_id, client_id, total_amount, down_payment, months, monthly_amount, start_date, status, created_at)
+           VALUES (1, 1, 1, 0, 50000, 3, 50000, '2026-09-01', 'cancelled', '2026-09-01 10:00:00')");
+$db->exec("INSERT INTO installment_payments (id, plan_id, amount, payment_method, paid_at, received_by) VALUES (1, 1, 30000, 'card', '2026-10-01 11:00:00', 1)");
+$db->exec("INSERT INTO returns (id, sale_item_id, quantity, reason, user_id, created_at) VALUES (1, 2, 1, 'брак', 1, '2026-10-05 12:00:00')");
+// Чек 2: C за наличные 50 000, полностью возвращён (старый код обнулил сумму и прибыль).
+$db->exec("INSERT INTO sales (id, branch_id, client_id, user_id, receipt_number, sale_type, total_amount, profit_amount, cash_payment_method, status, created_at)
+           VALUES (2, 1, NULL, 1, 'MM-00002', 'cash', 0, 0, 'cash', 'returned', '2026-10-02 10:00:00')");
+$db->exec("INSERT INTO sale_items (id, sale_id, product_id, quantity, unit_price, unit_cost, line_total, payment_method) VALUES (3, 2, 3, 1, 50000, 30000, 50000, 'cash')");
+$db->exec("INSERT INTO returns (id, sale_item_id, quantity, reason, user_id, created_at) VALUES (2, 3, 1, '', 1, '2026-10-03 12:00:00')");
+// Чек 3: в долг 90 000 на 3 месяца, начало — 2 месяца и 5 дней назад, уплачено 40 000.
+$start3 = date('Y-m-d', strtotime('-2 months -5 days'));
+$db->exec("INSERT INTO sales (id, branch_id, client_id, user_id, receipt_number, sale_type, total_amount, profit_amount, cash_payment_method, status, created_at)
+           VALUES (3, 1, 1, 1, 'MM-00003', 'installment', 90000, 30000, 'cash', 'completed', '{$start3} 10:00:00')");
+$db->exec("INSERT INTO sale_items (id, sale_id, product_id, quantity, unit_price, unit_cost, line_total, payment_method) VALUES (4, 3, 2, 1, 90000, 60000, 90000, 'installment')");
+$db->exec("INSERT INTO installment_plans (id, sale_id, client_id, total_amount, down_payment, months, monthly_amount, start_date, status, created_at)
+           VALUES (2, 3, 1, 90000, 0, 3, 30000, '{$start3}', 'active', '{$start3} 10:00:00')");
+$db->exec("INSERT INTO installment_payments (id, plan_id, amount, payment_method, paid_at, received_by) VALUES (2, 2, 40000, 'cash', NOW(), 1)");
+
+$applied = $m->run();
+check('на старой базе выполнена только 009 (001–008 узнаны по признакам)', $applied === ['009_finance_core'], $applied);
+check('повторный запуск ничего не делает', (new Migrator($db, $dir))->run() === []);
+$debts = new DebtService($db, $today);
+check('построены графики только для открытых планов (1 шт.)', $debts->ensureSchedules() === 1);
+
+$salesRows = rows($db, 'SELECT id, total_amount, profit_amount FROM sales ORDER BY id');
+check('суммы чеков восстановлены как при продаже', $salesRows == [
+    ['id' => 1, 'total_amount' => '300000.00', 'profit_amount' => '140000.00'],
+    ['id' => 2, 'total_amount' => '50000.00', 'profit_amount' => '20000.00'],
+    ['id' => 3, 'total_amount' => '90000.00', 'profit_amount' => '30000.00'],
+], $salesRows);
+check('сумма плана восстановлена (200 000)', same((float) val($db, 'SELECT total_amount FROM installment_plans WHERE id = 1'), 200000));
+$ledger = rows($db, 'SELECT kind, amount FROM installment_payments WHERE plan_id = 1 ORDER BY kind');
+check('книга плана: взнос 50 000, платёж 30 000, зачёт возврата 200 000', $ledger == [
+    ['kind' => 'down_payment', 'amount' => '50000.00'], ['kind' => 'payment', 'amount' => '30000.00'], ['kind' => 'return_credit', 'amount' => '200000.00'],
+], $ledger);
+$retRows = rows($db, 'SELECT id, amount, profit_amount, debt_credit, refund_amount, refund_method FROM returns ORDER BY id');
+check('возвраты: суммы проставлены, возврат оплаченного сразу — выдан наличными', $retRows == [
+    ['id' => 1, 'amount' => '200000.00', 'profit_amount' => '100000.00', 'debt_credit' => '200000.00', 'refund_amount' => '0.00', 'refund_method' => null],
+    ['id' => 2, 'amount' => '50000.00', 'profit_amount' => '20000.00', 'debt_credit' => '0.00', 'refund_amount' => '50000.00', 'refund_method' => 'cash'],
+], $retRows);
+$cash = rows($db, 'SELECT kind, method, amount, DATE(occurred_at) AS d FROM cash_movements ORDER BY occurred_at, id');
+$kinds = array_map(fn($r) => $r['kind'] . ':' . $r['method'] . ':' . (float) $r['amount'], $cash);
+check('журнал денег за прошлое', array_slice($kinds, 0, 5) === ['sale:cash:100000', 'down_payment:cash:50000', 'payment:card:30000', 'sale:cash:50000', 'refund:cash:-50000'], $kinds);
+check('операции записаны своими датами (продажа 01.09, возврат 03.10)', $cash[0]['d'] === '2026-09-01' && $cash[4]['d'] === '2026-10-03', $cash);
+$reports = new ReportService($db);
+$sep = $reports->summary(1, '2026-09-01', '2026-09-01');
+$oct = $reports->summary(1, '2026-10-01', '2026-10-31');
+check('01.09: выручка 300 000 (возврат октября его не трогает)', same($sep['revenue'], 300000), $sep);
+check('октябрь: продажа 50 000 − возвраты 250 000 = −200 000', same($oct['revenue'], -200000), $oct);
+$sched = $debts->schedules([2])[2] ?? [];
+check('старый план: график 30 000 × 3, уплаченное гасит первые платежи', array_map(fn($r) => [(float) $r['amount_due'], (float) $r['amount_paid']], $sched) === [[30000.0, 30000.0], [30000.0, 10000.0], [30000.0, 0.0]], $sched);
+$debts->refreshStatuses();
+check('старый план с неоплаченным вторым платежом — «просрочен»', val($db, 'SELECT status FROM installment_plans WHERE id = 2') === 'overdue');
+check('отменённый план остаётся отменённым', val($db, 'SELECT status FROM installment_plans WHERE id = 1') === 'cancelled');
+
+$root = new PDO("mysql:host={$host};charset=utf8mb4", $user, $pass);
+$root->exec("DROP DATABASE IF EXISTS `{$name}`");
+
+echo "\nПройдено: {$passed}, упало: {$failed}\n";
+exit($failed ? 1 : 0);

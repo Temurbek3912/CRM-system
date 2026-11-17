@@ -87,6 +87,9 @@ document.getElementById('rangePresets').addEventListener('click', function (e) {
         <div class="metric-card">
             <div class="label"><?= Icon::svg('undo', '', 1.6) ?> <?= t('reports.returned_amount') ?></div>
             <div class="value danger"><?= View::money($summary['returned']) ?></div>
+            <?php if ($summary['refunds_paid'] > 0): ?>
+                <div style="font-size:12.5px; color:var(--ink-secondary); margin-top:4px;"><?= t('reports.refunds_paid') ?>: <?= View::money($summary['refunds_paid']) ?></div>
+            <?php endif; ?>
         </div>
     <?php endif; ?>
 </div>
@@ -114,14 +117,18 @@ document.getElementById('rangePresets').addEventListener('click', function (e) {
         <?= t('reports.money_received_hint') ?>
     </p>
     <div class="metric-grid" style="margin-bottom:0;">
-        <div class="metric-card">
-            <div class="label"><?= Icon::svg('wallet', '', 1.6) ?> <?= t('common.cash') ?></div>
-            <div class="value"><?= View::money($paymentSplit['cash']) ?></div>
-        </div>
-        <div class="metric-card">
-            <div class="label"><?= Icon::svg('card', '', 1.6) ?> <?= t('common.card') ?></div>
-            <div class="value"><?= View::money($paymentSplit['card']) ?></div>
-        </div>
+        <?php foreach (['cash' => 'wallet', 'card' => 'card'] as $method => $icon): ?>
+            <div class="metric-card">
+                <div class="label"><?= Icon::svg($icon, '', 1.6) ?> <?= t('common.' . $method) ?></div>
+                <div class="value"><?= View::money($paymentSplit[$method]['net']) ?></div>
+                <div style="font-size:12.5px; color:var(--ink-secondary); margin-top:4px;">
+                    <?= t('reports.cash_in') ?>: <?= View::money($paymentSplit[$method]['in']) ?>
+                    <?php if ($paymentSplit[$method]['out'] > 0): ?>
+                        · <?= t('reports.cash_out') ?>: <?= View::money($paymentSplit[$method]['out']) ?>
+                    <?php endif; ?>
+                </div>
+            </div>
+        <?php endforeach; ?>
     </div>
 </div>
 

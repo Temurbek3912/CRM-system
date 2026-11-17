@@ -1,0 +1,136 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use PDO;
+
+/**
+ * Цифры для отчётов и дашборда.
+ *
+ * Выручка/прибыль за период = продажи за период − возвраты, оформленные в этот период (по дате возврата).
+ * Поэтому отчёт за прошлый месяц не меняется задним числом, когда товар возвращают позже.
+ * Деньги (касса, нал/карта) — только из журнала cash_movements.
+ */
+final class ReportService
+{
+    public function __construct(private PDO $db)
+    {
+    }
+
+    /** @return array{revenue:float, profit:float, sales_count:int, debt_collected:float, debt_issued:float, returned:float, refunds_paid:float} */
+    public function summary(int $branchId, string $from, string $to): array
+    {
+        $range = ['b' => $branchId, 'from' => $from . ' 00:00:00', 'to' => $to . ' 23:59:59'];
+
+        $sales = $this->row(
+            'SELECT COALESCE(SUM(total_amount),0) AS revenue, COALESCE(SUM(profit_amount),0) AS profit, COUNT(*) AS cnt
+             FROM sales WHERE branch_id = :b AND created_at BETWEEN :from AND :to',
+            $range
+        );
+        $returns = $this->row(
+            'SELECT COALESCE(SUM(r.amount),0) AS amount, COALESCE(SUM(r.profit_amount),0) AS profit
+             FROM returns r JOIN sale_items si ON si.id = r.sale_item_id JOIN sales s ON s.id = si.sale_id
+             WHERE s.branch_id = :b AND r.created_at BETWEEN :from AND :to',
+            $range
+        );
+        $cash = $this->row(
+            "SELECT COALESCE(SUM(CASE WHEN kind = 'payment' THEN amount ELSE 0 END),0) AS collected,
+                    COALESCE(SUM(CASE WHEN kind = 'refund' THEN -amount ELSE 0 END),0) AS refunds
+             FROM cash_movements WHERE branch_id = :b AND occurred_at BETWEEN :from AND :to",
+            $range
+        );
+        $issued = $this->row(
+            'SELECT COALESCE(SUM(ip.total_amount),0) AS total
+             FROM installment_plans ip JOIN sales s ON s.id = ip.sale_id
+             WHERE s.branch_id = :b AND ip.created_at BETWEEN :from AND :to',
+            $range
+        );
+
+        return [
+            'revenue'        => Amount::round((float) $sales['revenue'] - (float) $returns['amount']),
+            'profit'         => Amount::round((float) $sales['profit'] - (float) $returns['profit']),
+            'sales_count'    => (int) $sales['cnt'],
+            'debt_collected' => Amount::round((float) $cash['collected']),
+            'debt_issued'    => Amount::round((float) $issued['total']),
+            'returned'       => Amount::round((float) $returns['amount']),
+            'refunds_paid'   => Amount::round((float) $cash['refunds']),
+        ];
+    }
+
+    /**
+     * Сверка кассы за период: сколько пришло и сколько выдано наличными и картой.
+     *
+     * @return array{cash: array{in:float,out:float,net:float}, card: array{in:float,out:float,net:float},
+     *               by_kind: array<string, array{cash:float, card:float}>}
+     */
+    public function cashBreakdown(int $branchId, string $from, string $to): array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT kind, method, COALESCE(SUM(amount),0) AS total
+             FROM cash_movements WHERE branch_id = :b AND occurred_at BETWEEN :from AND :to
+             GROUP BY kind, method'
+        );
+        $stmt->execute(['b' => $branchId, 'from' => $from . ' 00:00:00', 'to' => $to . ' 23:59:59']);
+
+        $out = [
+            'cash' => ['in' => 0.0, 'out' => 0.0, 'net' => 0.0],
+            'card' => ['in' => 0.0, 'out' => 0.0, 'net' => 0.0],
+            'by_kind' => [],
+        ];
+        foreach (CashLedger::KINDS as $kind) {
+            $out['by_kind'][$kind] = ['cash' => 0.0, 'card' => 0.0];
+        }
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $total = (float) $row['total'];
+            $m = $row['method'];
+            $out['by_kind'][$row['kind']][$m] = Amount::round($total);
+            if ($total >= 0) {
+                $out[$m]['in'] = Amount::round($out[$m]['in'] + $total);
+            } else {
+                $out[$m]['out'] = Amount::round($out[$m]['out'] - $total);
+            }
+            $out[$m]['net'] = Amount::round($out[$m]['in'] - $out[$m]['out']);
+        }
+        return $out;
+    }
+
+    /**
+     * Прибыль по корзинам периода (для графика): прибыль продаж − прибыль возвратов, каждая по своей дате.
+     * $bucketSql — выражение группировки с плейсхолдером {col}, уже проверенное вызывающим кодом.
+     *
+     * @return array<string,float> bucket => прибыль
+     */
+    public function profitByBucket(int $branchId, string $fromDateTime, string $bucketSql): array
+    {
+        $sales = $this->db->prepare(
+            'SELECT ' . str_replace('{col}', 'created_at', $bucketSql) . ' AS bucket, SUM(profit_amount) AS total
+             FROM sales WHERE branch_id = :b AND created_at >= :from GROUP BY bucket'
+        );
+        $sales->execute(['b' => $branchId, 'from' => $fromDateTime]);
+        $out = [];
+        foreach ($sales->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $out[$row['bucket']] = (float) $row['total'];
+        }
+
+        $returns = $this->db->prepare(
+            'SELECT ' . str_replace('{col}', 'r.created_at', $bucketSql) . ' AS bucket, SUM(r.profit_amount) AS total
+             FROM returns r JOIN sale_items si ON si.id = r.sale_item_id JOIN sales s ON s.id = si.sale_id
+             WHERE s.branch_id = :b AND r.created_at >= :from GROUP BY bucket'
+        );
+        $returns->execute(['b' => $branchId, 'from' => $fromDateTime]);
+        foreach ($returns->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $out[$row['bucket']] = ($out[$row['bucket']] ?? 0.0) - (float) $row['total'];
+        }
+        return $out;
+    }
+
+    /** @return array<string,mixed> */
+    private function row(string $sql, array $params): array
+    {
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+    }
+}

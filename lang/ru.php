@@ -550,4 +550,28 @@ return [
     // POS: ошибка поиска.
     'sales.search_failed' => "Поиск не ответил. Проверьте, что программа запущена, и повторите.",
 
+    // Этап 1: график платежей, журнал денег, возвраты.
+    'schedule.title' => 'График платежей',
+    'schedule.due_date' => 'Срок',
+    'schedule.amount_due' => 'К оплате',
+    'schedule.amount_paid' => 'Оплачено',
+    'debts.next_payment' => 'Следующий платёж',
+    'debts.overdue_info' => 'просрочено: {count} плат., {days} дн.',
+    'debts.overdue_full' => 'Просрочено платежей: {count} — {days} дн., на сумму {amount}.',
+    'ledger.payment' => 'платёж',
+    'ledger.down_payment' => 'первый взнос',
+    'ledger.return_credit' => 'зачёт возврата',
+    'returns.money' => 'Деньги',
+    'returns.debt_credit_short' => 'В счёт долга',
+    'returns.refund_short' => 'Выдано',
+    'returns.refund_method' => 'Как выдать деньги клиенту',
+    'returns.refund_hint' => 'Если по чеку есть долг, стоимость товара сначала уменьшит долг; остаток выдаётся клиенту выбранным способом.',
+    'flash.return_debt_credit' => 'Долг уменьшен на {amount}.',
+    'flash.return_refund' => 'Выдайте клиенту {amount} ({method}).',
+    'reports.cash_in' => 'пришло',
+    'reports.cash_out' => 'выдано',
+    'reports.refunds_paid' => 'выдано клиентам',
+    'err.sale_price_locked' => 'Кассир не может менять цену товара «{model}». Цену меняет владелец или менеджер.',
+    'err.plan_not_found' => 'Рассрочка не найдена.',
+
 ];

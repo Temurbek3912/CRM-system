@@ -5,6 +5,7 @@ namespace App\Controllers;
 use App\Core\Auth;
 use App\Core\Database;
 use App\Core\View;
+use App\Services\ReportService;
 
 class ReportController
 {
@@ -110,49 +111,7 @@ class ReportController
 
     private function loadSummary(\PDO $db, int $branchId, string $from, string $to): array
     {
-        $range = ['b' => $branchId, 'from' => $from . ' 00:00:00', 'to' => $to . ' 23:59:59'];
-
-        $sales = $db->prepare(
-            'SELECT COALESCE(SUM(total_amount),0) AS revenue, COALESCE(SUM(profit_amount),0) AS profit, COUNT(*) AS count
-             FROM sales WHERE branch_id = :b AND created_at BETWEEN :from AND :to'
-        );
-        $sales->execute($range);
-        $salesRow = $sales->fetch();
-
-        $collected = $db->prepare(
-            'SELECT COALESCE(SUM(ip2.amount),0) AS total
-             FROM installment_payments ip2
-             JOIN installment_plans ip ON ip.id = ip2.plan_id
-             JOIN sales s ON s.id = ip.sale_id
-             WHERE s.branch_id = :b AND ip2.paid_at BETWEEN :from AND :to'
-        );
-        $collected->execute($range);
-
-        $issued = $db->prepare(
-            'SELECT COALESCE(SUM(ip.total_amount),0) AS total
-             FROM installment_plans ip
-             JOIN sales s ON s.id = ip.sale_id
-             WHERE s.branch_id = :b AND ip.created_at BETWEEN :from AND :to'
-        );
-        $issued->execute($range);
-
-        $returned = $db->prepare(
-            'SELECT COALESCE(SUM(r.quantity * si.unit_price),0) AS total
-             FROM returns r
-             JOIN sale_items si ON si.id = r.sale_item_id
-             JOIN sales s ON s.id = si.sale_id
-             WHERE s.branch_id = :b AND r.created_at BETWEEN :from AND :to'
-        );
-        $returned->execute($range);
-
-        return [
-            'revenue'        => (float) $salesRow['revenue'],
-            'profit'         => (float) $salesRow['profit'],
-            'sales_count'    => (int) $salesRow['count'],
-            'debt_collected' => (float) $collected->fetch()['total'],
-            'debt_issued'    => (float) $issued->fetch()['total'],
-            'returned'       => (float) $returned->fetch()['total'],
-        ];
+        return (new ReportService($db))->summary($branchId, $from, $to);
     }
 
     /** Период той же длины, что и [$from, $to], но непосредственно перед ним. */
@@ -169,56 +128,26 @@ class ReportController
     }
 
     /**
-     * Сколько денег физически получено наличными, а сколько картой за период —
-     * и от немедленной части продаж, и от последующих платежей по долгу.
-     * Полезно для сверки кассы в конце дня.
+     * Сверка кассы за период — по журналу денег (cash_movements): сколько пришло и сколько выдано
+     * наличными и картой (продажи, первые взносы, платежи по долгу, возвраты денег клиентам).
      */
     private function loadPaymentMethodBreakdown(\PDO $db, int $branchId, string $from, string $to): array
     {
-        $range = ['b' => $branchId, 'from' => $from . ' 00:00:00', 'to' => $to . ' 23:59:59'];
-
-        // Немедленная часть продаж = весь чек минус то, что ушло в долг,
-        // плюс первый взнос (он тоже получен сразу, отдельно от "долговой" суммы).
-        $fromSales = $db->prepare(
-            "SELECT s.cash_payment_method AS method,
-                    COALESCE(SUM(s.total_amount - COALESCE(ip.total_amount,0) + COALESCE(ip.down_payment,0)), 0) AS total
-             FROM sales s
-             LEFT JOIN installment_plans ip ON ip.sale_id = s.id
-             WHERE s.branch_id = :b AND s.created_at BETWEEN :from AND :to
-             GROUP BY s.cash_payment_method"
-        );
-        $fromSales->execute($range);
-
-        $fromPayments = $db->prepare(
-            "SELECT ip2.payment_method AS method, COALESCE(SUM(ip2.amount),0) AS total
-             FROM installment_payments ip2
-             JOIN installment_plans ip ON ip.id = ip2.plan_id
-             JOIN sales s ON s.id = ip.sale_id
-             WHERE s.branch_id = :b AND ip2.paid_at BETWEEN :from AND :to
-             GROUP BY ip2.payment_method"
-        );
-        $fromPayments->execute($range);
-
-        $result = ['cash' => 0.0, 'card' => 0.0];
-        foreach ($fromSales->fetchAll() as $row) {
-            $result[$row['method']] += (float) $row['total'];
-        }
-        foreach ($fromPayments->fetchAll() as $row) {
-            $result[$row['method']] += (float) $row['total'];
-        }
-
-        return $result;
+        return (new ReportService($db))->cashBreakdown($branchId, $from, $to);
     }
 
     private function loadTopProducts(\PDO $db, int $branchId, string $from, string $to, int $limit = 8): array
     {
         $stmt = $db->prepare(
-            'SELECT p.model, SUM(si.quantity) AS qty, SUM(si.line_total) AS total
+            'SELECT p.model, SUM(si.quantity - COALESCE(rt.qty,0)) AS qty, SUM(si.line_total - COALESCE(rt.amount,0)) AS total
              FROM sale_items si
              JOIN sales s ON s.id = si.sale_id
              JOIN products p ON p.id = si.product_id
+             LEFT JOIN (SELECT sale_item_id, SUM(quantity) AS qty, SUM(amount) AS amount FROM returns GROUP BY sale_item_id) rt
+                    ON rt.sale_item_id = si.id
              WHERE s.branch_id = :b AND s.created_at BETWEEN :from AND :to
              GROUP BY si.product_id, p.model
+             HAVING qty > 0
              ORDER BY qty DESC
              LIMIT :lim'
         );
@@ -233,9 +162,12 @@ class ReportController
     private function loadTopClients(\PDO $db, int $branchId, string $from, string $to, int $limit = 8): array
     {
         $stmt = $db->prepare(
-            "SELECT c.full_name AS full_name, c.id, SUM(s.total_amount) AS total
+            "SELECT c.full_name AS full_name, c.id, SUM(s.total_amount - COALESCE(rt.amount,0)) AS total
              FROM sales s
              LEFT JOIN clients c ON c.id = s.client_id
+             LEFT JOIN (
+                 SELECT si.sale_id, SUM(r.amount) AS amount FROM returns r JOIN sale_items si ON si.id = r.sale_item_id GROUP BY si.sale_id
+             ) rt ON rt.sale_id = s.id
              WHERE s.branch_id = :b AND s.created_at BETWEEN :from AND :to
              GROUP BY s.client_id, c.full_name
              ORDER BY total DESC

@@ -14,8 +14,10 @@ use PDO;
  * `schema_migrations`, и при каждом запуске накатываются только новые — по порядку имён файлов.
  *
  * Три случая:
- *  1. Пустая база        → schema.sql (уже содержит всё до 008 включительно), все текущие миграции
- *                          помечаются применёнными.
+ *  1. Пустая база        → schema.sql (базовая структура = всё до 008 включительно), 001–008
+ *                          помечаются применёнными, затем (по желанию) загружаются демо-данные
+ *                          и выполняются миграции 009+ — так же, как на старой базе. Поэтому
+ *                          новые изменения структуры пишутся ТОЛЬКО миграциями, schema.sql не трогаем.
  *  2. Старая база без     → миграции 001–008 не идемпотентны («Duplicate column»), поэтому для каждой
  *     schema_migrations     проверяется её признак (колонка/индекс). Если признак есть — помечается
  *                          применённой без запуска, иначе выполняется.
@@ -47,22 +49,30 @@ final class Migrator
         };
     }
 
-    /** @return string[] имена применённых в этот раз миграций */
-    public function run(): array
+    /**
+     * @param callable|null $afterSchema только для пустой базы: вызывается после schema.sql и до миграций 009+
+     *                                   (scripts/migrate.php подставляет сюда загрузку демо-данных)
+     * @return string[] имена применённых в этот раз миграций ('schema' — если база была пустой)
+     */
+    public function run(?callable $afterSchema = null): array
     {
         $applied = [];
+        $isLegacy = false;
 
         if (!$this->tableExists('users')) {
             ($this->log)('Пустая база — создаю структуру из schema.sql');
             $this->execFile($this->databaseDir . '/schema.sql');
             $this->ensureMigrationsTable();
-            foreach ($this->migrationFiles() as $name => $_) {
+            foreach (array_keys(self::LEGACY_MARKERS) as $name) {
                 $this->markApplied($name);
             }
-            return ['schema'];
+            $applied[] = 'schema';
+            if ($afterSchema !== null) {
+                $afterSchema($this);
+            }
+        } else {
+            $isLegacy = !$this->tableExists('schema_migrations');
         }
-
-        $isLegacy = !$this->tableExists('schema_migrations');
         $this->ensureMigrationsTable();
         $done = array_flip($this->db->query('SELECT version FROM schema_migrations')->fetchAll(PDO::FETCH_COLUMN));
 
