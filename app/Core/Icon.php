@@ -48,7 +48,7 @@ class Icon
         'x' => '<path d="M5.5 5.5 18.5 18.5M18.5 5.5 5.5 18.5"/>',
     ];
 
-    public static function svg(string $name, string $class = '', int $strokeWidth = 0): string
+    public static function svg(string $name, string $class = '', float $strokeWidth = 0): string
     {
         $body = self::PATHS[$name] ?? self::PATHS['sparkle'];
         $sw = $strokeWidth > 0 ? $strokeWidth : 1.8;

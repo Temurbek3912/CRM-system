@@ -1,0 +1,42 @@
+# Локальная среда разработки: настоящие PHP 8.3 + MariaDB 10.11 (как в установщике).
+#   docker compose up -d --build     → программа на http://localhost:8080
+#   docker compose exec app php tests/run.php
+#   docker compose down -v           → удалить контейнеры И базу (начать с чистого листа)
+name: qarz-pro
+
+services:
+  db:
+    image: mariadb:10.11
+    environment:
+      MARIADB_ROOT_PASSWORD: root
+      MARIADB_DATABASE: qarz_pro
+      MARIADB_USER: qarz
+      MARIADB_PASSWORD: qarz
+      TZ: Asia/Tashkent
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_general_ci", "--default-time-zone=+05:00"]
+    ports:
+      - "127.0.0.1:3307:3306"
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  app:
+    build: ./docker
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      QARZ_CONFIG: /app/docker/config.docker.php
+      QARZ_SEED_DEMO: "${QARZ_SEED_DEMO:-1}"   # 1 — при создании пустой базы загрузить демо-данные; 0 — чистая база (мастер /setup)
+      TZ: Asia/Tashkent
+    ports:
+      - "127.0.0.1:8080:8000"
+    volumes:
+      - .:/app
+
+volumes:
+  db-data:

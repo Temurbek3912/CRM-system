@@ -12,6 +12,7 @@
  7. в строковых литералах кода нет кириллицы (кроме комментариев) — кроме белого списка.
 """
 import glob
+import os
 import re
 import sys
 
@@ -152,7 +153,10 @@ for key, uses in sorted(used.items()):
 
 # ---------- кириллица в литералах кода ----------
 CY = re.compile('[А-Яа-яЁё]')
-ALLOW_FILES = {'app/Core/I18n.php'}  # 'ru' => 'Русский' — это название языка, оно должно быть родным
+ALLOW_FILES = {
+    'app/Core/I18n.php',      # 'ru' => 'Русский' — это название языка, оно должно быть родным
+    'app/Core/Migrator.php',  # сообщения только для командной строки (scripts/migrate.php, setup.php), не интерфейс
+}
 
 
 def strip_comments(src):
@@ -172,7 +176,7 @@ def strip_comments(src):
 
 
 for f in files:
-    rel = f.replace(ROOT + '/', '')
+    rel = os.path.relpath(f, ROOT).replace(os.sep, '/')  # на Windows путь приходит с обратными слэшами
     if rel in ALLOW_FILES:
         continue
     code = strip_comments(open(f, encoding='utf-8').read())

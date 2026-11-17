@@ -9,7 +9,8 @@ class Config
     private static function load(): array
     {
         if (self::$data === null) {
-            $path = dirname(__DIR__, 2) . '/config/config.php';
+            // QARZ_CONFIG — другой файл настроек (Docker-среда разработки, тесты); обычно не задан.
+            $path = getenv('QARZ_CONFIG') ?: dirname(__DIR__, 2) . '/config/config.php';
             if (!file_exists($path)) {
                 http_response_code(500);
                 die(I18n::t('fatal.config_missing'));

@@ -9,7 +9,7 @@
  * Что делает по порядку:
  *   1. Создаёт базу данных, если её ещё нет.
  *   2. Накатывает database/schema.sql, если таблиц ещё нет — этим же шагом
- *      создаётся единственный владелец nishonova/543210 (уже встроено в
+ *      учётной записи владельца в schema.sql больше нет — её создаёт мастер /setup (уже встроено в
  *      schema.sql, отдельно создавать никого не нужно).
  *   3. Догоняет миграцию 006 (колонка username), 007 (clients.language —
  *      язык Telegram-сообщений клиенту) и 008 (users.language — язык бота
@@ -158,9 +158,6 @@ if (!extension_loaded('gd')) {
 }
 
 $schemaPath      = PROJECT_DIR . '\\database\\schema.sql';
-$migration006    = PROJECT_DIR . '\\database\\migrations\\006_username_login.sql';
-$migration007    = PROJECT_DIR . '\\database\\migrations\\007_client_language.sql';
-$migration008    = PROJECT_DIR . '\\database\\migrations\\008_user_language.sql';
 $configExample   = PROJECT_DIR . '\\config\\config.example.php';
 $configPath      = PROJECT_DIR . '\\config\\config.php';
 
@@ -176,70 +173,25 @@ runMysqlCommand(sprintf(
 ));
 ok('База ' . DB_NAME . ' на месте');
 
-// --- Шаг 2: структура таблиц ----------------------------------------------
-step('Проверяю структуру таблиц');
-$pdo = connectPdo(DB_NAME);
-$hasUsers = $pdo->query("SHOW TABLES LIKE 'users'")->fetchColumn();
-
-if (!$hasUsers) {
-    echo "  Таблиц ещё нет — импортирую schema.sql (создаст структуру,\n";
-    echo "  филиал и владельца nishonova/543210)...\n";
-    runMysqlFile($schemaPath, DB_NAME);
-    ok('schema.sql импортирован');
-} else {
-    skip('Таблицы уже есть — schema.sql не трогаю (чтобы не потерять ваши данные)');
+// --- Шаг 2: структура таблиц и миграции ----------------------------------
+// Всё делает App\Core\Migrator (тот же код, что и scripts/migrate.php): пустая база — schema.sql;
+// старая база — недостающие миграции из database/migrations по порядку; применённые записываются
+// в таблицу schema_migrations, поэтому новые миграции накатываются сами при следующем запуске.
+step('Обновляю структуру базы');
+require PROJECT_DIR . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'autoload.php';
+try {
+    $migrator = new App\Core\Migrator(
+        connectPdo(DB_NAME),
+        PROJECT_DIR . DIRECTORY_SEPARATOR . 'database',
+        static function (string $line): void {
+            echo "  {$line}\n";
+        }
+    );
+    $applied = $migrator->run();
+} catch (Throwable $e) {
+    fatal('Не удалось обновить структуру базы: ' . $e->getMessage());
 }
-
-// --- Шаг 3: догоняем миграцию username, если база старая -------------------
-step('Проверяю колонку username в users');
-$pdo = connectPdo(DB_NAME); // переподключаемся на случай, если schema.sql только что всё создал
-$hasUsername = $pdo->query("SHOW COLUMNS FROM users LIKE 'username'")->fetchColumn();
-
-if (!$hasUsername) {
-    if (is_file($migration006)) {
-        echo "  Колонки username нет — применяю миграцию 006...\n";
-        runMysqlFile($migration006, DB_NAME);
-        ok('Миграция 006 применена');
-    } else {
-        fatal('Колонки username нет, а файл миграции 006 не найден: ' . $migration006);
-    }
-} else {
-    skip('Колонка username уже есть');
-}
-
-// --- Шаг 3б: догоняем миграцию language (язык сообщений клиенту) -----------
-step('Проверяю колонку language в clients');
-$pdo = connectPdo(DB_NAME);
-$hasLanguage = $pdo->query("SHOW COLUMNS FROM clients LIKE 'language'")->fetchColumn();
-
-if (!$hasLanguage) {
-    if (is_file($migration007)) {
-        echo "  Колонки language нет — применяю миграцию 007...\n";
-        runMysqlFile($migration007, DB_NAME);
-        ok('Миграция 007 применена');
-    } else {
-        fatal('Колонки language нет, а файл миграции 007 не найден: ' . $migration007);
-    }
-} else {
-    skip('Колонка language уже есть');
-}
-
-// --- Шаг 3в: догоняем миграцию 008 (users.language — язык бота для сотрудника) ---
-step('Проверяю колонку language в users');
-$pdo = connectPdo(DB_NAME);
-$hasUserLanguage = $pdo->query("SHOW COLUMNS FROM users LIKE 'language'")->fetchColumn();
-
-if (!$hasUserLanguage) {
-    if (is_file($migration008)) {
-        echo "  Колонки language у сотрудников нет — применяю миграцию 008...\n";
-        runMysqlFile($migration008, DB_NAME);
-        ok('Миграция 008 применена');
-    } else {
-        fatal('Колонки users.language нет, а файл миграции 008 не найден: ' . $migration008);
-    }
-} else {
-    skip('Колонка users.language уже есть');
-}
+$applied ? ok('Структура обновлена: ' . implode(', ', $applied)) : skip('Структура уже актуальна');
 
 // --- Шаг 4: config.php -------------------------------------------------------
 step('Пишу config/config.php');
@@ -327,5 +279,5 @@ PHP;
 
 echo "\n=====================================================================\n";
 echo " Готово! Вход в систему:\n";
-echo "   nishonova / 543210\n";
+echo "   откройте программу — она попросит создать владельца (логин и пароль)\n";
 echo "=====================================================================\n";

@@ -666,7 +666,8 @@ function Start-Main {
         # --- веб-сервер ---
         $appPort = Get-FreePort 8000
         Set-Splash 'Запускаю программу...'
-        $phpArgs = @('-c', ('"{0}"' -f $PhpIni), '-S', ('127.0.0.1:{0}' -f $appPort), '-t', ('"{0}"' -f (Join-Path $Project 'public')))
+        # scripts\router.php: без него php -S отдаёт 404 на адреса с точкой (экспорт CSV, скачивание копии .sql).
+        $phpArgs = @('-c', ('"{0}"' -f $PhpIni), '-S', ('127.0.0.1:{0}' -f $appPort), '-t', ('"{0}"' -f (Join-Path $Project 'public')), ('"{0}"' -f (Join-Path $Project 'scripts\router.php')))
         $phpProc = Start-Process -FilePath $Php -ArgumentList $phpArgs -WorkingDirectory $Project `
             -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $LogDir 'php-server.log')
         $null = $phpProc.Handle

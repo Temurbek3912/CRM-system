@@ -33,11 +33,13 @@ class ClientController
                  LEFT JOIN (
                      SELECT plan_id, SUM(amount) AS total_paid FROM installment_payments GROUP BY plan_id
                  ) paid ON paid.plan_id = ip.id
-                 WHERE c.branch_id = :b AND (c.full_name LIKE :q OR c.phone1 LIKE :q)
+                 WHERE c.branch_id = :b AND (c.full_name LIKE :q OR c.phone1 LIKE :q2)
                  GROUP BY c.id
                  ORDER BY c.full_name LIMIT 200"
             );
-            $stmt->execute(['b' => Auth::branchId(), 'q' => '%' . $q . '%']);
+            // Имена параметров не повторяются: при настоящих подготовленных запросах (EMULATE_PREPARES = false)
+            // повтор :q даёт HY093 и ошибку 500 — см. docs/dev-tools/check_sql_params.py.
+            $stmt->execute(['b' => Auth::branchId(), 'q' => '%' . $q . '%', 'q2' => '%' . $q . '%']);
         } else {
             $stmt = $db->prepare(
                 "SELECT c.*, {$debtExpr} AS debt
@@ -396,10 +398,10 @@ class ClientController
 
         $stmt = $db->prepare(
             'SELECT id, full_name, phone1 FROM clients
-             WHERE branch_id = :b AND (full_name LIKE :q OR phone1 LIKE :q)
+             WHERE branch_id = :b AND (full_name LIKE :q OR phone1 LIKE :q2)
              ORDER BY full_name LIMIT 8'
         );
-        $stmt->execute(['b' => Auth::branchId(), 'q' => '%' . $q . '%']);
+        $stmt->execute(['b' => Auth::branchId(), 'q' => '%' . $q . '%', 'q2' => '%' . $q . '%']);
         echo json_encode($stmt->fetchAll(), JSON_UNESCAPED_UNICODE);
     }
 }

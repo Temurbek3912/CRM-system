@@ -14,6 +14,11 @@ class AuthController
             header('Location: /dashboard');
             exit;
         }
+        // Новая база без сотрудников — сначала владелец создаёт себе учётную запись (пароля по умолчанию нет).
+        if (SetupController::isNeeded()) {
+            header('Location: /setup');
+            exit;
+        }
         View::render('auth/login', ['error' => $_SESSION['login_error'] ?? null], withLayout: false);
         unset($_SESSION['login_error']);
     }
