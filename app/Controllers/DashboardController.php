@@ -15,6 +15,8 @@ use App\Core\TelegramNotifier;
 use App\Core\View;
 use DateTimeImmutable;
 use PDO;
+use App\Services\DebtService;
+use App\Services\ReportService;
 
 class DashboardController
 {
@@ -141,24 +143,16 @@ class DashboardController
     {
         $db = Database::connection();
 
-        $today = $db->prepare(
-            // Возвраты (полные и частичные) уже уменьшили total_amount/profit_amount
-            // этого чека напрямую в момент возврата (см. ReturnController) — поэтому
-            // фильтр по статусу здесь не нужен и даже вреден: он бы убирал из отчёта
-            // весь чек целиком из-за одного частичного возврата, а не только вычитал
-            // возвращённую часть.
-            "SELECT COALESCE(SUM(total_amount),0) AS revenue, COALESCE(SUM(profit_amount),0) AS profit
-             FROM sales WHERE branch_id = :b AND DATE(created_at) = CURDATE()"
-        );
-        $today->execute(['b' => $branchId]);
-        $todayRow = $today->fetch();
+        // Выручка и прибыль за сегодня: продажи сегодня − возвраты, оформленные сегодня (см. ReportService).
+        $todayDate = date('Y-m-d');
+        $todayRow = (new ReportService($db))->summary($branchId, $todayDate, $todayDate);
 
-        // Остаток долга по плану = сумма - первый взнос - все внесённые платежи.
+        // Остаток долга по плану = сумма плана − книга плана (первый взнос, платежи, зачёты возвратов).
         $debt = $db->prepare(
             "SELECT
-                COALESCE(SUM(GREATEST(ip.total_amount - ip.down_payment - COALESCE(paid.total_paid,0), 0)), 0) AS total_debt,
+                COALESCE(SUM(GREATEST(ip.total_amount - COALESCE(paid.total_paid,0), 0)), 0) AS total_debt,
                 COALESCE(SUM(CASE WHEN ip.status = 'overdue'
-                    THEN GREATEST(ip.total_amount - ip.down_payment - COALESCE(paid.total_paid,0), 0) ELSE 0 END), 0) AS overdue_debt
+                    THEN GREATEST(ip.total_amount - COALESCE(paid.total_paid,0), 0) ELSE 0 END), 0) AS overdue_debt
              FROM installment_plans ip
              JOIN sales s ON s.id = ip.sale_id
              LEFT JOIN (
@@ -187,15 +181,8 @@ class DashboardController
         $db = Database::connection();
         [$from, $keys] = $this->periodKeys($period);
 
-        $profitBucket = $this->bucketSql($period, 'created_at');
-        $profitStmt = $db->prepare(
-            // См. комментарий в loadKpi() — статус чека здесь не фильтруем по той же причине.
-            "SELECT {$profitBucket} AS bucket, SUM(profit_amount) AS total
-             FROM sales WHERE branch_id = :b AND created_at >= :from
-             GROUP BY bucket"
-        );
-        $profitStmt->execute(['b' => $branchId, 'from' => $from]);
-        $profitByBucket = array_column($profitStmt->fetchAll(), 'total', 'bucket');
+        // Прибыль продаж − прибыль возвратов, каждая по своей дате (возврат не переписывает прошлый период).
+        $profitByBucket = (new ReportService($db))->profitByBucket($branchId, $from, $this->bucketSql($period, '{col}'));
 
         $debtBucket = $this->bucketSql($period, 'ip.created_at');
         $debtStmt = $db->prepare(
@@ -297,14 +284,15 @@ class DashboardController
         $db = Database::connection();
         $stmt = $db->prepare(
             "SELECT c.id, c.full_name,
-                    GREATEST(ip.total_amount - ip.down_payment - COALESCE(paid.total_paid,0), 0) AS remaining,
-                    DATEDIFF(CURDATE(), DATE_ADD(ip.start_date, INTERVAL ip.months MONTH)) AS days_overdue
+                    GREATEST(ip.total_amount - COALESCE(paid.total_paid,0), 0) AS remaining,
+                    DATEDIFF(CURDATE(), od.overdue_since) AS days_overdue
              FROM installment_plans ip
              JOIN clients c ON c.id = ip.client_id
              JOIN sales s ON s.id = ip.sale_id
              LEFT JOIN (
                  SELECT plan_id, SUM(amount) AS total_paid FROM installment_payments GROUP BY plan_id
              ) paid ON paid.plan_id = ip.id
+             " . DebtService::SCHEDULE_JOIN . "
              WHERE s.branch_id = :b AND ip.status = 'overdue'
              ORDER BY remaining DESC
              LIMIT :lim"

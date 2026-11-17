@@ -48,10 +48,14 @@ $databaseDir = dirname(__DIR__) . '/database';
 $migrator = new Migrator($pdo, $databaseDir, static fn(string $line) => print("  {$line}\n"));
 
 try {
-    $applied = $migrator->run();
-    if ($applied === ['schema'] && $seedDemo) {
+    $applied = $migrator->run($seedDemo ? static function (Migrator $m) use ($databaseDir): void {
         echo "  Загружаю демо-данные (database/seed_demo.sql)\n";
-        $migrator->execFile($databaseDir . '/seed_demo.sql');
+        $m->execFile($databaseDir . '/seed_demo.sql');
+    } : null);
+    // Графики платежей для планов, у которых их ещё нет (старые планы и демо-данные после миграции 009).
+    $built = (new App\Services\DebtService($pdo))->ensureSchedules();
+    if ($built > 0) {
+        echo "  Построены графики платежей: {$built}\n";
     }
 } catch (Throwable $e) {
     fwrite(STDERR, '[ОШИБКА] Миграция не выполнена: ' . $e->getMessage() . "\n");

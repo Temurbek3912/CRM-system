@@ -56,8 +56,17 @@ check('строка с ; внутри сохранена целиком', str_co
 
 echo "== 1. Пустая база\n";
 $db = freshDb($host, $user, $pass, $name);
-$applied = (new Migrator($db, $dir))->run();
-check('создана структура из schema.sql', $applied === ['schema'], json_encode($applied));
+$seeded = false;
+$applied = (new Migrator($db, $dir))->run(function (Migrator $m) use (&$seeded, $db) {
+    // Демо-данные грузятся ДО миграций 009+: в этот момент новых таблиц ещё нет.
+    $seeded = !in_array('cash_movements', $db->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN), true);
+});
+$newMigrations = array_values(array_filter(
+    array_map(fn($f) => basename($f, '.sql'), glob($dir . '/migrations/*.sql')),
+    fn($n) => (int) substr($n, 0, 3) > 8
+));
+check('создана структура из schema.sql, затем выполнены миграции 009+', $applied === array_merge(['schema'], $newMigrations), json_encode($applied));
+check('демо-данные загружаются между schema.sql и миграциями 009+', $seeded);
 check('все миграции помечены применёнными', (int) $db->query('SELECT COUNT(*) FROM schema_migrations')->fetchColumn() === $migrationCount);
 check('повторный запуск ничего не делает', (new Migrator($db, $dir))->run() === []);
 
@@ -67,7 +76,7 @@ $db = freshDb($host, $user, $pass, $name);
 $db->exec('ALTER TABLE clients DROP COLUMN language');
 $db->exec('ALTER TABLE users DROP COLUMN language');
 $applied = (new Migrator($db, $dir))->run();
-check('применены только недостающие 007 и 008', $applied === ['007_client_language', '008_user_language'], json_encode($applied));
+check('применены только недостающие 007 и 008 (и новые 009+)', $applied === array_merge(['007_client_language', '008_user_language'], $newMigrations), json_encode($applied));
 check('колонки вернулись', in_array('language', columns($db, 'clients'), true) && in_array('language', columns($db, 'users'), true));
 check('все миграции записаны', (int) $db->query('SELECT COUNT(*) FROM schema_migrations')->fetchColumn() === $migrationCount);
 check('повторный запуск ничего не делает', (new Migrator($db, $dir))->run() === []);

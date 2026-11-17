@@ -188,6 +188,8 @@ try {
         }
     );
     $applied = $migrator->run();
+    // Графики платежей для старых планов (после миграции 009) — равными частями от даты начала.
+    (new App\Services\DebtService(connectPdo(DB_NAME)))->ensureSchedules();
 } catch (Throwable $e) {
     fatal('Не удалось обновить структуру базы: ' . $e->getMessage());
 }

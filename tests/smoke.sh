@@ -59,9 +59,17 @@ if [ -n "$SALE_ID" ]; then
     --data-urlencode "_csrf=$TOKEN" --data-urlencode "sale_item_id=$ITEM_ID" --data-urlencode "quantity=1" --data-urlencode "reason=smoke" "$BASE/sales/$SALE_ID/return")
   case "$loc" in *receipt*) ok "возврат оформлен";; *) bad "возврат: $loc";; esac
   status="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT status FROM installment_plans WHERE id=$PLAN_ID" 2>/dev/null | tr -d '\r')"
-  # Вернули всё, что было «в долг» → план «cancelled». Уже уплаченные 10 000 при этом нигде не учитываются —
-  # известная проблема (docs/AUDIT_PLAN.md, п. 3), решается на этапе 1.
+  # Вернули всё, что было «в долг» → план «cancelled»; уже уплаченные 10 000 выдаются клиенту из кассы.
   [ "$status" = "cancelled" ] && ok "план закрыт после возврата (cancelled)" || bad "статус плана после возврата: $status"
+  sql() { docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "$1" 2>/dev/null | tr -d '\r'; }
+  refund="$(sql "SELECT CONCAT(FLOOR(r.refund_amount), ' ', r.refund_method) FROM returns r WHERE r.sale_item_id=$ITEM_ID")"
+  [ "$refund" = "10000 cash" ] && ok "переплата 10 000 выдана клиенту наличными (returns)" || bad "returns.refund: $refund"
+  moved="$(sql "SELECT FLOOR(SUM(amount)) FROM cash_movements WHERE sale_id=$SALE_ID")"
+  [ "$moved" = "0" ] && ok "журнал денег по чеку: +10 000 платёж − 10 000 выдача = 0" || bad "журнал денег по чеку: $moved"
+  total="$(sql "SELECT FLOOR(total_amount) FROM sales WHERE id=$SALE_ID")"
+  [ "$total" = "${PRICE%.*}" ] && ok "исходная продажа не переписана ($total)" || bad "sales.total_amount после возврата: $total (ожидалось ${PRICE%.*})"
+  rows="$(sql "SELECT COUNT(*) FROM installment_schedule WHERE plan_id=$PLAN_ID")"
+  [ "$rows" = "3" ] && ok "у плана был график из 3 платежей" || bad "строк графика: $rows"
 fi
 
 echo "== Лог PHP"

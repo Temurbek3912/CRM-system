@@ -31,7 +31,7 @@ $totalValue = array_sum(array_column($returns, 'return_value'));
         <div class="table-scroll">
         <table class="data stack-sm">
             <thead>
-                <tr><th><?= t('common.product') ?></th><th><?= t('sales.qty') ?></th><th><?= t('common.amount') ?></th><th><?= t('sales.receipt') ?></th><th><?= t('common.client') ?></th><th><?= t('returns.reason') ?></th><th><?= t('returns.processed_by') ?></th><th><?= t('common.date') ?></th></tr>
+                <tr><th><?= t('common.product') ?></th><th><?= t('sales.qty') ?></th><th><?= t('common.amount') ?></th><th><?= t('returns.money') ?></th><th><?= t('sales.receipt') ?></th><th><?= t('common.client') ?></th><th><?= t('returns.reason') ?></th><th><?= t('returns.processed_by') ?></th><th><?= t('common.date') ?></th></tr>
             </thead>
             <tbody>
             <?php foreach ($returns as $r): ?>
@@ -48,6 +48,10 @@ $totalValue = array_sum(array_column($returns, 'return_value'));
                     </td>
                     <td><?= (int)$r['quantity'] ?> <?= t('common.pcs_short') ?></td>
                     <td><?= View::money($r['return_value']) ?></td>
+                    <td style="font-size:13px;">
+                        <?php if ((float)$r['debt_credit'] > 0): ?><div><?= t('returns.debt_credit_short') ?>: <?= View::money($r['debt_credit']) ?></div><?php endif; ?>
+                        <?php if ((float)$r['refund_amount'] > 0): ?><div><?= t('returns.refund_short') ?>: <?= View::money($r['refund_amount']) ?> (<?= $r['refund_method'] === 'card' ? t('common.card') : t('common.cash') ?>)</div><?php endif; ?>
+                    </td>
                     <td><a href="/sales/<?= (int)$r['sale_id'] ?>/receipt"><?= View::e($r['receipt_number']) ?></a></td>
                     <td><?= View::e($r['client_name'] ?? '—') ?></td>
                     <td style="color:var(--ink-secondary);"><?= View::e($r['reason'] ?: '—') ?></td>

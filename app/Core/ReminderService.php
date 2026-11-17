@@ -26,7 +26,7 @@ class ReminderService
 
         $stmt = $db->prepare(
             "SELECT ip.id AS plan_id, c.id AS client_id, c.full_name, c.telegram_chat_id, c.language,
-                    GREATEST(ip.total_amount - ip.down_payment - COALESCE(paid.total_paid,0), 0) AS remaining
+                    GREATEST(ip.total_amount - COALESCE(paid.total_paid,0), 0) AS remaining
              FROM installment_plans ip
              JOIN clients c ON c.id = ip.client_id
              JOIN sales s ON s.id = ip.sale_id
@@ -105,7 +105,7 @@ class ReminderService
     public static function totalOutstandingDebt(int $clientId): float
     {
         $stmt = Database::connection()->prepare(
-            "SELECT COALESCE(SUM(GREATEST(ip.total_amount - ip.down_payment - COALESCE(paid.total_paid,0), 0)), 0) AS total
+            "SELECT COALESCE(SUM(GREATEST(ip.total_amount - COALESCE(paid.total_paid,0), 0)), 0) AS total
              FROM installment_plans ip
              LEFT JOIN (
                  SELECT plan_id, SUM(amount) AS total_paid FROM installment_payments GROUP BY plan_id

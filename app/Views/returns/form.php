@@ -53,6 +53,15 @@ use App\Core\View;
                 <input type="text" id="reason" name="reason" placeholder="<?= t('returns.reason_placeholder') ?>">
             </div>
 
+            <div class="field">
+                <label for="refund_method"><?= t('returns.refund_method') ?></label>
+                <select id="refund_method" name="refund_method">
+                    <option value="cash" <?= ($sale['cash_payment_method'] ?? 'cash') === 'cash' ? 'selected' : '' ?>><?= t('common.cash') ?></option>
+                    <option value="card" <?= ($sale['cash_payment_method'] ?? '') === 'card' ? 'selected' : '' ?>><?= t('common.card') ?></option>
+                </select>
+                <p class="sub" style="font-size:12.5px;color:var(--ink-secondary);margin-top:4px;"><?= t('returns.refund_hint') ?></p>
+            </div>
+
             <button type="submit" class="btn btn-primary btn-lg"><?= Icon::svg('undo') ?> <?= t('returns.submit') ?></button>
         </form>
     <?php endif; ?>

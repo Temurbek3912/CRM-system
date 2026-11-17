@@ -2,30 +2,20 @@
 
 namespace App\Core;
 
+use App\Services\DebtService;
+
 /**
- * Планы рассрочки сами "не знают", что срок прошёл — кто-то должен это
- * проверить. Обычно для этого настраивают задачу cron на сервере, но
- * программа работает локально на одном компьютере магазина, и настраивать
- * планировщик задач ради этого — лишняя сложность для владельца.
+ * Планы рассрочки сами "не знают", что срок платежа прошёл — кто-то должен это проверить.
+ * Cron на компьютере магазина настраивать не нужно: статусы пересчитываются сами при открытии
+ * главной, «Доходов», долгов и карточки клиента.
  *
- * Вместо этого статус пересчитывается сам при каждом заходе на дашборд —
- * ничего вручную запускать не нужно, всё происходит незаметно и автоматически.
+ * Просрочка теперь считается по графику платежей (installment_schedule): план «просрочен», как только
+ * не оплачен хотя бы один платёж, срок которого прошёл, — а не только после окончания всего срока.
  */
 class DebtMaintenance
 {
     public static function refreshOverdueStatuses(): void
     {
-        $db = Database::connection();
-
-        $db->exec(
-            "UPDATE installment_plans ip
-             LEFT JOIN (
-                 SELECT plan_id, SUM(amount) AS total_paid FROM installment_payments GROUP BY plan_id
-             ) paid ON paid.plan_id = ip.id
-             SET ip.status = 'overdue'
-             WHERE ip.status = 'active'
-               AND DATE_ADD(ip.start_date, INTERVAL ip.months MONTH) < CURDATE()
-               AND (ip.total_amount - ip.down_payment - COALESCE(paid.total_paid,0)) > 0"
-        );
+        (new DebtService(Database::connection()))->refreshStatuses();
     }
 }

@@ -554,4 +554,28 @@ return [
     // POS: ошибка поиска.
     'sales.search_failed' => "Qidiruv javob bermadi. Dastur ishlayotganini tekshiring va qayta urinib ko'ring.",
 
+    // 1-bosqich: to'lov jadvali, pul jurnali, qaytarishlar.
+    'schedule.title' => 'To\'lov jadvali',
+    'schedule.due_date' => 'Muddat',
+    'schedule.amount_due' => 'To\'lanishi kerak',
+    'schedule.amount_paid' => 'To\'langan',
+    'debts.next_payment' => 'Keyingi to\'lov',
+    'debts.overdue_info' => 'kechikkan: {count} ta to\'lov, {days} kun',
+    'debts.overdue_full' => 'Kechikkan to\'lovlar: {count} ta — {days} kun, jami {amount}.',
+    'ledger.payment' => 'to\'lov',
+    'ledger.down_payment' => 'boshlang\'ich to\'lov',
+    'ledger.return_credit' => 'qaytarish hisobiga',
+    'returns.money' => 'Pul',
+    'returns.debt_credit_short' => 'Qarz hisobiga',
+    'returns.refund_short' => 'Berildi',
+    'returns.refund_method' => 'Mijozga pul qanday beriladi',
+    'returns.refund_hint' => 'Chek bo\'yicha qarz bo\'lsa, tovar narxi avval qarzni kamaytiradi; qolgani mijozga tanlangan usulda beriladi.',
+    'flash.return_debt_credit' => 'Qarz {amount} ga kamaydi.',
+    'flash.return_refund' => 'Mijozga {amount} bering ({method}).',
+    'reports.cash_in' => 'kirim',
+    'reports.cash_out' => 'chiqim',
+    'reports.refunds_paid' => 'mijozlarga berildi',
+    'err.sale_price_locked' => 'Kassir «{model}» tovar narxini o\'zgartira olmaydi. Narxni egasi yoki menejer o\'zgartiradi.',
+    'err.plan_not_found' => 'Muddatli to\'lov topilmadi.',
+
 ];

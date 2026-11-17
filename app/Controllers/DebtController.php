@@ -11,6 +11,9 @@ use App\Core\Money;
 use App\Core\DebtMaintenance;
 use App\Core\ReminderService;
 use App\Core\View;
+use App\Services\DebtService;
+use App\Services\FinanceException;
+use App\Services\PaymentService;
 
 class DebtController
 {
@@ -32,16 +35,20 @@ class DebtController
         }
 
         $stmt = $db->prepare(
-            "SELECT ip.*, c.id AS client_id, c.full_name,
-                    GREATEST(ip.total_amount - ip.down_payment - COALESCE(paid.total_paid,0), 0) AS remaining
+            "SELECT ip.*, c.id AS client_id, c.full_name, c.phone1,
+                    GREATEST(ip.total_amount - COALESCE(paid.total_paid,0), 0) AS remaining,
+                    COALESCE(od.overdue_count, 0) AS overdue_count, od.overdue_amount,
+                    DATEDIFF(CURDATE(), od.overdue_since) AS days_overdue,
+                    nx.next_due_date, nx.next_due_amount
              FROM installment_plans ip
              JOIN clients c ON c.id = ip.client_id
              JOIN sales s ON s.id = ip.sale_id
              LEFT JOIN (
                  SELECT plan_id, SUM(amount) AS total_paid FROM installment_payments GROUP BY plan_id
              ) paid ON paid.plan_id = ip.id
+             " . DebtService::SCHEDULE_JOIN . "
              WHERE {$where}
-             ORDER BY (ip.status = 'overdue') DESC, remaining DESC"
+             ORDER BY (ip.status = 'overdue') DESC, days_overdue DESC, nx.next_due_date, remaining DESC"
         );
         $stmt->execute(['b' => Auth::branchId()]);
 
@@ -67,85 +74,33 @@ class DebtController
         Auth::requireLogin();
         Csrf::requireValid();
 
-        $db = Database::connection();
-
-        // Вся операция — в ОДНОЙ транзакции с блокировкой строки рассрочки. Без этого два почти одновременных
-        // нажатия «Принять» (двойной клик) оба считали остаток до записи и оба записывали полный платёж.
-        $db->beginTransaction();
-        $db->prepare('SELECT id FROM installment_plans WHERE id = :id FOR UPDATE')->execute(['id' => $planId]);
-
-        $stmt = $db->prepare(
-            "SELECT ip.*, s.branch_id,
-                    GREATEST(ip.total_amount - ip.down_payment - COALESCE(paid.total_paid,0), 0) AS remaining
-             FROM installment_plans ip
-             JOIN sales s ON s.id = ip.sale_id
-             LEFT JOIN (
-                 SELECT plan_id, SUM(amount) AS total_paid FROM installment_payments GROUP BY plan_id
-             ) paid ON paid.plan_id = ip.id
-             WHERE ip.id = :id"
-        );
-        $stmt->execute(['id' => $planId]);
-        $plan = $stmt->fetch();
-
         $redirectBack = self::safeRedirect($_POST['redirect'] ?? '/debts');
 
-        if (!$plan || (int) $plan['branch_id'] !== Auth::branchId()) {
-            $db->rollBack();
-            http_response_code(404);
-            View::render('errors/404', [], withLayout: false);
-            return;
-        }
-
-        $amount = Money::parse($_POST['amount'] ?? '0');
-        $paymentMethod = ($_POST['payment_method'] ?? 'cash') === 'card' ? 'card' : 'cash';
-        if ($amount <= 0) {
-            $db->rollBack();
-            $_SESSION['flash_error'] = t('err.payment_amount_positive');
-            header('Location: ' . $redirectBack);
-            exit;
-        }
-        if ((float) $plan['remaining'] <= 0.01) {
-            // Уже погашено (например, второй клик по «Принять»): пустой платёж на 0 сум не создаём.
-            $db->rollBack();
-            $_SESSION['flash_error'] = t('err.payment_already_paid');
-            header('Location: ' . $redirectBack);
-            exit;
-        }
-        if ($amount > (float) $plan['remaining']) {
-            $amount = (float) $plan['remaining']; // не даём переплатить сверх остатка
-        }
-
         try {
-            $insert = $db->prepare(
-                'INSERT INTO installment_payments (plan_id, amount, payment_method, paid_at, received_by, note)
-                 VALUES (:plan_id, :amount, :payment_method, NOW(), :received_by, :note)'
+            $result = (new PaymentService(Database::connection()))->accept(
+                $planId,
+                (int) Auth::branchId(),
+                Money::parse($_POST['amount'] ?? '0'),
+                ($_POST['payment_method'] ?? 'cash') === 'card' ? 'card' : 'cash',
+                (int) Auth::userId(),
+                trim((string) ($_POST['note'] ?? ''))
             );
-            $insert->execute([
-                'plan_id'        => $planId,
-                'payment_method' => $paymentMethod,
-                'amount'      => $amount,
-                'received_by' => Auth::userId(),
-                'note'        => trim($_POST['note'] ?? ''),
-            ]);
-
-            $remainingAfter = (float) $plan['remaining'] - $amount;
-            if ($remainingAfter <= 0.01) {
-                $upd = $db->prepare("UPDATE installment_plans SET status = 'paid' WHERE id = :id");
-                $upd->execute(['id' => $planId]);
+        } catch (FinanceException $e) {
+            if ($e->key === 'err.plan_not_found') {
+                http_response_code(404);
+                View::render('errors/404', [], withLayout: false);
+                return;
             }
-            // Если остаток ещё есть, статус (active/overdue) не трогаем вручную —
-            // его самостоятельно поддерживает DebtMaintenance по фактической дате,
-            // а не по факту последнего платежа.
-
-            $db->commit();
+            $_SESSION['flash_error'] = $e->message();
+            header('Location: ' . $redirectBack);
+            exit;
         } catch (\Throwable $e) {
-            $db->rollBack();
             AppLog::write('Payment failed: ' . $e->getMessage());
             $_SESSION['flash_error'] = t('err.payment_save_failed');
             header('Location: ' . $redirectBack);
             exit;
         }
-
+        $amount = $result['amount'];
         Activity::log('payment', 'installment_plan', $planId, "amount={$amount}");
         $_SESSION['flash_success'] = t('flash.payment_accepted', ['amount' => number_format($amount, 0, '.', ' ') . ' ' . t('common.currency')]);
 
@@ -168,7 +123,7 @@ class DebtController
         $db = Database::connection();
         $stmt = $db->prepare(
             "SELECT ip.client_id, c.telegram_chat_id,
-                    GREATEST(ip.total_amount - ip.down_payment - COALESCE(paid.total_paid,0), 0) AS remaining,
+                    GREATEST(ip.total_amount - COALESCE(paid.total_paid,0), 0) AS remaining,
                     last_payment.amount AS last_amount, last_payment.id AS last_payment_id
              FROM installment_plans ip
              JOIN clients c ON c.id = ip.client_id
@@ -178,7 +133,7 @@ class DebtController
              ) paid ON paid.plan_id = ip.id
              LEFT JOIN (
                  SELECT plan_id, amount, id FROM installment_payments
-                 WHERE id IN (SELECT MAX(id) FROM installment_payments GROUP BY plan_id)
+                 WHERE id IN (SELECT MAX(id) FROM installment_payments WHERE kind = 'payment' GROUP BY plan_id)
              ) last_payment ON last_payment.plan_id = ip.id
              WHERE ip.id = :id AND s.branch_id = :b"
         );

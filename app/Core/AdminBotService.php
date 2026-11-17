@@ -102,7 +102,7 @@ class AdminBotService
         if (ctype_digit($query)) {
             $stmt = $db->prepare(
                 "SELECT c.id, c.full_name, c.phone1,
-                        COALESCE(SUM(GREATEST(ip.total_amount - ip.down_payment - COALESCE(paid.total_paid,0), 0)), 0) AS debt
+                        COALESCE(SUM(GREATEST(ip.total_amount - COALESCE(paid.total_paid,0), 0)), 0) AS debt
                  FROM clients c
                  LEFT JOIN installment_plans ip ON ip.client_id = c.id AND ip.status IN ('active','overdue')
                  LEFT JOIN (
@@ -115,7 +115,7 @@ class AdminBotService
         } else {
             $stmt = $db->prepare(
                 "SELECT c.id, c.full_name, c.phone1,
-                        COALESCE(SUM(GREATEST(ip.total_amount - ip.down_payment - COALESCE(paid.total_paid,0), 0)), 0) AS debt
+                        COALESCE(SUM(GREATEST(ip.total_amount - COALESCE(paid.total_paid,0), 0)), 0) AS debt
                  FROM clients c
                  LEFT JOIN installment_plans ip ON ip.client_id = c.id AND ip.status IN ('active','overdue')
                  LEFT JOIN (
@@ -173,16 +173,17 @@ class AdminBotService
         $db = Database::connection();
         $stmt = $db->prepare(
             "SELECT c.id AS client_id, c.full_name,
-                    GREATEST(ip.total_amount - ip.down_payment - COALESCE(paid.total_paid,0), 0) AS remaining,
-                    DATEDIFF(CURDATE(), DATE_ADD(ip.start_date, INTERVAL ip.months MONTH)) AS days_overdue
+                    GREATEST(ip.total_amount - COALESCE(paid.total_paid,0), 0) AS remaining,
+                    DATEDIFF(CURDATE(), od.overdue_since) AS days_overdue
              FROM installment_plans ip
              JOIN clients c ON c.id = ip.client_id
              JOIN sales s ON s.id = ip.sale_id
              LEFT JOIN (
                  SELECT plan_id, SUM(amount) AS total_paid FROM installment_payments GROUP BY plan_id
              ) paid ON paid.plan_id = ip.id
+             " . \App\Services\DebtService::SCHEDULE_JOIN . "
              WHERE s.branch_id = :b AND ip.status = 'overdue'
-               AND DATEDIFF(CURDATE(), DATE_ADD(ip.start_date, INTERVAL ip.months MONTH)) >= :days
+               AND DATEDIFF(CURDATE(), od.overdue_since) >= :days
                AND NOT EXISTS (
                    SELECT 1 FROM notifications_log n
                    WHERE n.audience = 'staff' AND n.channel = 'telegram' AND n.client_id = c.id

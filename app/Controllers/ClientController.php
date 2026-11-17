@@ -12,6 +12,7 @@ use App\Core\ReminderService;
 use App\Core\TelegramNotifier;
 use App\Core\Upload;
 use App\Core\View;
+use App\Services\DebtService;
 
 class ClientController
 {
@@ -23,7 +24,7 @@ class ClientController
 
         // Долг считаем сразу в списке — явно попросили видеть фото, имя,
         // телефон и сумму долга вместе на одном экране.
-        $debtExpr = "COALESCE(SUM(GREATEST(ip.total_amount - ip.down_payment - COALESCE(paid.total_paid,0), 0)), 0)";
+        $debtExpr = "COALESCE(SUM(GREATEST(ip.total_amount - COALESCE(paid.total_paid,0), 0)), 0)";
 
         if ($q !== '') {
             $stmt = $db->prepare(
@@ -183,7 +184,7 @@ class ClientController
 
         $plans = $db->prepare(
             "SELECT ip.*,
-                    GREATEST(ip.total_amount - ip.down_payment - COALESCE(paid.total_paid,0), 0) AS remaining
+                    GREATEST(ip.total_amount - COALESCE(paid.total_paid,0), 0) AS remaining
              FROM installment_plans ip
              LEFT JOIN (
                  SELECT plan_id, SUM(amount) AS total_paid FROM installment_payments GROUP BY plan_id
@@ -202,7 +203,7 @@ class ClientController
             $planIds = array_column($plansData, 'id');
             $placeholders = implode(',', array_fill(0, count($planIds), '?'));
             $paymentsStmt = $db->prepare(
-                "SELECT ip2.plan_id, ip2.amount, ip2.paid_at, ip2.note, u.full_name AS received_by_name
+                "SELECT ip2.plan_id, ip2.kind, ip2.amount, ip2.payment_method, ip2.paid_at, ip2.note, u.full_name AS received_by_name
                  FROM installment_payments ip2
                  LEFT JOIN users u ON u.id = ip2.received_by
                  WHERE ip2.plan_id IN ({$placeholders})
@@ -214,8 +215,17 @@ class ClientController
             }
         }
 
+        // График платежей и просрочка по каждому плану.
+        $debts = new DebtService($db);
+        $schedules = $debts->schedules(array_column($plansData, 'id'));
+        foreach ($plansData as &$planRow) {
+            $planRow['overdue'] = $debts->overdue((int) $planRow['id']);
+        }
+        unset($planRow);
+
         View::render('clients/show', [
             'client'         => $client,
+            'schedules'      => $schedules,
             'sales'          => $sales->fetchAll(),
             'plans'          => $plansData,
             'paymentsByPlan' => $paymentsByPlan,

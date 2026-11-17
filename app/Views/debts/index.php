@@ -28,7 +28,7 @@ use App\Core\View;
         <div class="table-scroll">
         <table class="data stack-sm">
             <thead>
-                <tr><th><?= t('common.client') ?></th><th><?= t('debts.status') ?></th><th><?= t('debts.start') ?></th><th><?= t('common.amount') ?></th><th><?= t('overview.remaining') ?></th><th></th></tr>
+                <tr><th><?= t('common.client') ?></th><th><?= t('debts.status') ?></th><th><?= t('debts.start') ?></th><th><?= t('debts.next_payment') ?></th><th><?= t('common.amount') ?></th><th><?= t('overview.remaining') ?></th><th></th></tr>
             </thead>
             <tbody>
             <?php foreach ($plans as $p): ?>
@@ -44,6 +44,14 @@ use App\Core\View;
                         <?php endif; ?>
                     </td>
                     <td><?= View::e($p['start_date']) ?></td>
+                    <td>
+                        <?php if (!empty($p['next_due_date']) && in_array($p['status'], ['active', 'overdue'], true)): ?>
+                            <?= View::e(date('d.m.Y', strtotime($p['next_due_date']))) ?> · <?= View::money($p['next_due_amount']) ?>
+                            <?php if ((int)$p['overdue_count'] > 0): ?>
+                                <div class="sub" style="color:var(--danger);font-size:12.5px;"><?= t('debts.overdue_info', ['count' => (int)$p['overdue_count'], 'days' => (int)$p['days_overdue']]) ?></div>
+                            <?php endif; ?>
+                        <?php else: ?>—<?php endif; ?>
+                    </td>
                     <td><?= View::money($p['total_amount']) ?></td>
                     <td><strong style="font-family:var(--font-display);"><?= View::money($p['remaining']) ?></strong></td>
                     <td>
