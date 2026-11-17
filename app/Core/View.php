@@ -1,0 +1,97 @@
+<?php
+
+namespace App\Core;
+
+/**
+ * Рендеринг шаблонов. Раньше HTML, PHP и SQL были перемешаны в одном файле —
+ * теперь View отвечает только за вывод, а данные ему подаёт контроллер.
+ */
+class View
+{
+    public static function render(string $template, array $data = [], bool $withLayout = true): void
+    {
+        $viewPath = dirname(__DIR__) . '/Views/' . $template . '.php';
+
+        if (!file_exists($viewPath)) {
+            http_response_code(500);
+            die(I18n::t('fatal.template_not_found', ['template' => $template]));
+        }
+
+        extract($data, EXTR_SKIP);
+
+        ob_start();
+        require $viewPath;
+        $content = ob_get_clean();
+
+        if ($withLayout) {
+            $layoutPath = dirname(__DIR__) . '/Views/layout.php';
+            require $layoutPath;
+        } else {
+            echo $content;
+        }
+    }
+
+    /** Экранирование для вывода в HTML — используется в каждом шаблоне. */
+    public static function e(?string $value): string
+    {
+        return htmlspecialchars($value ?? '', ENT_QUOTES, 'UTF-8');
+    }
+
+    /** Форматирование денежной суммы: 1234567 -> "1 234 567 сум" (или "so'm" на узбекском) */
+    public static function money($value): string
+    {
+        return number_format((float) $value, 0, '.', ' ') . ' ' . t('common.currency');
+    }
+
+    /** Заглавные буквы для фото-заглушки — одна буква для клиента, до двух для товара. */
+    public static function initials(string $name, int $count = 1): string
+    {
+        $words = preg_split('/\s+/u', trim($name)) ?: [];
+        $letters = '';
+        foreach (array_slice($words, 0, $count) as $w) {
+            $letters .= mb_strtoupper(mb_substr($w, 0, 1));
+        }
+        return $letters !== '' ? $letters : '?';
+    }
+
+    /**
+     * Один из нескольких фирменных градиентов для фото-заглушки — выбирается
+     * стабильно по имени/названию (одно и то же имя всегда получает один и
+     * тот же цвет), просто чтобы список карточек без фото не был монотонным.
+     */
+    public static function avatarGradient(string $seed): string
+    {
+        $palette = [
+            ['#8f4478', '#5c2350'], // plum
+            ['#4c7188', '#2e4a5c'], // blue
+            ['#b9783a', '#8a5726'], // copper
+            ['#4f7d5f', '#2f5540'], // green
+            ['#a45a53', '#7a3c37'], // terracotta
+            ['#6d6088', '#443b5c'], // indigo
+        ];
+        $i = crc32($seed) % count($palette);
+        [$from, $to] = $palette[$i];
+        return "linear-gradient(145deg, {$from} 0%, {$to} 100%)";
+    }
+
+    /**
+     * Короткий значок изменения в процентах между текущим и предыдущим
+     * значением — используется в отчётах для сравнения периодов.
+     * Возвращает null, если предыдущее значение было нулевым (сравнивать не с чем).
+     */
+    public static function delta(float $current, float $previous): ?string
+    {
+        if ($previous == 0.0) {
+            return null;
+        }
+
+        $pct = round((($current - $previous) / $previous) * 100);
+        if ($pct == 0) {
+            return '<span style="font-size:12px; color:var(--ink-secondary);">' . I18n::t('delta.same') . '</span>';
+        }
+
+        $tone = $pct > 0 ? 'success' : 'danger';
+        $arrow = $pct > 0 ? '↑' : '↓';
+        return '<span style="font-size:12px; color:var(--' . $tone . ');">' . $arrow . ' ' . I18n::t('delta.vs_prev', ['pct' => abs($pct)]) . '</span>';
+    }
+}

@@ -1,0 +1,428 @@
+<?php
+use App\Core\Auth;
+use App\Core\Csrf;
+use App\Core\Icon;
+use App\Core\View;
+/** @var bool $isOwner */
+/** @var array $users */
+/** @var array $log */
+/** @var string $clientBotToken */
+/** @var string $clientBotUser */
+/** @var string $staffBotToken */
+/** @var string $staffBotUser */
+/** @var int $linkedClients */
+/** @var bool $myTelegramLinked */
+/** @var string|null $myTelegramLinkUrl */
+/** @var string $cloudBackupFolder */
+/** @var string|null $cloudBackupLastAt */
+/** @var array $healthLog */
+/** @var string|null $healthDataSize */
+/** @var string $healthPhpVersion */
+/** @var bool $healthCurl */
+
+$roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cashier' => t('role.cashier')];
+$actionLabels = [
+    'login' => t('log.login'), 'logout' => t('log.logout'), 'create' => t('log.create'), 'update' => t('log.update'),
+    'delete' => t('log.delete'), 'payment' => t('log.payment'), 'return' => t('log.return'),
+    'stock_receive' => t('log.stock_receive'), 'move_location' => t('log.move_location'),
+    'password_change' => t('log.password_change'), 'user_enable' => t('log.user_enable'),
+    'user_disable' => t('log.user_disable'), 'backup_download' => t('log.backup_download'),
+];
+?>
+<div class="topbar"><h1><?= t('nav.settings') ?></h1></div>
+
+<div class="pill-toggle" id="settingsTabs" style="margin-bottom:1.5rem;">
+    <a href="#" data-tab="profile" class="active"><?= t('settings.tab_profile') ?></a>
+    <?php if ($isOwner): ?><a href="#" data-tab="staff"><?= t('settings.tab_staff') ?></a><?php endif; ?>
+    <a href="#" data-tab="notify"><?= t('settings.tab_notify') ?></a>
+    <?php if ($isOwner): ?><a href="#" data-tab="backup"><?= t('settings.tab_backup') ?></a><?php endif; ?>
+    <a href="#" data-tab="system"><?= t('settings.tab_system') ?></a>
+</div>
+
+<div data-tab-panel="profile">
+    <div class="card" style="max-width:440px;">
+        <div class="section-title"><?= t('settings.change_password') ?></div>
+        <form method="post" action="/settings/password">
+            <?= Csrf::field() ?>
+            <div class="field">
+                <label for="current_password"><?= t('settings.current_password') ?></label>
+                <input type="password" id="current_password" name="current_password" required>
+            </div>
+            <div class="field">
+                <label for="new_password"><?= t('settings.new_password') ?></label>
+                <input type="password" id="new_password" name="new_password" required minlength="<?= Auth::MIN_PASSWORD_LENGTH ?>">
+            </div>
+            <div class="field">
+                <label for="new_password_confirm"><?= t('settings.repeat_new_password') ?></label>
+                <input type="password" id="new_password_confirm" name="new_password_confirm" required minlength="<?= Auth::MIN_PASSWORD_LENGTH ?>">
+            </div>
+            <button type="submit" class="btn btn-primary"><?= Icon::svg('check') ?> <?= t('settings.save_password') ?></button>
+        </form>
+    </div>
+</div>
+
+<?php if ($isOwner): ?>
+<div data-tab-panel="staff" style="display:none;">
+    <div class="card">
+        <div class="section-title"><?= t('settings.tab_staff') ?></div>
+        <div class="table-scroll">
+        <table class="data stack-sm" style="margin-bottom:16px;">
+            <thead><tr><th><?= t('settings.col_name') ?></th><th><?= t('login.username') ?></th><th><?= t('settings.col_role') ?></th><th><?= t('settings.col_status') ?></th><th>Telegram</th><th></th></tr></thead>
+            <tbody>
+            <?php foreach ($users as $u): ?>
+                <tr>
+                    <td><?= View::e($u['full_name']) ?></td>
+                    <td><code><?= View::e($u['username']) ?></code></td>
+                    <td><?= $roleLabels[$u['role']] ?? View::e($u['role']) ?></td>
+                    <td>
+                        <?php if ((int)$u['is_active']): ?>
+                            <span class="badge success"><?= t('settings.status_active') ?></span>
+                        <?php else: ?>
+                            <span class="badge danger"><?= t('settings.status_disabled') ?></span>
+                        <?php endif; ?>
+                    </td>
+                    <td>
+                        <?php if (!empty($u['telegram_chat_id'])): ?>
+                            <span class="badge success"><?= t('settings.telegram_linked') ?></span>
+                        <?php else: ?>
+                            <span style="color:var(--ink-secondary); font-size:13px;">—</span>
+                        <?php endif; ?>
+                    </td>
+                    <td style="white-space:nowrap;">
+                        <form method="post" action="/settings/users/<?= (int)$u['id'] ?>/toggle" style="display:inline;">
+                            <?= Csrf::field() ?>
+                            <button type="submit" class="btn btn-ghost" style="padding:4px 10px; font-size:12px;">
+                                <?= (int)$u['is_active'] ? t('settings.disable') : t('settings.enable') ?>
+                            </button>
+                        </form>
+                        <button type="button" class="btn btn-ghost" style="padding:4px 10px; font-size:12px;"
+                                onclick="openResetPassword(<?= (int)$u['id'] ?>, '<?= View::e(addslashes($u['full_name'])) ?>')">
+                            <?= t('settings.reset_password') ?>
+                        </button>
+                    </td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+        </div>
+
+        <div class="section-title" style="font-size:14px; margin-top:1.5rem;"><?= t('settings.add_employee') ?></div>
+        <form method="post" action="/settings/users" style="max-width:420px;">
+            <?= Csrf::field() ?>
+            <div class="field">
+                <label for="full_name"><?= t('settings.col_name') ?></label>
+                <input type="text" id="full_name" name="full_name" required>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+                <div class="field">
+                    <label for="username"><?= t('settings.login_for_entry') ?></label>
+                    <input type="text" id="username" name="username" placeholder="<?= t('settings.login_placeholder') ?>" required pattern="[a-zA-Z0-9_.]{3,50}">
+                </div>
+                <div class="field">
+                    <label for="role"><?= t('settings.col_role') ?></label>
+                    <select id="role" name="role">
+                        <option value="cashier"><?= t('role.cashier') ?></option>
+                        <option value="manager"><?= t('role.manager') ?></option>
+                    </select>
+                </div>
+            </div>
+            <div class="field">
+                <label for="phone"><?= t('settings.phone_optional') ?></label>
+                <input type="tel" id="phone" name="phone">
+            </div>
+            <div class="field">
+                <label for="password"><?= t('login.password') ?></label>
+                <input type="password" id="password" name="password" required minlength="<?= Auth::MIN_PASSWORD_LENGTH ?>">
+            </div>
+            <button type="submit" class="btn btn-primary"><?= Icon::svg('user-plus') ?> <?= t('settings.add_employee_submit') ?></button>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
+
+<div data-tab-panel="notify" style="display:none;">
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:1.5rem; align-items:start;">
+        <div>
+        <?php if ($isOwner): ?>
+        <div class="card">
+            <div class="section-title"><?= t('settings.client_bot_title') ?> <?= Icon::svg('bell', '', 1.6) ?></div>
+            <p style="font-size:13px; color:var(--ink-secondary);">
+                <?= t('settings.client_bot_desc') ?>
+            </p>
+
+            <?php if ($clientBotToken): ?>
+                <p style="font-size:14px;"><span class="badge success"><?= t('settings.connected') ?></span> — <?= t('settings.linked_clients_count') ?>: <strong><?= $linkedClients ?></strong></p>
+            <?php else: ?>
+                <ol style="font-size:13px; color:var(--ink-secondary); padding-left:18px;">
+                    <li><?= t('settings.bot_step1') ?></li>
+                    <li><?= t('settings.bot_step2_client') ?></li>
+                    <li><?= t('settings.bot_step3') ?></li>
+                </ol>
+            <?php endif; ?>
+
+            <form method="post" action="/settings/telegram/client">
+                <?= Csrf::field() ?>
+                <div class="field">
+                    <label for="client_bot_token"><?= t('settings.bot_token') ?></label>
+                    <input type="text" id="client_bot_token" name="telegram_bot_token" value="<?= View::e($clientBotToken) ?>" placeholder="123456789:AA...">
+                </div>
+                <div class="field">
+                    <label for="client_bot_user"><?= t('settings.bot_username') ?></label>
+                    <input type="text" id="client_bot_user" name="telegram_bot_username" value="<?= View::e($clientBotUser) ?>" placeholder="MadeInModaClientBot">
+                </div>
+                <button type="submit" class="btn btn-primary"><?= t('common.save') ?></button>
+            </form>
+
+            <?php if ($clientBotToken): ?>
+                <form method="post" action="/settings/telegram/client/check" style="margin-top:10px;">
+                    <?= Csrf::field() ?>
+                    <button type="submit" class="btn btn-ghost"><?= t('settings.check_new_connections') ?></button>
+                </form>
+            <?php endif; ?>
+        </div>
+
+        <div class="card">
+            <div class="section-title"><?= t('settings.staff_bot_title') ?> <?= Icon::svg('bell', '', 1.6) ?></div>
+            <p style="font-size:13px; color:var(--ink-secondary);">
+                <?= t('settings.staff_bot_desc') ?>
+            </p>
+
+            <?php if (!$staffBotToken): ?>
+                <ol style="font-size:13px; color:var(--ink-secondary); padding-left:18px;">
+                    <li><?= t('settings.bot_step1_staff') ?></li>
+                    <li><?= t('settings.bot_step2_staff') ?></li>
+                    <li><?= t('settings.bot_step3') ?></li>
+                </ol>
+            <?php endif; ?>
+
+            <form method="post" action="/settings/telegram/staff">
+                <?= Csrf::field() ?>
+                <div class="field">
+                    <label for="staff_bot_token"><?= t('settings.bot_token') ?></label>
+                    <input type="text" id="staff_bot_token" name="telegram_bot_token" value="<?= View::e($staffBotToken) ?>" placeholder="123456789:AA...">
+                </div>
+                <div class="field">
+                    <label for="staff_bot_user"><?= t('settings.bot_username') ?></label>
+                    <input type="text" id="staff_bot_user" name="telegram_bot_username" value="<?= View::e($staffBotUser) ?>" placeholder="MadeInModaStaffBot">
+                </div>
+                <div class="field">
+                    <label for="staff_bot_lang"><?= t('settings.staff_bot_lang_label') ?></label>
+                    <select id="staff_bot_lang" name="telegram_bot_lang">
+                        <?php foreach (\App\Core\I18n::AVAILABLE as $langCode => $langName): ?>
+                            <option value="<?= View::e($langCode) ?>"<?= ($staffBotLang ?? 'ru') === $langCode ? ' selected' : '' ?>><?= View::e($langName) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <p class="field-hint"><?= t('settings.staff_bot_lang_hint') ?></p>
+                </div>
+                <button type="submit" class="btn btn-primary"><?= t('common.save') ?></button>
+            </form>
+        </div>
+        <?php endif; ?>
+        </div>
+
+        <div>
+        <?php if ($staffBotToken ?? false): ?>
+        <div class="card">
+            <div class="section-title"><?= t('settings.my_notifications') ?></div>
+            <?php if ($myTelegramLinked): ?>
+                <p style="font-size:14px;"><span class="badge success"><?= t('settings.connected') ?></span> — <?= t('settings.debt_messages_will_arrive') ?></p>
+            <?php elseif ($myTelegramLinkUrl): ?>
+                <p style="font-size:13px; color:var(--ink-secondary); margin-bottom:8px;">
+                    <?= t('settings.scan_or_follow_link') ?>
+                </p>
+                <div id="staffQrBox" style="margin-bottom:8px;"></div>
+                <a href="<?= View::e($myTelegramLinkUrl) ?>" target="_blank" style="font-size:12px; word-break:break-all;">
+                    <?= View::e($myTelegramLinkUrl) ?>
+                </a>
+                <script src="/assets/js/qr-render.js"></script>
+                <script>
+                    // Локальный QR (без интернета). Если не получится — останется текстовая ссылка выше.
+                    QrRender.render('#staffQrBox', <?= json_encode($myTelegramLinkUrl) ?>, { size: 140 });
+                </script>
+                <form method="post" action="/settings/telegram/staff/check" style="margin-top:10px;">
+                    <?= Csrf::field() ?>
+                    <button type="submit" class="btn btn-ghost"><?= t('settings.i_followed_link') ?></button>
+                </form>
+            <?php endif; ?>
+
+            <form method="post" action="/settings/telegram/staff/language" style="margin-top:14px;">
+                <?= Csrf::field() ?>
+                <div class="field">
+                    <label for="my_bot_lang"><?= t('settings.my_bot_lang_label') ?></label>
+                    <select id="my_bot_lang" name="bot_lang">
+                        <option value=""<?= ($myBotLang ?? '') === '' ? ' selected' : '' ?>><?= t('settings.my_bot_lang_default') ?></option>
+                        <?php foreach (\App\Core\I18n::AVAILABLE as $langCode => $langName): ?>
+                            <option value="<?= View::e($langCode) ?>"<?= ($myBotLang ?? '') === $langCode ? ' selected' : '' ?>><?= View::e($langName) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <p class="field-hint"><?= t('settings.my_bot_lang_hint') ?></p>
+                </div>
+                <button type="submit" class="btn btn-ghost"><?= t('common.save') ?></button>
+            </form>
+        </div>
+        <?php elseif (!$isOwner): ?>
+        <div class="card empty-state">
+            <div class="empty-icon"><?= Icon::svg('bell') ?></div>
+            <p><?= t('settings.owner_not_connected_bot') ?></p>
+        </div>
+        <?php endif; ?>
+        </div>
+    </div>
+</div>
+
+<?php if ($isOwner): ?>
+<div data-tab-panel="backup" style="display:none;">
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:1.5rem; align-items:start;">
+        <div class="card">
+            <div class="section-title"><?= t('settings.db_backup_title') ?> <?= Icon::svg('cloud', '', 1.6) ?></div>
+            <p style="font-size:13px; color:var(--ink-secondary);">
+                <?= t('settings.db_backup_desc') ?>
+            </p>
+            <a href="/settings/backup.sql" class="btn btn-ghost"><?= Icon::svg('cloud') ?> <?= t('settings.download_backup') ?></a>
+        </div>
+
+        <div class="card">
+            <div class="section-title"><?= t('settings.cloud_backup_title') ?></div>
+            <p style="font-size:13px; color:var(--ink-secondary);">
+                <?= t('settings.cloud_backup_desc') ?>
+            </p>
+
+            <?php if ($cloudBackupLastAt): ?>
+                <p style="font-size:14px;">
+                    <span class="badge success"><?= t('settings.configured') ?></span>
+                    <?= t('settings.last_backup') ?>: <?= View::e($cloudBackupLastAt) ?>
+                </p>
+            <?php endif; ?>
+
+            <form method="post" action="/settings/backup-cloud">
+                <?= Csrf::field() ?>
+                <div class="field">
+                    <label for="backup_cloud_folder"><?= t('settings.cloud_folder_path') ?></label>
+                    <input type="text" id="backup_cloud_folder" name="backup_cloud_folder"
+                           value="<?= View::e($cloudBackupFolder) ?>"
+                           placeholder="<?= View::e(t('settings.backup_path_placeholder')) ?>">
+                    <p class="field-hint">
+                        <?= t('settings.cloud_folder_hint') ?>
+                    </p>
+                </div>
+                <button type="submit" class="btn btn-primary"><?= t('common.save') ?></button>
+            </form>
+
+            <?php if ($cloudBackupFolder): ?>
+                <form method="post" action="/settings/backup-cloud/run" style="margin-top:10px;">
+                    <?= Csrf::field() ?>
+                    <button type="submit" class="btn btn-ghost"><?= t('settings.backup_now') ?></button>
+                </form>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
+<div data-tab-panel="system" style="display:none;">
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:1.5rem; align-items:start;">
+        <div class="card">
+            <div class="section-title"><?= t('settings.system_health') ?></div>
+            <p style="font-size:13px; color:var(--ink-secondary);">
+                <?= t('settings.system_health_desc') ?>
+            </p>
+
+            <table class="data" style="margin-bottom:14px;">
+                <tbody>
+                    <tr><td style="color:var(--ink-secondary);"><?= t('settings.data_size') ?></td><td><strong><?= View::e($healthDataSize ?? '—') ?></strong></td></tr>
+                    <tr><td style="color:var(--ink-secondary);"><?= t('settings.php_version') ?></td><td><?= View::e($healthPhpVersion) ?></td></tr>
+                    <tr><td style="color:var(--ink-secondary);"><?= t('settings.telegram_send_method') ?></td><td><?= $healthCurl ? t('settings.curl_reliable') : t('settings.fallback_method') ?></td></tr>
+                </tbody>
+            </table>
+
+            <p style="font-size:12px; color:var(--ink-secondary); margin-bottom:6px;">
+                <?= t('settings.data_size_explainer') ?>
+            </p>
+
+            <?php if (!$healthLog): ?>
+                <p style="font-size:13px; color:var(--ink-secondary);"><?= t('settings.no_errors') ?></p>
+            <?php else: ?>
+                <details>
+                    <summary style="cursor:pointer; font-size:13px; color:var(--ink-secondary);">
+                        <?= t('settings.recent_entries') ?> (<?= count($healthLog) ?>)
+                    </summary>
+                    <div style="max-height:260px; overflow-y:auto; margin-top:8px; background:var(--paper); border-radius:var(--radius-sm); padding:10px 12px;">
+                        <?php foreach ($healthLog as $line): ?>
+                            <div style="font-family:monospace; font-size:11.5px; color:var(--ink-secondary); white-space:pre-wrap; margin-bottom:4px;"><?= View::e($line) ?></div>
+                        <?php endforeach; ?>
+                    </div>
+                </details>
+            <?php endif; ?>
+        </div>
+
+        <div class="card">
+            <div class="section-title"><?= t('settings.activity_log') ?></div>
+            <?php if (!$log): ?>
+                <p style="color:var(--ink-secondary); font-size:14px;"><?= t('settings.empty_log') ?></p>
+            <?php else: ?>
+                <div class="table-scroll">
+                <table class="data">
+                    <thead><tr><th><?= t('settings.who') ?></th><th><?= t('settings.action') ?></th><th><?= t('settings.when') ?></th></tr></thead>
+                    <tbody>
+                    <?php foreach ($log as $l): ?>
+                        <tr>
+                            <td><?= View::e($l['full_name'] ?? t('settings.system')) ?></td>
+                            <td><?= $actionLabels[$l['action']] ?? View::e($l['action']) ?></td>
+                            <td style="color:var(--ink-secondary); font-size:13px;"><?= View::e($l['created_at']) ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+                </div>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+
+<div class="modal-backdrop" id="resetPwdModal" style="display:none;" onclick="if(event.target===this) closeResetPassword();">
+    <div class="modal-box">
+        <button type="button" class="modal-close" onclick="closeResetPassword()" aria-label="<?= t('common.close') ?>"><?= Icon::svg('x') ?></button>
+        <h3 id="resetPwdTitle"><?= t('settings.new_password_title') ?></h3>
+        <form method="post" id="resetPwdForm" style="text-align:left;">
+            <?= Csrf::field() ?>
+            <div class="field">
+                <label for="reset_new_password"><?= t('settings.new_password') ?></label>
+                <input type="password" id="reset_new_password" name="new_password" required minlength="<?= Auth::MIN_PASSWORD_LENGTH ?>" autocomplete="new-password">
+            </div>
+            <div class="field">
+                <label for="reset_new_password_confirm"><?= t('settings.repeat_password') ?></label>
+                <input type="password" id="reset_new_password_confirm" name="new_password_confirm" required minlength="<?= Auth::MIN_PASSWORD_LENGTH ?>" autocomplete="new-password">
+            </div>
+            <button type="submit" class="btn btn-primary btn-block"><?= Icon::svg('check') ?> <?= t('settings.save_password') ?></button>
+        </form>
+    </div>
+</div>
+
+<script>
+var MSG_NEW_PASSWORD_FOR = <?= json_encode(t('settings.new_password_for')) ?>;
+function openResetPassword(userId, fullName) {
+    document.getElementById('resetPwdTitle').textContent = MSG_NEW_PASSWORD_FOR + ' — ' + fullName;
+    document.getElementById('resetPwdForm').action = '/settings/users/' + userId + '/reset-password';
+    document.getElementById('reset_new_password').value = '';
+    document.getElementById('reset_new_password_confirm').value = '';
+    document.getElementById('resetPwdModal').style.display = 'flex';
+}
+function closeResetPassword() {
+    document.getElementById('resetPwdModal').style.display = 'none';
+}
+(function () {
+    var tabs = document.getElementById('settingsTabs');
+    if (!tabs) return;
+    tabs.addEventListener('click', function (e) {
+        var a = e.target.closest('a');
+        if (!a) return;
+        e.preventDefault();
+        var name = a.dataset.tab;
+        tabs.querySelectorAll('a').forEach(function (el) { el.classList.remove('active'); });
+        a.classList.add('active');
+        document.querySelectorAll('[data-tab-panel]').forEach(function (panel) {
+            panel.style.display = (panel.dataset.tabPanel === name) ? '' : 'none';
+        });
+    });
+})();
+</script>

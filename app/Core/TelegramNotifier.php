@@ -1,0 +1,144 @@
+<?php
+
+namespace App\Core;
+
+/**
+ * Работа с Telegram Bot API. Полностью бесплатно (в отличие от SMS) —
+ * Telegram не берёт денег за отправку сообщений ботами.
+ *
+ * Программа локальная, без публичного адреса в интернете, поэтому вебхуки
+ * (которым нужен https-адрес, доступный из интернета) не подходят. Вместо
+ * этого используется long polling — обычный запрос "есть что-то новое?" —
+ * это работает откуда угодно, было бы просто подключение к интернету
+ * (тот самый Wi-Fi) в момент проверки.
+ *
+ * Ботов два, полностью независимых — свой токен, свой username, своя
+ * очередь обновлений: 'client' пишет должникам, 'staff' пишет владельцу
+ * и сотрудникам. Один человек может быть подписан на оба бота одновременно
+ * (например, если владелец сам себе клиент) — это два разных чата в Telegram.
+ *
+ * Если интернета в этот момент нет — все методы просто ничего не делают
+ * и не ломают остальную программу.
+ */
+class TelegramNotifier
+{
+    public const CLIENT = 'client';
+    public const STAFF  = 'staff';
+
+    public static function isConfigured(string $bot): bool
+    {
+        return (bool) Settings::get("telegram_{$bot}_bot_token");
+    }
+
+    public static function botUsername(string $bot): ?string
+    {
+        return Settings::get("telegram_{$bot}_bot_username");
+    }
+
+    public static function linkUrl(string $bot, $payload): ?string
+    {
+        $username = self::botUsername($bot);
+        if (!$username) {
+            return null;
+        }
+        return 'https://t.me/' . ltrim($username, '@') . '?start=' . $payload;
+    }
+
+    public static function sendMessage(string $bot, string $chatId, string $text): bool
+    {
+        $token = Settings::get("telegram_{$bot}_bot_token");
+        if (!$token) {
+            return false;
+        }
+
+        $response = self::request($token, 'sendMessage', [
+            'chat_id' => $chatId,
+            'text'    => $text,
+        ]);
+
+        return $response !== null && !empty($response['ok']);
+    }
+
+    /**
+     * Возвращает новые сообщения боту с момента последней проверки (и сама
+     * сдвигает "курсор", чтобы при следующей проверке не вернуть их снова).
+     * При любой сетевой проблеме — просто пустой массив, без ошибок.
+     */
+    public static function getUpdates(string $bot): array
+    {
+        $token = Settings::get("telegram_{$bot}_bot_token");
+        if (!$token) {
+            return [];
+        }
+
+        $offsetKey = "telegram_{$bot}_update_offset";
+        $offset = (int) Settings::get($offsetKey, '0');
+
+        $response = self::request($token, 'getUpdates', [
+            'offset'  => $offset,
+            'timeout' => 0,
+        ]);
+
+        if ($response === null || empty($response['ok']) || !is_array($response['result'])) {
+            return [];
+        }
+
+        $lastUpdateId = $offset;
+        foreach ($response['result'] as $update) {
+            $lastUpdateId = max($lastUpdateId, (int) $update['update_id'] + 1);
+        }
+        Settings::set($offsetKey, (string) $lastUpdateId);
+
+        return $response['result'];
+    }
+
+    /** Низкоуровневый запрос к Telegram API. Возвращает null при любой сетевой проблеме — не бросает исключений. */
+    private static function request(string $token, string $method, array $params): ?array
+    {
+        // POST, а не GET: у GET параметры уходят в URL, а список из нескольких
+        // клиентов с именами на кириллице (поиск через бота персонала) может
+        // раздуть URL на тысячи символов и упереться в ограничения — с POST
+        // такой проблемы нет в принципе, текст идёт в теле запроса.
+        $url = "https://api.telegram.org/bot{$token}/{$method}";
+        $body = http_build_query($params);
+
+        try {
+            if (function_exists('curl_init')) {
+                $ch = curl_init($url);
+                curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                curl_setopt($ch, CURLOPT_TIMEOUT, 8);
+                curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+                // В PHP для Windows нет встроенного списка корневых сертификатов, и без него
+                // HTTPS к Telegram падает ("unable to get local issuer certificate"). Просим
+                // curl взять сертификаты из хранилища самой Windows (если версия это умеет —
+                // PHP 8.2+); на других системах и версиях константы нет, и ничего не меняется.
+                if (defined('CURLSSLOPT_NATIVE_CA')) {
+                    curl_setopt($ch, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
+                }
+                curl_setopt($ch, CURLOPT_POST, true);
+                curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
+                $raw = curl_exec($ch);
+                curl_close($ch);
+            } else {
+                $context = stream_context_create(['http' => [
+                    'method'      => 'POST',
+                    'header'      => "Content-Type: application/x-www-form-urlencoded\r\n",
+                    'content'     => $body,
+                    'timeout'     => 8,
+                    'ignore_errors' => true,
+                ]]);
+                $raw = @file_get_contents($url, false, $context);
+            }
+
+            if ($raw === false || $raw === null) {
+                return null;
+            }
+
+            $data = json_decode($raw, true);
+            return is_array($data) ? $data : null;
+        } catch (\Throwable $e) {
+            AppLog::write('Telegram API error: ' . $e->getMessage());
+            return null;
+        }
+    }
+}

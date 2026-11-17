@@ -1,0 +1,993 @@
+/* =====================================================================
+   Made in Moda — дизайн-система
+   Отправная точка — фирменные цвета из логотипа (глубокий сливовый +
+   пыльный голубой). К ним добавлен тёплый медный акцент для всего, что
+   связано с деньгами (цены, "Новая продажа", выручка) — как маркер:
+   увидел медный цвет — здесь про деньги. Остальная палитра — спокойная,
+   чтобы плотные экраны (отчёты, журнал) не спорили с яркими разделами
+   (главный экран, карточки клиентов и товаров).
+   ===================================================================== */
+
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
+
+:root {
+  /* -- Фирменные цвета -- */
+  --brand-plum:        #6d2c5e;
+  --brand-plum-dark:   #3d1836;
+  --brand-plum-deep:   #2b1027;
+  --brand-plum-light:  #f4e9f1;
+  --brand-plum-mid:    #8f4478;
+  --brand-blue:        #8fb0c2;
+  --brand-blue-dark:   #4c7188;
+  --brand-blue-light:  #eaf1f4;
+
+  /* -- Денежный акцент -- */
+  --accent:         #b9783a;
+  --accent-dark:    #925d29;
+  --accent-bg:      #fbf0e2;
+
+  /* -- Функциональные цвета -- */
+  --success:        #3f6b4f;
+  --success-bg:     #e9f2ec;
+  --danger:         #a1431f;   /* было #b5502c — 4.4:1 на светлом фоне бейджа; стало 5.5:1 */
+  --danger-bg:      #fbece5;
+  --warning:        #8a6218;   /* было #a8791f — 3.5:1 на белом, ниже нормы AA; стало 5.5:1 */
+  --warning-bg:     #faf1de;
+
+  /* -- Нейтральные -- */
+  --paper:          #f7f5f2;
+  --surface:        #ffffff;
+  --surface-2:      #fbf8f6;
+  --ink:            #241c29;
+  --ink-secondary:  #6a616f;
+  --ink-muted:      #9b93a0;
+  --border:         rgba(36, 28, 41, 0.10);
+  --border-strong:  rgba(36, 28, 41, 0.18);
+
+  /* -- Типографика -- */
+  /* Если шрифты Google не загрузились (нет интернета) — системные, с кириллицей и узбекской латиницей. */
+  --font-display: 'Manrope', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --font-body: 'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+
+  /* -- Форма -- */
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 26px;
+  --radius-pill: 100px;
+
+  /* -- Тени -- */
+  --shadow-xs: 0 1px 2px rgba(36, 20, 34, 0.06);
+  --shadow-sm: 0 2px 8px rgba(36, 20, 34, 0.07);
+  --shadow-md: 0 8px 24px rgba(43, 16, 39, 0.10);
+  --shadow-lg: 0 18px 44px rgba(43, 16, 39, 0.16);
+  --shadow-plum: 0 10px 26px rgba(109, 44, 94, 0.32);
+  --shadow-accent: 0 10px 24px rgba(185, 120, 58, 0.30);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums lining-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  margin: 0 0 0.5em;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+h1 { font-size: 27px; }
+h2 { font-size: 20px; }
+h3 { font-size: 16px; font-weight: 600; }
+h3 svg { width: 17px; height: 17px; vertical-align: -3px; margin-right: 3px; color: var(--ink-secondary); }
+p { line-height: 1.6; }
+
+a { color: var(--brand-plum); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+:focus-visible {
+  outline: 2px solid var(--brand-plum-mid);
+  outline-offset: 2px;
+}
+
+::selection { background: var(--brand-plum-light); color: var(--brand-plum-dark); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+/* ---------- Анимации входа — быстрые (150-350мс), один раз на загрузку
+   страницы. Намеренно не используются на элементах, с которыми работают
+   по многу раз за смену (строки корзины, повторяющиеся клики) — там
+   анимация не радует, а тормозит. ---------- */
+@keyframes fadeSlideUp {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes popIn {
+  from { opacity: 0; transform: scale(0.96); }
+  to   { opacity: 1; transform: scale(1); }
+}
+@keyframes flashAdded {
+  0%   { background: var(--brand-plum-light); }
+  100% { background: transparent; }
+}
+
+.home-hero { animation: fadeIn 0.4s ease both; }
+.tile-grid .tile {
+  animation: fadeSlideUp 0.38s cubic-bezier(.2,.7,.3,1) both;
+}
+.tile-grid .tile:nth-child(1) { animation-delay: 0.02s; }
+.tile-grid .tile:nth-child(2) { animation-delay: 0.06s; }
+.tile-grid .tile:nth-child(3) { animation-delay: 0.10s; }
+.tile-grid .tile:nth-child(4) { animation-delay: 0.14s; }
+.tile-grid .tile:nth-child(5) { animation-delay: 0.18s; }
+.tile-grid .tile:nth-child(6) { animation-delay: 0.22s; }
+.tile-grid .tile:nth-child(7) { animation-delay: 0.26s; }
+.tile-grid .tile:nth-child(8) { animation-delay: 0.30s; }
+
+.people-grid .people-card, .product-grid .product-card {
+  animation: fadeSlideUp 0.3s cubic-bezier(.2,.7,.3,1) both;
+}
+/* Карточек может быть много — ограничиваем задержку первыми ~12, дальше
+   они и так успевают прогрузиться незаметно. */
+.people-grid .people-card:nth-child(n+13), .product-grid .product-card:nth-child(n+13) { animation-delay: 0s; }
+.people-grid .people-card:nth-child(1), .product-grid .product-card:nth-child(1) { animation-delay: 0.01s; }
+.people-grid .people-card:nth-child(2), .product-grid .product-card:nth-child(2) { animation-delay: 0.03s; }
+.people-grid .people-card:nth-child(3), .product-grid .product-card:nth-child(3) { animation-delay: 0.05s; }
+.people-grid .people-card:nth-child(4), .product-grid .product-card:nth-child(4) { animation-delay: 0.07s; }
+.people-grid .people-card:nth-child(5), .product-grid .product-card:nth-child(5) { animation-delay: 0.09s; }
+.people-grid .people-card:nth-child(6), .product-grid .product-card:nth-child(6) { animation-delay: 0.11s; }
+.people-grid .people-card:nth-child(n+7), .product-grid .product-card:nth-child(n+7) { animation-delay: 0.12s; }
+
+.card { animation: fadeIn 0.3s ease both; }
+.login-shell { animation: popIn 0.35s cubic-bezier(.2,.7,.3,1) both; }
+
+/* Модалки — плавное масштабирование вместо мгновенного появления */
+.modal-backdrop { animation: fadeIn 0.15s ease both; }
+.modal-backdrop .modal-box { animation: popIn 0.2s cubic-bezier(.2,.7,.3,1) both; }
+
+/* Строка корзины — тихая подсветка на секунду, когда товар только что
+   добавлен (визуальное подтверждение без модалок и всплывающих окон,
+   которые на кассе только мешали бы). */
+tr.just-added { animation: flashAdded 0.9s ease; }
+
+/* Вкладки в настройках — мягкая смена, а не щелчок */
+[data-tab-panel] { animation: fadeIn 0.2s ease both; }
+
+/* ---------- Layout ---------- */
+.app-shell {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);   /* minmax(0,…): широкая таблица прокручивается внутри карточки, а не раздвигает страницу */
+  min-height: 100vh;
+}
+
+.sidebar {
+  background: linear-gradient(190deg, var(--brand-plum-dark) 0%, var(--brand-plum-deep) 100%);
+  color: #f3e9f0;
+  padding: 1.5rem 1.1rem;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.sidebar .brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 2rem;
+  padding: 0 0.35rem;
+}
+.sidebar .brand img { max-width: 128px; border-radius: 8px; background: #fff; padding: 5px 6px; box-shadow: var(--shadow-sm); }
+
+.sidebar nav { display: flex; flex-direction: column; gap: 3px; }
+.sidebar nav a {
+  color: #e5d3df;
+  padding: 11px 13px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  position: relative;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+.sidebar nav a svg { width: 19px; height: 19px; flex-shrink: 0; opacity: 0.9; }
+.sidebar nav a:hover {
+  background: rgba(255,255,255,0.08);
+  color: #fff;
+  text-decoration: none;
+  transform: translateX(1px);
+}
+.sidebar nav a.active {
+  background: rgba(255,255,255,0.14);
+  color: #fff;
+  text-decoration: none;
+  font-weight: 600;
+}
+.sidebar nav a.active::before {
+  content: '';
+  position: absolute;
+  left: -1.1rem;
+  top: 8px;
+  bottom: 8px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--accent);
+}
+.sidebar nav .nav-divider { height: 1px; background: rgba(255,255,255,0.10); margin: 10px 4px; }
+
+.sidebar .user-box {
+  margin-top: auto;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(255,255,255,0.14);
+  font-size: 13px;
+  color: #d9c4d1;
+}
+.sidebar .user-box .user-name { color: #fff; font-weight: 600; display: block; margin-bottom: 2px; }
+.sidebar .user-box .user-role { display: inline-block; font-size: 11.5px; color: #c9a9bf; }
+.sidebar .user-box .logout-form { margin: 0; }
+.sidebar .user-box .logout-link {   /* это <button> (выход — POST), но выглядит как прежняя ссылка */
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 10px;
+  color: #e5d3df; font-size: 13px;
+  background: none; border: 0; padding: 0; font-family: inherit; cursor: pointer;
+}
+.sidebar .user-box .logout-link:hover { color: #fff; }
+
+.lang-switch { display: flex; gap: 4px; margin-top: 10px; }
+.lang-switch button {
+  background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
+  color: #d9c4d1; font-size: 11.5px; font-weight: 600; text-transform: uppercase;
+  padding: 4px 9px; border-radius: var(--radius-pill); cursor: pointer;
+}
+.lang-switch button.active { background: var(--accent-dark); border-color: transparent; color: #fff; }   /* белый на --accent давал 3.6:1 */
+.lang-switch button:hover:not(.active) { background: rgba(255,255,255,0.16); color: #fff; }
+
+/* Тот же переключатель на экране входа — там тёмного фона сайдбара нет */
+.login-lang-switch { display: flex; gap: 6px; justify-content: flex-end; margin-bottom: 1rem; }
+.login-lang-switch button {
+  background: var(--paper); border: 1px solid var(--border-strong);
+  color: var(--ink-secondary); font-size: 12px; font-weight: 600; text-transform: uppercase;
+  padding: 5px 11px; border-radius: var(--radius-pill); cursor: pointer;
+}
+.login-lang-switch button.active { background: var(--brand-plum); border-color: transparent; color: #fff; }
+
+.menu-toggle { display: none; }
+
+.main { padding: 2rem 2.25rem 3rem; max-width: 1240px; min-width: 0; }
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1.5rem;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.topbar h1 { margin-bottom: 0.15em; }
+.topbar .topbar-sub { color: var(--ink-secondary); font-size: 14px; margin-top: -8px; }
+.topbar-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ---------- Home screen (icons only, no numbers) ---------- */
+.home-hero {
+  background: radial-gradient(120% 160% at 10% 0%, var(--brand-plum-mid) 0%, var(--brand-plum-dark) 46%, var(--brand-plum-deep) 100%);
+  border-radius: var(--radius-xl);
+  padding: 2.1rem 2.4rem;
+  color: #fbf3f8;
+  margin-bottom: 1.9rem;
+  position: relative;
+  overflow: hidden;
+}
+.home-hero::after {
+  content: '';
+  position: absolute;
+  right: -60px; top: -80px;
+  width: 260px; height: 260px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0) 70%);
+}
+.home-hero .eyebrow { font-size: 13.5px; color: #d9b9d0; margin-bottom: 6px; }
+.home-hero h1 { color: #fff; font-size: 26px; margin-bottom: 0.2em; }
+.home-hero p { color: #e5d0dd; font-size: 14.5px; margin: 0; max-width: 46ch; }
+
+.tile-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+}
+@media (max-width: 1100px) { .tile-grid { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 760px)  { .tile-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 480px)  { .tile-grid { grid-template-columns: 1fr 1fr; gap: 10px; } }
+
+.tile {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 1.5rem 1.3rem;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: var(--shadow-xs);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  cursor: pointer;
+}
+.tile:hover, .tile:focus-visible {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-md);
+  border-color: transparent;
+  text-decoration: none;
+}
+.tile .tile-icon {
+  width: 52px; height: 52px;
+  border-radius: 16px;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.tile .tile-icon svg { width: 27px; height: 27px; }
+.tile .tile-label { font-family: var(--font-display); font-weight: 700; font-size: 16.5px; color: var(--ink); }
+/* Раньше margin-top: -8px: остаток от времени, когда подпись была прямым потомком flex-колонки; во вложенном блоке он втягивал её в строку заголовка. */
+.tile .tile-sub { font-size: 13px; color: var(--ink-secondary); margin-top: 2px; }
+
+.tile.tile-primary {
+  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-dark) 100%);
+  border-color: transparent;
+  box-shadow: var(--shadow-accent);
+  grid-column: span 2;
+}
+.tile.tile-primary .tile-icon { background: rgba(255,255,255,0.20); }
+.tile.tile-primary .tile-icon svg { color: #fff; }
+.tile.tile-primary .tile-label { color: #fff; }
+.tile.tile-primary .tile-sub { color: rgba(255,255,255,0.82); }
+@media (max-width: 480px) { .tile.tile-primary { grid-column: span 2; } }
+
+.tile-icon.tone-plum   { background: var(--brand-plum-light); }
+.tile-icon.tone-plum svg   { color: var(--brand-plum); }
+.tile-icon.tone-blue   { background: var(--brand-blue-light); }
+.tile-icon.tone-blue svg   { color: var(--brand-blue-dark); }
+.tile-icon.tone-success{ background: var(--success-bg); }
+.tile-icon.tone-success svg{ color: var(--success); }
+.tile-icon.tone-danger { background: var(--danger-bg); }
+.tile-icon.tone-danger svg { color: var(--danger); }
+.tile-icon.tone-warning{ background: var(--warning-bg); }
+.tile-icon.tone-warning svg{ color: var(--warning); }
+.tile-icon.tone-ink    { background: var(--paper); }
+.tile-icon.tone-ink svg    { color: var(--ink-secondary); }
+
+/* ---------- Cards & metrics ---------- */
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 14px;
+  margin-bottom: 2rem;
+}
+.metric-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 1.2rem 1.3rem;
+  box-shadow: var(--shadow-xs);
+}
+.metric-card .label { font-size: 13px; color: var(--ink-secondary); margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+.metric-card .label svg { width: 15px; height: 15px; flex-shrink: 0; opacity: 0.75; }
+.metric-card .value { font-family: var(--font-display); font-size: 27px; font-weight: 800; letter-spacing: -0.01em; }
+.metric-card .value.success { color: var(--success); }
+.metric-card .value.danger { color: var(--danger); }
+.metric-card .value.accent { color: var(--accent-dark); }
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 1.35rem 1.55rem;
+  margin-bottom: 1.5rem;
+  box-shadow: var(--shadow-xs);
+}
+.card > h2:first-child, .card > h3:first-child { margin-top: 0.1rem; }
+.section-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--ink);
+  margin: 0 0 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* ---------- Photo cards: clients & products ---------- */
+.people-grid, .product-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+.people-card, .product-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow-xs);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  display: block;
+  color: inherit;
+}
+.people-card:hover, .product-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); text-decoration: none; }
+
+.people-card .photo-wrap, .product-card .photo-wrap {
+  aspect-ratio: 1 / 1;
+  background: var(--surface-2);
+  position: relative;
+  overflow: hidden;
+}
+.people-card .photo-wrap img, .product-card .photo-wrap img {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+  transition: transform 0.35s ease;
+}
+.people-card:hover .photo-wrap img, .product-card:hover .photo-wrap img { transform: scale(1.045); }
+
+.photo-fallback {
+  width: 100%; height: 100%;
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--font-display); font-weight: 800; color: #fff;
+  font-size: 15px;
+}
+.people-card .body, .product-card .body { padding: 12px 14px 14px; }
+.people-card .name { font-weight: 700; font-size: 14.5px; color: var(--ink); margin-bottom: 3px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.people-card .meta { font-size: 12.5px; color: var(--ink-secondary); }
+.product-card .name { font-weight: 700; font-size: 14px; color: var(--ink); margin-bottom: 5px; line-height: 1.3;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.5em; }
+.product-card .price { font-family: var(--font-display); font-weight: 800; color: var(--accent-dark); font-size: 15.5px; }
+.product-card .stock-note { font-size: 12px; color: var(--ink-muted); margin-top: 2px; }
+
+.debt-chip {
+  position: absolute; top: 8px; right: 8px;
+  background: rgba(160, 67, 31, 0.94);
+  color: #fff; font-size: 11.5px; font-weight: 700;
+  padding: 4px 9px; border-radius: var(--radius-pill);
+  backdrop-filter: blur(2px);
+}
+
+.stock-chip {
+  position: absolute; top: 8px; right: 8px;
+  background: rgba(138, 98, 24, 0.95);
+  color: #fff; font-size: 11px; font-weight: 700;
+  padding: 4px 9px; border-radius: var(--radius-pill);
+}
+.photo-icon-btn {
+  position: absolute; top: 8px; left: 8px;
+  width: 32px; height: 32px; border-radius: 50%;
+  background: rgba(36, 20, 34, 0.55);
+  border: none; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  backdrop-filter: blur(2px);
+}
+.photo-icon-btn svg { width: 17px; height: 17px; color: #fff; }
+.photo-icon-btn:hover { background: rgba(36, 20, 34, 0.75); }
+
+.product-card .card-footer {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 14px 12px;
+  gap: 6px;
+}
+.product-card .foot-btn {
+  display: flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; border-radius: var(--radius-sm);
+  background: var(--paper); border: 1px solid var(--border);
+  cursor: pointer; color: var(--ink-secondary);
+}
+.product-card .foot-btn:hover { background: var(--brand-plum-light); color: var(--brand-plum); }
+.product-card .foot-btn svg { width: 15px; height: 15px; }
+
+/* ---------- Modal (barcode preview etc.) ---------- */
+.modal-backdrop {
+  position: fixed; inset: 0; background: rgba(36, 20, 34, 0.55);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 60; padding: 20px;
+  /* Окно выше экрана (низкий телефон, открытая клавиатура, альбомная ориентация) прокручивается, а не обрезается. */
+  overflow-y: auto; overscroll-behavior: contain;
+}
+.modal-box {
+  background: var(--surface); border-radius: var(--radius-lg);
+  padding: 1.7rem; max-width: 380px; width: 100%;
+  box-shadow: var(--shadow-lg); position: relative;
+  text-align: center;
+  /* auto-отступы вместо align-items: center «безопасно» центрируют: есть место — по центру, нет — от верхнего края
+     (центрирование обрезало окно и сверху, и снизу, и дотянуться до «×» и кнопок было нельзя). */
+  margin: auto;
+}
+.modal-box .modal-close {
+  position: absolute; top: 12px; right: 12px;
+  width: 32px; height: 32px; border-radius: 50%;
+  border: none; background: var(--paper); cursor: pointer;
+  display: flex; align-items: center; justify-content: center; color: var(--ink-secondary);
+}
+.modal-box .modal-close svg { width: 15px; height: 15px; }
+/* Боковые отступы держат заголовок (в нём бывает длинное имя) от кнопки «×» (12…52 px от края); длинное слово переносится. */
+.modal-box h3 { margin-bottom: 1rem; padding: 0 26px; overflow-wrap: anywhere; }
+
+/* Generic round/square avatars used outside the grid (show pages, receipts) */
+.avatar { border-radius: 50%; object-fit: cover; display: block; }
+.avatar-fallback.round { border-radius: 50%; }
+.avatar-lg { width: 120px; height: 120px; }
+.avatar-xl { width: 168px; height: 168px; }
+
+/* ---------- Tables / dense lists ---------- */
+table.data { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.data th {
+  text-align: left;
+  font-size: 12px;
+  color: var(--ink-secondary);
+  font-weight: 600;
+  padding: 9px 11px;
+  border-bottom: 1px solid var(--border-strong);
+  white-space: nowrap;
+}
+table.data td {
+  padding: 11px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+table.data tr:last-child td { border-bottom: none; }
+table.data tr:hover td { background: var(--surface-2); }
+.table-scroll { overflow-x: auto; }
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 11px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+}
+.badge.danger { background: var(--danger-bg); color: var(--danger); }
+.badge.success { background: var(--success-bg); color: var(--success); }
+.badge.warning { background: var(--warning-bg); color: var(--warning); }
+.badge.accent { background: var(--accent-bg); color: var(--accent-dark); }
+.badge.plum { background: var(--brand-plum-light); color: var(--brand-plum); }
+.badge.neutral { background: var(--paper); color: var(--ink-secondary); }
+
+.pill-toggle { display: inline-flex; background: var(--paper); border-radius: var(--radius-pill); padding: 3px; gap: 2px; }
+.pill-toggle a {
+  padding: 7px 16px; border-radius: var(--radius-pill); font-size: 13.5px; font-weight: 600;
+  color: var(--ink-secondary);
+}
+.pill-toggle a.active { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-xs); }
+.pill-toggle a:hover { text-decoration: none; }
+
+/* ---------- Forms ---------- */
+label { display: block; font-size: 13px; color: var(--ink-secondary); margin-bottom: 5px; font-weight: 500; }
+input[type=text], input[type=tel], input[type=password], input[type=number], input[type=date], input[type=search], select, textarea {
+  width: 100%;
+  padding: 11px 13px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-body);
+  font-size: 14.5px;
+  background: var(--surface);
+  color: var(--ink);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--brand-plum);
+  box-shadow: 0 0 0 3.5px var(--brand-plum-light);
+}
+.field { margin-bottom: 1.1rem; }
+.field-hint { font-size: 12px; color: var(--ink-secondary); margin-top: 5px; }   /* ink-muted давал 3:1 */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 11px 19px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  font-weight: 600;
+  border: 1.5px solid transparent;
+  cursor: pointer;
+  font-family: var(--font-body);
+  transition: transform 0.1s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+.btn:active { transform: translateY(1px); }
+.btn svg { width: 17px; height: 17px; }
+.btn-primary {
+  background: linear-gradient(135deg, var(--brand-plum) 0%, var(--brand-plum-dark) 100%);
+  color: #fff;
+  box-shadow: var(--shadow-plum);
+}
+.btn-primary:hover { filter: brightness(1.06); text-decoration: none; }
+.btn-accent {
+  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-dark) 100%);
+  color: #fff;
+  box-shadow: var(--shadow-accent);
+}
+.btn-accent:hover { filter: brightness(1.06); text-decoration: none; }
+.btn-ghost { background: var(--surface); border-color: var(--border-strong); color: var(--ink); }
+.btn-ghost:hover { background: var(--paper); text-decoration: none; }
+.btn-danger-ghost { background: var(--surface); border-color: var(--danger-bg); color: var(--danger); }
+.btn-danger-ghost:hover { background: var(--danger-bg); text-decoration: none; }
+.btn-lg { padding: 14px 26px; font-size: 15.5px; border-radius: var(--radius-md); }
+.btn-block { width: 100%; justify-content: center; }
+.btn[disabled] { opacity: 0.55; cursor: not-allowed; }
+
+.alert {
+  padding: 13px 16px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  margin-bottom: 1rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.alert-danger { background: var(--danger-bg); color: var(--danger); }
+.alert-success { background: var(--success-bg); color: var(--success); }
+.alert-warning { background: var(--warning-bg); color: var(--warning); }
+
+.empty-state {
+  text-align: center;
+  padding: 3rem 1.5rem;
+  color: var(--ink-secondary);
+}
+.empty-state .empty-icon {
+  width: 56px; height: 56px; margin: 0 auto 14px;
+  border-radius: 50%; background: var(--paper);
+  display: flex; align-items: center; justify-content: center;
+}
+.empty-state .empty-icon svg { width: 26px; height: 26px; color: var(--ink-muted); }
+.empty-state p { margin: 0 auto; max-width: 40ch; }
+
+/* ---------- Barcode preview ---------- */
+.barcode-box {
+  background: #fff;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.barcode-box svg { max-width: 100%; }
+.barcode-box .barcode-number { font-family: 'IBM Plex Sans', monospace; letter-spacing: 0.12em; font-size: 14px; color: var(--ink-secondary); }
+
+/* ---------- Login ---------- */
+.login-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  background: var(--paper);
+}
+.login-shell {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+  max-width: 980px;
+  margin: auto;
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+  box-shadow: var(--shadow-lg);
+  min-height: 560px;
+}
+.login-brand {
+  background: radial-gradient(130% 130% at 15% 10%, var(--brand-plum-mid) 0%, var(--brand-plum-dark) 45%, var(--brand-plum-deep) 100%);
+  color: #fbf3f8;
+  padding: 3rem 2.6rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  position: relative;
+  overflow: hidden;
+}
+.login-brand::before {
+  content: '';
+  position: absolute; left: -70px; bottom: -90px;
+  width: 280px; height: 280px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0) 70%);
+}
+.login-brand::after {
+  content: '';
+  position: absolute; right: -40px; top: -60px;
+  width: 190px; height: 190px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(185,120,58,0.28) 0%, rgba(185,120,58,0) 70%);
+}
+.login-brand img { max-width: 168px; position: relative; z-index: 1; }
+.login-brand .tagline { position: relative; z-index: 1; }
+.login-brand .tagline h2 { color: #fff; font-size: 21px; max-width: 20ch; }
+.login-brand .tagline p { color: #dcc0d5; font-size: 14px; max-width: 30ch; }
+
+.login-panel {
+  background: var(--surface);
+  padding: 3rem 3rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.login-panel h1 { font-size: 23px; margin-bottom: 0.2em; }
+.login-panel .login-sub { color: var(--ink-secondary); font-size: 14px; margin-bottom: 1.75rem; }
+.login-panel form { max-width: 320px; }
+
+@media (max-width: 760px) {
+  .login-screen { padding: 0; }
+  .login-shell { grid-template-columns: 1fr; border-radius: 0; min-height: 100vh; box-shadow: none; }
+  .login-brand { padding: 2.2rem 1.6rem; }
+  .login-brand .tagline { display: none; }
+  .login-panel { padding: 2.2rem 1.6rem; }
+  .login-panel form { max-width: none; }
+}
+
+/* ---------- Print (штрихкод-этикетка / чек) ---------- */
+@media print {
+  .no-print { display: none !important; }
+  body { background: #fff; }
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 900px) {
+  .app-shell { grid-template-columns: minmax(0, 1fr); }
+  .sidebar {
+    position: fixed; inset: 0 auto 0 0; z-index: 40;
+    width: 250px; transform: translateX(-100%);
+    /* Закрытое меню скрыто не только сдвигом: visibility: hidden убирает его из порядка Tab и из дерева скринридера
+       (иначе Tab заходил во все 12 невидимых ссылок). Скрытие срабатывает ПОСЛЕ анимации (задержка 0.2 s), показ — сразу. */
+    visibility: hidden;
+    transition: transform 0.2s ease, box-shadow 0.2s ease, visibility 0s linear 0.2s;
+    /* Тень только у открытого меню: у закрытого она «просачивалась» серой полосой
+       по левому краю каждой страницы на телефоне. */
+    box-shadow: none;
+    /* Содержимое меню ~820 px, а окно телефона с панелью браузера 560–780: без прокрутки «Выйти» и всё ниже было недостижимо.
+       overscroll-behavior не даёт прокрутке меню «протекать» на страницу под ним. */
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .sidebar.open { transform: translateX(0); box-shadow: var(--shadow-lg); visibility: visible; transition-delay: 0s; }
+  /* Кнопка «☰» (fixed, 14–54 px сверху, поверх меню) закрывала угол логотипа: логотип начинается ниже неё. */
+  .sidebar .brand { padding-top: 38px; margin-bottom: 1.25rem; }
+  .menu-toggle {
+    display: flex; align-items: center; justify-content: center;
+    width: 40px; height: 40px; border-radius: var(--radius-sm);
+    background: var(--surface); border: 1px solid var(--border-strong);
+    position: fixed; top: 14px; left: 14px; z-index: 41;
+    cursor: pointer; box-shadow: var(--shadow-sm);
+  }
+  .menu-toggle svg { width: 20px; height: 20px; color: var(--ink); }
+  .main { padding: 4.5rem 1rem 2.5rem; }
+  .home-hero { padding: 1.6rem 1.4rem; }
+}
+
+
+/* =====================================================================
+   Проход качества (аудит): иконки, цели нажатия, цифры, доступность
+   ===================================================================== */
+
+/* Иконка без явного размера (вставленная вне готовых контейнеров вроде .btn / h3 / .tile-icon) раньше имела
+   размер 0×0 и была невидима — например, лупа в полях поиска. Размер «по умолчанию» = высота строки.
+   Свойство :not([width]) не трогает svg с явным размером (QR-код, штрихкод, график). */
+svg:not([width]):not([height]) { width: 1.15em; height: 1.15em; flex-shrink: 0; }
+
+/* Цифры одинаковой ширины: суммы в столбцах таблиц выравниваются по разрядам, а не «прыгают». */
+table.data td, table.data th, .kpi-value, .money { font-variant-numeric: tabular-nums; }
+
+::selection { background: var(--brand-plum-light); color: var(--brand-plum-dark); }
+h1, h2 { text-wrap: balance; }
+
+/* Ссылка «Перейти к содержимому» для клавиатуры и экранных чтецов — видна только в фокусе. */
+.skip-link {
+  position: absolute; left: 12px; top: -48px; z-index: 100;
+  background: var(--brand-plum-dark); color: #fff; padding: 10px 16px; border-radius: var(--radius-sm);
+  font-weight: 600; text-decoration: none; transition: top 0.15s ease;
+}
+.skip-link:focus { top: 12px; }
+.main:focus { outline: none; }
+
+/* Кнопка в процессе отправки (см. защиту от двойного нажатия в layout.php): видно, что клик принят. */
+button[aria-busy="true"], .btn[aria-busy="true"] { cursor: progress; opacity: 0.78; }
+button[aria-busy="true"]::after, .btn[aria-busy="true"]::after {
+  content: ''; display: inline-block; width: 13px; height: 13px; margin-left: 8px;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+  animation: qpSpin 0.7s linear infinite; vertical-align: -2px;
+}
+@keyframes qpSpin { to { transform: rotate(360deg); } }
+
+/* Цели нажатия: на телефоне и планшете — не меньше ~40px (норма WCAG 2.2: 24px, Apple/Google: 44–48px). */
+.lang-switch button, .login-lang-switch button { min-height: 32px; padding-left: 12px; padding-right: 12px; }
+.logout-link { display: inline-flex; align-items: center; min-height: 36px; }
+@media (max-width: 900px) {
+  .lang-switch button, .login-lang-switch button { min-height: 40px; padding-left: 16px; padding-right: 16px; font-size: 12.5px; }
+  .logout-link { min-height: 44px; }
+  .sidebar nav a { min-height: 44px; }
+  .table-scroll { -webkit-overflow-scrolling: touch; }
+}
+
+/* Таблицы с полями ввода в ячейках (приём платежа в списке долгов): не даём форме сжиматься до нечитаемого вида. */
+table.data td input, table.data td select { min-width: 96px; }
+
+/* ---- Страничные раскладки (аудит): во views двухколоночные сетки заданы прямо в style="…" и раньше не
+   перестраивались на узком экране — страница становилась шире телефона. Перестраиваем по подстроке стиля.
+   Технический долг: заменить инлайн-стили на классы (.layout-2col и т. п.), тогда эти селекторы не нужны. ---- */
+[style*="display:grid"] > * { min-width: 0; }
+@media (max-width: 900px) {
+  [style*="grid-template-columns:280px 1fr"],
+  [style*="grid-template-columns:1fr 320px"],
+  [style*="grid-template-columns:1.4fr 1fr"],
+  [style*="grid-template-columns:1fr 1fr; gap:1.5rem"] { grid-template-columns: minmax(0, 1fr) !important; }
+  /* Вкладки (настройки): длинный ряд прокручивается, а не раздвигает страницу. */
+  .pill-toggle { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .pill-toggle::-webkit-scrollbar { display: none; }
+  .pill-toggle a { white-space: nowrap; flex: 0 0 auto; }
+}
+@media (max-width: 560px) {
+  [style*="grid-template-columns:1fr 1fr; gap:12px"] { grid-template-columns: minmax(0, 1fr) !important; }
+}
+
+/* ---------- Форма приёма платежа в списке долгов (раньше — инлайн-стили) ---------- */
+.pay-form { display: flex; gap: 6px; align-items: center; }
+.pay-form input[type=number] { width: 110px; }
+.pay-form select { width: auto; padding: 8px; }
+.pay-form .btn { padding: 8px 14px; flex: 0 0 auto; white-space: nowrap; }   /* кнопка не ужимается до «При-ня-ть» */
+.pay-form select { flex: 0 0 auto; }
+
+/* ---------- Таблицы → карточки, когда не помещаются ----------
+   Включается классом: <table class="data stack-sm">. Скрипт в layout.php сам проверяет, помещается ли таблица в свою обёртку,
+   и если нет — ставит ей класс is-stacked: тогда каждая строка рисуется карточкой «подпись — значение» вместо горизонтальной
+   прокрутки (раньше самое важное — сумма долга и кнопка «Принять» — уезжало за край экрана). Решает ШИРИНА СОДЕРЖИМОГО, а не
+   экрана: «Возвраты» (8 столбцов) не помещаются и на планшете в альбомной ориентации (1024–1180px, слева сайдбар), а на широком
+   мониторе остаются обычной таблицей. Без JS — прежняя таблица с прокруткой.
+   Подписи (data-label) проставляет тот же скрипт из заголовков <th>: они всегда совпадают с шапкой и переводятся вместе с ней.
+   Первая ячейка — заголовок карточки. Ячейка без подписи (пустой <th>) — действие или бейдж, на всю ширину.
+   Селекторы с .data.stack-sm.is-stacked нужны ради специфичности: общие правила table.data tr:last-child td / tr:hover td иначе перебьют. */
+table.data.stack-sm.is-stacked, table.data.stack-sm.is-stacked tbody, table.data.stack-sm.is-stacked tr, table.data.stack-sm.is-stacked td { display: block; width: 100%; }
+table.data.stack-sm.is-stacked thead {                       /* шапка скрыта визуально, но остаётся для скринридеров */
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+table.data.stack-sm.is-stacked tr {
+  padding: 4px 14px 10px; margin-bottom: 10px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md);
+}
+table.data.stack-sm.is-stacked tr:hover td { background: transparent; }
+table.data.stack-sm.is-stacked td {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 16px;
+  padding: 5px 0; border: 0; text-align: right; overflow-wrap: anywhere;
+}
+table.data.stack-sm.is-stacked td::before {
+  content: attr(data-label); flex: 0 0 auto; max-width: 45%;
+  text-align: left; color: var(--ink-secondary); font-size: 12px; font-weight: 600;
+}
+table.data.stack-sm.is-stacked td:first-child {
+  justify-content: flex-start; text-align: left; padding: 10px 0; margin-bottom: 4px;
+  border-bottom: 1px solid var(--border); font-weight: 600; font-size: 15px;
+}
+table.data.stack-sm.is-stacked td:first-child::before { display: none; }
+/* Ссылки в карточках — удобная цель для пальца: в заголовке 44px (за счёт отрицательных полей высота карточки не растёт),
+   в строках значений 40px. Раньше имя клиента переносилось на две строки и случайно было «достаточно высоким». */
+table.data.stack-sm.is-stacked td a { display: inline-flex; align-items: center; min-height: 40px; }
+table.data.stack-sm.is-stacked td:first-child a { min-height: 44px; margin: -10px 0; }
+table.data.stack-sm.is-stacked td:not([data-label]) { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-start; gap: 0 8px; text-align: left; padding: 0; }
+table.data.stack-sm.is-stacked td:not([data-label])::before { display: none; }   /* пустой ::before иначе занимает место в ряду + gap = сдвиг на 8px */
+table.data.stack-sm.is-stacked td:not([data-label]) > * { margin-top: 8px; }
+table.data.stack-sm.is-stacked td:not([data-label]) .btn { min-height: 44px; }          /* кнопки действий (сотрудники: «Отключить», «Сбросить пароль») */
+table.data.stack-sm.is-stacked td:not([data-label]) > .pay-form { flex: 1 1 100%; }
+table.data.stack-sm.is-stacked .pay-form > * { min-height: 44px; }
+/* Форма платежа на телефоне: сумма — на всю ширину первой строкой (в неё должно помещаться «1 250 000» даже на
+   экране 320px), под ней «Нал./Карта» и «Принять». В одну строку сумма сжималась до ~50px. */
+table.data.stack-sm.is-stacked .pay-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+table.data.stack-sm.is-stacked .pay-form input[type=number] { grid-column: 1 / -1; width: 100%; min-width: 0; }
+table.data.stack-sm.is-stacked .pay-form select { width: 100%; min-width: 0; }
+/* Если список — единственное содержимое карточки-обёртки, обёртка на телефоне не нужна: у каждой строки своя рамка.
+   (:has есть в современных браузерах; в старых останется двойная рамка — некрасиво, но работает.) */
+.card:has(> .table-scroll:only-child > table.stack-sm.is-stacked) { background: transparent; border: 0; box-shadow: none; padding: 0; }
+
+/* Карточки раскладываются в столько колонок, сколько помещается В КОНТЕЙНЕРЕ (карточка не уже 280px, а если контейнер ещё уже — на всю его ширину: min(280px, 100%); таблица платежей лежит внутри карточки плана, где места ~210px): на телефоне одна, в широкой
+   области — две и больше, в узкой колонке (корзина на планшете) — одна. Привязка к ширине экрана, а не контейнера, давала две
+   карточки по ~170px в узкой колонке: название ломалось по слогам, цена обрезалась. */
+table.data.stack-sm.is-stacked tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 10px; align-items: start; }
+table.data.stack-sm.is-stacked tr { margin-bottom: 0; }
+table.data.stack-sm.is-stacked tr.stack-note { grid-column: 1 / -1; }
+
+/* Вкладки-фильтры (.pill-toggle): на телефоне компактнее — три вкладки «Долгов» не помещались даже на экране 390px
+   («Погашенные» обрезано), у «Отчётов» ещё хуже. */
+@media (max-width: 560px) {
+  .pill-toggle a { padding: 7px 10px; font-size: 13px; }
+  /* Заголовки таблиц на телефоне переносятся (раньше nowrap): таблица сравнения периодов в «Отчётах» из-за длинных
+     подписей с диапазоном дат была шире экрана на 138px и листалась вбок. */
+  table.data th { white-space: normal; }
+}
+/* Если вкладки всё же не помещаются (настройки) — тень у того края, за которым есть ещё вкладки: «здесь можно листать».
+   Чистый CSS, без JS: «local»-слои (прикрыты и едут вместе с содержимым) закрывают «scroll»-тени у краёв, до которых уже долистали. */
+@media (max-width: 900px) {
+  .pill-toggle {
+    background:
+      linear-gradient(to right, var(--paper) 30%, transparent) 0 0 / 36px 100% no-repeat local,
+      linear-gradient(to left,  var(--paper) 30%, transparent) 100% 0 / 36px 100% no-repeat local,
+      radial-gradient(farthest-side at 0 50%,    rgba(36, 28, 41, 0.22), transparent) 0 0 / 12px 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%, rgba(36, 28, 41, 0.22), transparent) 100% 0 / 12px 100% no-repeat scroll,
+      var(--paper);
+  }
+}
+
+/* ---------- Корзина продажи (sales/create.php) ----------
+   Табличный режим: поля «Кол-во» и «Цена» уже общего min-width 96px — иначе колонка «Товар» сжималась до ~120px, а таблица была
+   шире места уже на компьютере (+39px при 1440px и длинных названиях). Когда всё равно не помещается — карточка (is-stacked). */
+table.cart-table td input.qtyInput { min-width: 0; width: 72px; }
+table.cart-table td input.priceInput { min-width: 0; width: 120px; }
+table.cart-table td input.creditCheck { min-width: 0; width: auto; }   /* общий min-width 96px делал колонку с флажком «В долг» шириной ~125px */
+
+/* Строка-сообщение («Корзина пуста», класс stack-note) в режиме карточек — не карточка, а обычная строка текста. */
+table.data.stack-sm.is-stacked tr.stack-note { padding: 0; margin: 0; border: 0; background: none; }
+table.data.stack-sm.is-stacked tr.stack-note td { display: block; padding: 12px 0; margin: 0; border: 0; font-weight: 400; font-size: inherit; text-align: left; }
+
+/* Карточка товара в корзине: название — заголовок, «удалить» — в правом верхнем углу, поля и чекбокс «В долг» — крупные
+   (на телефоне касаются пальцем). Все правила — для строк с данными (tr:not(.stack-note)). */
+table.data.stack-sm.cart-table.is-stacked tr { position: relative; }
+table.data.stack-sm.cart-table.is-stacked tr:not(.stack-note) td { align-items: center; }
+table.data.stack-sm.cart-table.is-stacked tr:not(.stack-note) td:first-child { padding-right: 56px; min-height: 52px; }   /* место под «удалить» */
+table.data.stack-sm.cart-table.is-stacked tr:not(.stack-note) td:last-child {
+  position: absolute; top: 4px; right: 4px; width: auto; display: block; padding: 0;
+}
+table.data.stack-sm.cart-table.is-stacked tr:not(.stack-note) td:last-child > * { margin-top: 0; }
+table.data.stack-sm.cart-table.is-stacked td input.qtyInput,
+table.data.stack-sm.cart-table.is-stacked td input.priceInput { width: 150px; min-height: 44px; text-align: right; }
+table.data.stack-sm.cart-table.is-stacked td input.creditCheck { width: 32px; height: 32px; }
+
+/* Ссылка внутри строки текста, которую на телефоне/планшете нажимают пальцем (например, «Добавить нового клиента» на кассе):
+   высота цели 44px вместо 15px высоты строки. */
+@media (max-width: 900px) {
+  .tap-link { display: inline-flex; align-items: center; min-height: 44px; }
+}
+
+/* ---------- Цели нажатия (аудит превью, Фаза 23) ----------
+   Базовые размеры — для мыши (не меньше 32px, норма WCAG 2.2 — 24px); на телефоне, планшете и любом сенсорном экране — крупнее. */
+
+/* Ссылка в ячейке таблицы (имя клиента, номер чека): раньше касание ловил только сам текст высотой ~16px, хотя строка выше. */
+table.data td a { display: inline-flex; align-items: center; min-height: 32px; }
+
+/* Кнопки-иконки в подвале карточки товара (4 штуки в ряд: 4×44 + 3×6 = 194px помещаются даже в самую узкую карточку, 198px). */
+.product-card .foot-btn { width: 36px; height: 36px; }
+
+/* Заголовок раскрывающегося блока («История платежей»): раньше 20px высотой. Padding, а не display:flex — иначе пропадает маркер ▸. */
+details > summary { padding: 7px 0; }
+
+/* Поле выбора файла (фото клиента/товара) не входило в общий стиль полей: было 21px высотой и без рамки. */
+input[type=file] {
+  width: 100%; min-height: 40px; padding: 8px 10px;
+  border: 1.5px dashed var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--ink-secondary);
+  font-family: var(--font-body); font-size: 14px; cursor: pointer;
+}
+input[type=file]::file-selector-button {
+  margin-right: 12px; padding: 6px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--paper); color: var(--ink); font-family: inherit; font-size: 13px; cursor: pointer;
+}
+input[type=file]:focus-visible { outline: none; border-color: var(--brand-plum); box-shadow: 0 0 0 3.5px var(--brand-plum-light); }
+
+@media (max-width: 900px), (pointer: coarse) {
+  table.data td a { min-height: 40px; }
+  .product-card .foot-btn { width: 44px; height: 44px; }
+  details > summary { padding: 12px 0; }
+  input[type=file] { min-height: 44px; }
+  /* Фаза 26. Раньше 40–44 px у кнопок языка и «Выйти» были только при ≤560 px (на 561–900 и на широком окне с
+     тачскрином — 32/36), а кнопка-иконка фото, поля и кнопки в таблицах были 32–38 px. Значения те же, что при ≤560. */
+  .lang-switch button, .login-lang-switch button { min-height: 40px; }
+  .logout-link { min-height: 44px; }
+  .photo-icon-btn { width: 40px; height: 40px; }
+  .modal-box .modal-close { width: 40px; height: 40px; }
+  /* Чекбоксы/радио/файл исключены: общее правило для таблиц задевало бы и их. */
+  table.data select,
+  table.data input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]),
+  table.data .btn { min-height: 40px; min-width: 40px; }
+}

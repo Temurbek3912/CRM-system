@@ -1,0 +1,48 @@
+<?php
+
+namespace App\Core;
+
+/**
+ * Обычный error_log() пишет туда, куда настроен PHP на конкретном сервере —
+ * это может быть где угодно, и заранее неизвестно где именно на чужом
+ * XAMPP/OpenServer. Чтобы «Настройки → Здоровье системы» могли надёжно
+ * показать последние ошибки, программа параллельно ведёт СВОЙ файл лога
+ * по известному пути — его мы точно можем прочитать обратно.
+ */
+class AppLog
+{
+    private const PATH = __DIR__ . '/../../storage/logs/app.log';
+    private const MAX_BYTES = 2 * 1024 * 1024; // 2 МБ — после этого начинаем заново, не даём расти бесконечно
+
+    public static function write(string $message): void
+    {
+        try {
+            if (file_exists(self::PATH) && filesize(self::PATH) > self::MAX_BYTES) {
+                @unlink(self::PATH);
+            }
+            $line = '[' . date('Y-m-d H:i:s') . '] ' . $message . PHP_EOL;
+            @file_put_contents(self::PATH, $line, FILE_APPEND | LOCK_EX);
+        } catch (\Throwable $e) {
+            // Логирование не должно само по себе ронять программу.
+        }
+
+        // Плюс обычный системный error_log — как было раньше, дублируем на
+        // случай, если кто-то уже привык смотреть его.
+        error_log($message);
+    }
+
+    /** @return string[] Последние $limit строк лога, самые новые первыми. */
+    public static function recentLines(int $limit = 30): array
+    {
+        if (!file_exists(self::PATH)) {
+            return [];
+        }
+
+        $lines = @file(self::PATH, FILE_IGNORE_NEW_LINES);
+        if (!$lines) {
+            return [];
+        }
+
+        return array_reverse(array_slice($lines, -$limit));
+    }
+}

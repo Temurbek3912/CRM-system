@@ -1,0 +1,405 @@
+<?php
+
+namespace App\Controllers;
+
+use App\Core\Activity;
+use App\Core\Auth;
+use App\Core\Csrf;
+use App\Core\Database;
+use App\Core\DebtMaintenance;
+use App\Core\I18n;
+use App\Core\ReminderService;
+use App\Core\TelegramNotifier;
+use App\Core\Upload;
+use App\Core\View;
+
+class ClientController
+{
+    public function index(): void
+    {
+        Auth::requireLogin();
+        $db = Database::connection();
+        $q = trim($_GET['q'] ?? '');
+
+        // Долг считаем сразу в списке — явно попросили видеть фото, имя,
+        // телефон и сумму долга вместе на одном экране.
+        $debtExpr = "COALESCE(SUM(GREATEST(ip.total_amount - ip.down_payment - COALESCE(paid.total_paid,0), 0)), 0)";
+
+        if ($q !== '') {
+            $stmt = $db->prepare(
+                "SELECT c.*, {$debtExpr} AS debt
+                 FROM clients c
+                 LEFT JOIN installment_plans ip ON ip.client_id = c.id AND ip.status IN ('active','overdue')
+                 LEFT JOIN (
+                     SELECT plan_id, SUM(amount) AS total_paid FROM installment_payments GROUP BY plan_id
+                 ) paid ON paid.plan_id = ip.id
+                 WHERE c.branch_id = :b AND (c.full_name LIKE :q OR c.phone1 LIKE :q)
+                 GROUP BY c.id
+                 ORDER BY c.full_name LIMIT 200"
+            );
+            $stmt->execute(['b' => Auth::branchId(), 'q' => '%' . $q . '%']);
+        } else {
+            $stmt = $db->prepare(
+                "SELECT c.*, {$debtExpr} AS debt
+                 FROM clients c
+                 LEFT JOIN installment_plans ip ON ip.client_id = c.id AND ip.status IN ('active','overdue')
+                 LEFT JOIN (
+                     SELECT plan_id, SUM(amount) AS total_paid FROM installment_payments GROUP BY plan_id
+                 ) paid ON paid.plan_id = ip.id
+                 WHERE c.branch_id = :b
+                 GROUP BY c.id
+                 ORDER BY c.created_at DESC LIMIT 200"
+            );
+            $stmt->execute(['b' => Auth::branchId()]);
+        }
+
+        View::render('clients/index', ['clients' => $stmt->fetchAll(), 'q' => $q]);
+    }
+
+    public function create(): void
+    {
+        Auth::requireLogin();
+        View::render('clients/create', ['errors' => [], 'old' => []]);
+    }
+
+    /** Живая проверка "а нет ли уже такого клиента" — вызывается по мере ввода ФИО/телефона в форме. */
+    public function checkDuplicate(): void
+    {
+        Auth::requireLogin();
+        header('Content-Type: application/json; charset=utf-8');
+
+        $name = trim($_GET['name'] ?? '');
+        $phone = trim($_GET['phone'] ?? '');
+        $excludeId = (int) ($_GET['exclude_id'] ?? 0);
+
+        if (mb_strlen($name) < 3 && $phone === '') {
+            echo json_encode([]);
+            return;
+        }
+
+        $db = Database::connection();
+        $conditions = [];
+        $params = ['b' => Auth::branchId(), 'exclude' => $excludeId];
+
+        if (mb_strlen($name) >= 3) {
+            $conditions[] = 'full_name LIKE :name';
+            $params['name'] = '%' . $name . '%';
+        }
+        if ($phone !== '') {
+            $conditions[] = 'phone1 = :phone';
+            $params['phone'] = $phone;
+        }
+
+        $stmt = $db->prepare(
+            'SELECT id, full_name, phone1 FROM clients
+             WHERE branch_id = :b AND id != :exclude AND (' . implode(' OR ', $conditions) . ')
+             LIMIT 5'
+        );
+        $stmt->execute($params);
+        echo json_encode($stmt->fetchAll(), JSON_UNESCAPED_UNICODE);
+    }
+
+    public function store(): void
+    {
+        Auth::requireLogin();
+        Csrf::requireValid();
+
+        $fullName = trim($_POST['full_name'] ?? '');
+        $phone1   = trim($_POST['phone1'] ?? '');
+        $phone2   = trim($_POST['phone2'] ?? '');
+        $address  = trim($_POST['address'] ?? '');
+        $passportSeries = trim($_POST['passport_series'] ?? '');
+        $passportNumber = trim($_POST['passport_number'] ?? '');
+        $note     = trim($_POST['note'] ?? '');
+        // Язык Telegram-сообщений этому клиенту; по умолчанию — язык интерфейса сотрудника.
+        $language = I18n::normalize($_POST['language'] ?? I18n::lang());
+
+        $errors = [];
+        if ($fullName === '') {
+            $errors[] = t('err.client_name_required');
+        }
+        if ($phone1 === '') {
+            $errors[] = t('err.client_phone_required');
+        }
+
+        [$photoOk, $photoPathOrError] = Upload::image($_FILES['photo'] ?? [], 'clients');
+        if (!$photoOk) {
+            $errors[] = $photoPathOrError;
+        }
+
+        if ($errors) {
+            View::render('clients/create', ['errors' => $errors, 'old' => $_POST]);
+            return;
+        }
+
+        $db = Database::connection();
+        $stmt = $db->prepare(
+            'INSERT INTO clients (branch_id, full_name, phone1, phone2, passport_series, passport_number, address, note, photo, language, created_by, created_at)
+             VALUES (:branch_id, :full_name, :phone1, :phone2, :ps, :pn, :address, :note, :photo, :language, :created_by, NOW())'
+        );
+        $stmt->execute([
+            'branch_id'  => Auth::branchId(),
+            'full_name'  => $fullName,
+            'phone1'     => $phone1,
+            'phone2'     => $phone2,
+            'ps'         => $passportSeries,
+            'pn'         => $passportNumber,
+            'address'    => $address,
+            'note'       => $note,
+            'photo'      => $photoPathOrError ?: null,
+            'language'   => $language,
+            'created_by' => Auth::userId(),
+        ]);
+
+        $clientId = (int) $db->lastInsertId();
+        Activity::log('create', 'client', $clientId, "full_name={$fullName}");
+
+        header('Location: /clients/' . $clientId);
+        exit;
+    }
+
+    public function show(int $id): void
+    {
+        Auth::requireLogin();
+        DebtMaintenance::refreshOverdueStatuses();
+        $db = Database::connection();
+
+        $stmt = $db->prepare('SELECT * FROM clients WHERE id = :id AND branch_id = :b');
+        $stmt->execute(['id' => $id, 'b' => Auth::branchId()]);
+        $client = $stmt->fetch();
+
+        if (!$client) {
+            http_response_code(404);
+            View::render('errors/404', [], withLayout: false);
+            return;
+        }
+
+        $sales = $db->prepare(
+            'SELECT * FROM sales WHERE client_id = :id ORDER BY created_at DESC'
+        );
+        $sales->execute(['id' => $id]);
+
+        $plans = $db->prepare(
+            "SELECT ip.*,
+                    GREATEST(ip.total_amount - ip.down_payment - COALESCE(paid.total_paid,0), 0) AS remaining
+             FROM installment_plans ip
+             LEFT JOIN (
+                 SELECT plan_id, SUM(amount) AS total_paid FROM installment_payments GROUP BY plan_id
+             ) paid ON paid.plan_id = ip.id
+             WHERE ip.client_id = :id
+             ORDER BY ip.created_at DESC"
+        );
+        $plans->execute(['id' => $id]);
+        $plansData = $plans->fetchAll();
+
+        // История платежей по каждому плану — раньше копилась в базе, но
+        // нигде не отображалась. Нужна, если клиент говорит "я уже платил
+        // в том месяце" — сразу видно, кто и когда принял оплату.
+        $paymentsByPlan = [];
+        if ($plansData) {
+            $planIds = array_column($plansData, 'id');
+            $placeholders = implode(',', array_fill(0, count($planIds), '?'));
+            $paymentsStmt = $db->prepare(
+                "SELECT ip2.plan_id, ip2.amount, ip2.paid_at, ip2.note, u.full_name AS received_by_name
+                 FROM installment_payments ip2
+                 LEFT JOIN users u ON u.id = ip2.received_by
+                 WHERE ip2.plan_id IN ({$placeholders})
+                 ORDER BY ip2.paid_at DESC"
+            );
+            $paymentsStmt->execute($planIds);
+            foreach ($paymentsStmt->fetchAll() as $payment) {
+                $paymentsByPlan[$payment['plan_id']][] = $payment;
+            }
+        }
+
+        View::render('clients/show', [
+            'client'         => $client,
+            'sales'          => $sales->fetchAll(),
+            'plans'          => $plansData,
+            'paymentsByPlan' => $paymentsByPlan,
+            'telegramReady'  => TelegramNotifier::isConfigured(TelegramNotifier::CLIENT),
+            'telegramLink'   => TelegramNotifier::linkUrl(TelegramNotifier::CLIENT, $id),
+        ]);
+    }
+
+    /** Отправить напоминание о долге в Telegram прямо сейчас, не дожидаясь автоматической проверки. */
+    public function sendReminder(int $id): void
+    {
+        Auth::requireLogin();
+        Csrf::requireValid();
+
+        $db = Database::connection();
+        $stmt = $db->prepare('SELECT * FROM clients WHERE id = :id AND branch_id = :b');
+        $stmt->execute(['id' => $id, 'b' => Auth::branchId()]);
+        $client = $stmt->fetch();
+
+        if (!$client || empty($client['telegram_chat_id'])) {
+            $_SESSION['flash_error'] = t('flash.client_no_telegram');
+            header('Location: /clients/' . $id);
+            exit;
+        }
+
+        // Текст по умолчанию — на языке КЛИЕНТА (не сотрудника, который жмёт кнопку).
+        $text = trim($_POST['message'] ?? '')
+            ?: I18n::tIn($client['language'] ?? I18n::DEFAULT, 'tg.client.reminder_default', ['name' => $client['full_name']]);
+        $ok = ReminderService::sendManual($id, $client['telegram_chat_id'], $text);
+
+        $_SESSION[$ok ? 'flash_success' : 'flash_error'] = $ok
+            ? t('flash.msg_sent')
+            : t('flash.msg_failed');
+
+        header('Location: /clients/' . $id);
+        exit;
+    }
+
+    public function edit(int $id): void
+    {
+        Auth::requireLogin();
+        $db = Database::connection();
+        $stmt = $db->prepare('SELECT * FROM clients WHERE id = :id AND branch_id = :b');
+        $stmt->execute(['id' => $id, 'b' => Auth::branchId()]);
+        $client = $stmt->fetch();
+
+        if (!$client) {
+            http_response_code(404);
+            View::render('errors/404', [], withLayout: false);
+            return;
+        }
+
+        View::render('clients/edit', ['client' => $client, 'errors' => []]);
+    }
+
+    public function update(int $id): void
+    {
+        Auth::requireLogin();
+        Csrf::requireValid();
+
+        $db = Database::connection();
+        $stmt = $db->prepare('SELECT * FROM clients WHERE id = :id AND branch_id = :b');
+        $stmt->execute(['id' => $id, 'b' => Auth::branchId()]);
+        $client = $stmt->fetch();
+
+        if (!$client) {
+            http_response_code(404);
+            View::render('errors/404', [], withLayout: false);
+            return;
+        }
+
+        $fullName = trim($_POST['full_name'] ?? '');
+        $phone1   = trim($_POST['phone1'] ?? '');
+
+        $errors = [];
+        if ($fullName === '') {
+            $errors[] = t('err.client_name_required');
+        }
+        if ($phone1 === '') {
+            $errors[] = t('err.client_phone_required');
+        }
+
+        [$photoOk, $photoPathOrError] = Upload::image($_FILES['photo'] ?? [], 'clients');
+        if (!$photoOk) {
+            $errors[] = $photoPathOrError;
+        }
+
+        if ($errors) {
+            View::render('clients/edit', ['client' => array_merge($client, $_POST), 'errors' => $errors]);
+            return;
+        }
+
+        $photo = $photoPathOrError ?: $client['photo'];
+
+        $update = $db->prepare(
+            'UPDATE clients SET full_name=:full_name, phone1=:phone1, phone2=:phone2,
+                passport_series=:ps, passport_number=:pn, address=:address, note=:note, photo=:photo,
+                language=:language
+             WHERE id=:id'
+        );
+        $update->execute([
+            'full_name' => $fullName,
+            'phone1'    => $phone1,
+            'phone2'    => trim($_POST['phone2'] ?? ''),
+            'ps'        => trim($_POST['passport_series'] ?? ''),
+            'pn'        => trim($_POST['passport_number'] ?? ''),
+            'address'   => trim($_POST['address'] ?? ''),
+            'note'      => trim($_POST['note'] ?? ''),
+            'photo'     => $photo,
+            'language'  => I18n::normalize($_POST['language'] ?? ($client['language'] ?? null)),
+            'id'        => $id,
+        ]);
+
+        Activity::log('update', 'client', $id);
+
+        header('Location: /clients/' . $id);
+        exit;
+    }
+
+    /**
+     * Удаление клиента — доступно владельцу и менеджеру. Если у клиента
+     * есть долги или рассрочка (даже уже погашенная), база сама не даст
+     * удалить — внешний ключ installment_plans → clients сделан нарочно
+     * как ON DELETE RESTRICT — вместо сырой ошибки SQL показываем понятное
+     * сообщение. Обычные продажи клиента при удалении не теряются: у них
+     * просто обнулится client_id (ON DELETE SET NULL) — сам чек останется
+     * в истории, просто без привязки к имени.
+     */
+    public function delete(int $id): void
+    {
+        Auth::requireRole(['owner', 'manager']);
+        Csrf::requireValid();
+
+        $db = Database::connection();
+        $stmt = $db->prepare('SELECT id, full_name FROM clients WHERE id = :id AND branch_id = :b');
+        $stmt->execute(['id' => $id, 'b' => Auth::branchId()]);
+        $client = $stmt->fetch();
+
+        if (!$client) {
+            http_response_code(404);
+            View::render('errors/404', [], withLayout: false);
+            return;
+        }
+
+        try {
+            $db->prepare('DELETE FROM clients WHERE id = :id')->execute(['id' => $id]);
+            Activity::log('delete', 'client', $id, "full_name={$client['full_name']}");
+            $_SESSION['flash_success'] = t('flash.client_deleted', ['name' => $client['full_name']]);
+            header('Location: /clients');
+            exit;
+        } catch (\PDOException $e) {
+            $_SESSION['flash_error'] = t('flash.client_delete_blocked', ['name' => $client['full_name']]);
+            header('Location: /clients/' . $id);
+            exit;
+        }
+    }
+
+    /** JSON-поиск клиента "на лету" — используется в форме оформления продажи. */
+    public function search(): void
+    {
+        Auth::requireLogin();
+        $q = trim($_GET['q'] ?? '');
+        header('Content-Type: application/json; charset=utf-8');
+
+        $db = Database::connection();
+
+        if ($q === '') {
+            // Пустой запрос — просто список по алфавиту, чтобы можно было
+            // открыть выпадающий список и выбрать клиента, даже ничего не
+            // печатая (а не только искать по буквам).
+            $stmt = $db->prepare(
+                'SELECT id, full_name, phone1 FROM clients
+                 WHERE branch_id = :b
+                 ORDER BY full_name LIMIT 8'
+            );
+            $stmt->execute(['b' => Auth::branchId()]);
+            echo json_encode($stmt->fetchAll(), JSON_UNESCAPED_UNICODE);
+            return;
+        }
+
+        $stmt = $db->prepare(
+            'SELECT id, full_name, phone1 FROM clients
+             WHERE branch_id = :b AND (full_name LIKE :q OR phone1 LIKE :q)
+             ORDER BY full_name LIMIT 8'
+        );
+        $stmt->execute(['b' => Auth::branchId(), 'q' => '%' . $q . '%']);
+        echo json_encode($stmt->fetchAll(), JSON_UNESCAPED_UNICODE);
+    }
+}

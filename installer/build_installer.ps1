@@ -1,0 +1,159 @@
+﻿<#
+.SYNOPSIS
+    Собирает установщик Qarz Pro (QarzPro-Setup-<версия>.exe).
+
+.DESCRIPTION
+    Запускать на компьютере с Windows, где установлен Inno Setup 6.3+ (https://jrsoftware.org/isinfo.php).
+    Интернет скрипту НЕ нужен — два больших пакета (PHP и MariaDB) вы скачиваете заранее сами,
+    с официальных сайтов, и указываете пути к ним. Так вы точно знаете, какие версии вошли в программу.
+
+    Что скачать (подробности и ссылки — в docs\INSTALLER.md):
+      -PhpZip      PHP для Windows, x64, Non Thread Safe (NTS), zip      с https://windows.php.net/download/
+      -MariaDbZip  MariaDB для Windows x64, пакет ZIP (не MSI)           с https://mariadb.org/download/
+      -VcRedist    (по желанию) vc_redist.x64.exe от Microsoft           — тогда установщик сам доставит
+                   Visual C++, если её нет на компьютере (без неё PHP и MariaDB не запустятся)
+      -CaBundle    (по желанию) cacert.pem с https://curl.se/docs/caextract.html — сертификаты для Telegram
+
+    Пример:
+      .\build_installer.ps1 -PhpZip C:\dl\php-8.3.14-nts-Win32-vs16-x64.zip `
+          -MariaDbZip C:\dl\mariadb-11.4.4-winx64.zip -VcRedist C:\dl\vc_redist.x64.exe `
+          -CaBundle C:\dl\cacert.pem -Version 1.0.0
+
+    Результат: installer\output\QarzPro-Setup-<версия>.exe
+#>
+param(
+    [Parameter(Mandatory = $true)][string]$PhpZip,
+    [Parameter(Mandatory = $true)][string]$MariaDbZip,
+    [string]$VcRedist = '',
+    [string]$CaBundle = '',
+    [string]$Version = '1.0.0',
+    [string]$Iscc = ''
+)
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+$here    = $PSScriptRoot
+$project = Split-Path -Parent $here
+$stage   = Join-Path $here 'stage'
+
+function Step([string]$Text) {
+    Write-Host ''
+    Write-Host ('== ' + $Text + ' ==') -ForegroundColor Cyan
+}
+
+function Fail([string]$Text) {
+    Write-Host ('ОШИБКА: ' + $Text) -ForegroundColor Red
+    exit 1
+}
+
+# -------------------------- проверки аргументов --------------------------
+Step 'Проверяю, что всё нужное есть'
+foreach ($f in @($PhpZip, $MariaDbZip)) {
+    if (-not (Test-Path -LiteralPath $f)) { Fail ('Не найден файл: ' + $f) }
+}
+foreach ($f in @($VcRedist, $CaBundle)) {
+    if ($f -and -not (Test-Path -LiteralPath $f)) { Fail ('Не найден файл: ' + $f) }
+}
+if (-not (Test-Path -LiteralPath (Join-Path $project 'public\index.php'))) {
+    Fail 'Не нахожу проект: скрипт должен лежать в папке installer внутри qarz-pro.'
+}
+
+if (-not $Iscc) {
+    $bases = @(${env:ProgramFiles(x86)}, $env:ProgramFiles, (Join-Path $env:LOCALAPPDATA 'Programs')) | Where-Object { $_ }
+    foreach ($folder in @('Inno Setup 7', 'Inno Setup 6')) {
+        foreach ($b in $bases) {
+            $candidate = Join-Path $b ($folder + '\ISCC.exe')
+            if ((-not $Iscc) -and (Test-Path -LiteralPath $candidate)) { $Iscc = $candidate }
+        }
+    }
+}
+if (-not $Iscc -or -not (Test-Path -LiteralPath $Iscc)) {
+    Fail 'Не найден компилятор Inno Setup (ISCC.exe). Установите Inno Setup 6.3 или новее либо укажите путь параметром -Iscc.'
+}
+Write-Host ('Inno Setup: ' + $Iscc)
+
+# -------------------------- чистая папка сборки --------------------------
+Step 'Готовлю папку сборки'
+if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $stage | Out-Null
+
+# -------------------------- 1. программа --------------------------
+Step '1/5  Копирую программу (без ваших данных, фото и демо-файлов)'
+$projectDest = Join-Path $stage 'qarz-pro'
+# Не копируем: сам installer, служебное, config.php (создаётся при первом запуске), загруженные фото
+# (public\uploads — в т.ч. демо-фото), журналы, .bat-файлы со старыми путями H:\..., zip-архивы.
+$null = robocopy $project $projectDest /E /NFL /NDL /NJH /NJS /NP `
+    /XD installer .git uploads logs __pycache__ dev-tools `
+    /XF config.php *.bat *.zip
+if ($LASTEXITCODE -ge 8) { Fail ('robocopy не смог скопировать проект (код ' + $LASTEXITCODE + ').') }
+
+# -------------------------- 2. PHP --------------------------
+Step '2/5  Распаковываю PHP'
+$phpDest = Join-Path $stage 'runtime\php'
+New-Item -ItemType Directory -Force -Path $phpDest | Out-Null
+[System.IO.Compression.ZipFile]::ExtractToDirectory($PhpZip, $phpDest)
+if (-not (Test-Path -LiteralPath (Join-Path $phpDest 'php.exe'))) {
+    Fail 'В архиве PHP нет php.exe в корне. Нужен обычный zip-пакет PHP для Windows (не Debug Pack, не Devel Pack).'
+}
+foreach ($ext in @('curl', 'fileinfo', 'gd', 'mbstring', 'openssl', 'pdo_mysql')) {
+    $dll = Join-Path $phpDest ('ext\php_' + $ext + '.dll')
+    if (-not (Test-Path -LiteralPath $dll)) { Fail ('В этом PHP нет расширения ' + $ext + ' (' + $dll + '). Скачайте официальный zip-пакет PHP.') }
+}
+if ($CaBundle) { Copy-Item -LiteralPath $CaBundle -Destination (Join-Path $phpDest 'cacert.pem') }
+
+# -------------------------- 3. MariaDB --------------------------
+Step '3/5  Распаковываю MariaDB (это может занять минуту)'
+$tmp = Join-Path $stage '_mariadb_tmp'
+[System.IO.Compression.ZipFile]::ExtractToDirectory($MariaDbZip, $tmp)
+$dbRoot = $tmp
+if (-not (Test-Path -LiteralPath (Join-Path $tmp 'bin'))) {
+    $top = Get-ChildItem -LiteralPath $tmp -Directory | Select-Object -First 1
+    if ($top) { $dbRoot = $top.FullName }
+}
+$dbBin = Join-Path $dbRoot 'bin'
+if (-not (Test-Path -LiteralPath $dbBin)) { Fail 'В архиве MariaDB нет папки bin. Нужен пакет «ZIP» для Windows x64 (не MSI).' }
+foreach ($names in @(@('mariadbd.exe', 'mysqld.exe'), @('mariadb-install-db.exe', 'mysql_install_db.exe'),
+                     @('mariadb.exe', 'mysql.exe'), @('mariadb-admin.exe', 'mysqladmin.exe'),
+                     @('mariadb-dump.exe', 'mysqldump.exe'))) {
+    $found = $false
+    foreach ($n in $names) { if (Test-Path -LiteralPath (Join-Path $dbBin $n)) { $found = $true } }
+    if (-not $found) { Fail ('В MariaDB нет ' + ($names -join ' / ') + ' - это не тот пакет.') }
+}
+$dbDest = Join-Path $stage 'runtime\mariadb'
+Move-Item -LiteralPath $dbRoot -Destination $dbDest
+if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
+# Тесты, примеры и готовая «пустая» база из пакета программе не нужны (своя база создаётся при первом запуске).
+foreach ($junk in @('mysql-test', 'sql-bench', 'data', 'debug', 'docs')) {
+    $jp = Join-Path $dbDest $junk
+    if (Test-Path -LiteralPath $jp) { Remove-Item -LiteralPath $jp -Recurse -Force }
+}
+
+# -------------------------- 4. лаунчер и значок --------------------------
+Step '4/5  Копирую лаунчер, значок и (если указан) Visual C++'
+$launcherDest = Join-Path $stage 'launcher'
+Copy-Item -LiteralPath (Join-Path $here 'launcher') -Destination $launcherDest -Recurse
+Copy-Item -LiteralPath (Join-Path $project 'scripts\app_icon.ico') -Destination (Join-Path $launcherDest 'app_icon.ico')
+if ($VcRedist) {
+    $vcDir = Join-Path $stage 'vcredist'
+    New-Item -ItemType Directory -Force -Path $vcDir | Out-Null
+    Copy-Item -LiteralPath $VcRedist -Destination (Join-Path $vcDir 'vc_redist.x64.exe')
+} else {
+    Write-Host 'Visual C++ не указан (-VcRedist): установщик не сможет доставить её сам. На чистой Windows PHP может не запуститься.' -ForegroundColor Yellow
+}
+
+# -------------------------- 5. установщик --------------------------
+Step '5/5  Собираю установщик (Inno Setup)'
+$iss = Join-Path $here 'qarz-pro.iss'
+& $Iscc ('/DStageDir=' + $stage) ('/DAppVersion=' + $Version) $iss
+if ($LASTEXITCODE -ne 0) { Fail ('Inno Setup завершился с ошибкой (код ' + $LASTEXITCODE + ').') }
+
+$exe = Join-Path $here ('output\QarzPro-Setup-' + $Version + '.exe')
+if (Test-Path -LiteralPath $exe) {
+    $mb = [math]::Round((Get-Item -LiteralPath $exe).Length / 1MB, 1)
+    Write-Host ''
+    Write-Host ('ГОТОВО: ' + $exe + ' (' + $mb + ' МБ)') -ForegroundColor Green
+    Write-Host 'Папку installer\stage можно удалить - она нужна только для сборки.'
+} else {
+    Fail 'Inno Setup отработал, но файл установщика не найден в installer\output.'
+}

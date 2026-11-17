@@ -1,0 +1,29 @@
+# Локальная конфигурация (пароли базы) — никогда не в репозиторий
+config/config.php
+
+# Логи и временные файлы
+storage/logs/*
+!storage/logs/.gitkeep
+storage/backups/
+
+# Загруженные фото: в репозитории только демо-файлы
+public/uploads/clients/*
+public/uploads/products/*
+!public/uploads/*/.gitkeep
+!public/uploads/*/demo_*.jpg
+
+# Docker / локальная среда разработки
+docker/.env
+docker/data/
+
+# Сборка установщика
+installer/output/
+installer/build/
+*.exe
+
+# Редакторы и ОС
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store

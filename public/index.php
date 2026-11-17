@@ -1,0 +1,192 @@
+<?php
+
+use App\Controllers\AuthController;
+use App\Controllers\CategoryController;
+use App\Controllers\ClientController;
+use App\Controllers\DashboardController;
+use App\Controllers\DebtController;
+use App\Controllers\ProductController;
+use App\Controllers\ReportController;
+use App\Controllers\ReturnController;
+use App\Controllers\SaleController;
+use App\Controllers\SettingsController;
+use App\Core\Auth;
+use App\Core\Csrf;
+use App\Core\I18n;
+use App\Core\Router;
+
+require dirname(__DIR__) . '/app/autoload.php';
+require dirname(__DIR__) . '/app/helpers.php';
+
+error_reporting(E_ALL);
+ini_set('display_errors', '0'); // ошибки пишутся в лог сервера, не показываются посетителю
+
+// Заголовки безопасности. Строгий CSP на скрипты здесь НЕ включён намеренно (в страницах есть встроенные
+// скрипты); включены только безопасные ограничения: нельзя встроить программу в чужую страницу (защита
+// от кликджекинга), нельзя подменить адрес форм, браузер не «угадывает» тип файлов, камера — только у нас.
+header('X-Frame-Options: DENY');
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: same-origin');
+header("Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+header('Permissions-Policy: camera=(self), microphone=(), geolocation=()');
+
+Auth::start();
+I18n::init();
+
+$router = new Router();
+
+// -- Язык интерфейса -------------------------------------------------------
+$router->post('/lang/{code}', function (string $code) {
+    Csrf::requireValid();
+    I18n::setLang($code);
+    $back = $_POST['redirect'] ?? ($_SERVER['HTTP_REFERER'] ?? '/dashboard');
+    // Разрешаем редирект только на свой же сайт — защита от open redirect
+    // через подделанный заголовок Referer/поле формы.
+    if (!is_string($back) || $back === '' || $back[0] !== '/' || str_starts_with($back, '//')) {
+        $back = '/dashboard';
+    }
+    header('Location: ' . $back);
+    exit;
+});
+
+// -- Авторизация -------------------------------------------------------
+$auth = new AuthController();
+$router->get('/login', [$auth, 'showLogin']);
+$router->post('/login', [$auth, 'login']);
+$router->post('/logout', [$auth, 'logout']);
+// Старая ссылка/закладка /logout: безопасно (без выхода) уводим на главную — выход теперь только POST с токеном.
+$router->get('/logout', function () {
+    header('Location: /');
+    exit;
+});
+
+// -- Главная -------------------------------------------------------------
+$router->get('/', function () {
+    header('Location: ' . (Auth::check() ? '/dashboard' : '/login'));
+    exit;
+});
+
+// -- Главный экран (только иконки) и показатели дохода ---------------------
+$dashboard = new DashboardController();
+$router->get('/dashboard', [$dashboard, 'home']);
+$router->get('/dashboard/overview', [$dashboard, 'overview']);
+$router->get('/dashboard/chart-data', [$dashboard, 'chartData']);
+$router->post('/dashboard/telegram-check', [$dashboard, 'telegramCheck']);
+
+// -- Товары ------------------------------------------------------------
+$products = new ProductController();
+$router->get('/products', [$products, 'index']);
+$router->get('/products/create', [$products, 'create']);
+$router->post('/products', [$products, 'store']);
+$router->get('/products/{id}/barcode', function (string $id) use ($products) {
+    $products->barcodeLabel((int) $id);
+});
+$router->get('/products/search', [$products, 'search']);
+$router->get('/products/{id}/edit', function (string $id) use ($products) {
+    $products->edit((int) $id);
+});
+$router->post('/products/{id}/update', function (string $id) use ($products) {
+    $products->update((int) $id);
+});
+$router->get('/products/{id}/receive', function (string $id) use ($products) {
+    $products->receive((int) $id);
+});
+$router->post('/products/{id}/receive', function (string $id) use ($products) {
+    $products->receiveStore((int) $id);
+});
+$router->post('/products/{id}/move', function (string $id) use ($products) {
+    $products->moveLocation((int) $id);
+});
+
+// -- Категории товаров ---------------------------------------------------
+$categories = new CategoryController();
+$router->get('/categories', [$categories, 'index']);
+$router->post('/categories', [$categories, 'store']);
+$router->post('/categories/{id}/update', function (string $id) use ($categories) {
+    $categories->update((int) $id);
+});
+$router->post('/categories/{id}/delete', function (string $id) use ($categories) {
+    $categories->delete((int) $id);
+});
+
+// -- Клиенты -----------------------------------------------------------
+$clients = new ClientController();
+$router->get('/clients', [$clients, 'index']);
+$router->get('/clients/search', [$clients, 'search']);
+$router->get('/clients/check-duplicate', [$clients, 'checkDuplicate']);
+$router->get('/clients/create', [$clients, 'create']);
+$router->post('/clients', [$clients, 'store']);
+$router->get('/clients/{id}', function (string $id) use ($clients) {
+    $clients->show((int) $id);
+});
+$router->get('/clients/{id}/edit', function (string $id) use ($clients) {
+    $clients->edit((int) $id);
+});
+$router->post('/clients/{id}/update', function (string $id) use ($clients) {
+    $clients->update((int) $id);
+});
+$router->post('/clients/{id}/delete', function (string $id) use ($clients) {
+    $clients->delete((int) $id);
+});
+$router->post('/clients/{id}/remind', function (string $id) use ($clients) {
+    $clients->sendReminder((int) $id);
+});
+
+// -- Продажи -----------------------------------------------------------
+$sales = new SaleController();
+$router->get('/sales', [$sales, 'index']);
+$router->get('/sales/create', [$sales, 'create']);
+$router->post('/sales', [$sales, 'store']);
+$router->get('/sales/{id}/receipt', function (string $id) use ($sales) {
+    $sales->receipt((int) $id);
+});
+$router->post('/sales/{id}/notify', function (string $id) use ($sales) {
+    $sales->notify((int) $id);
+});
+
+// -- Возвраты ------------------------------------------------------------
+$returns = new ReturnController();
+$router->get('/returns', [$returns, 'index']);
+$router->get('/sales/{id}/return', function (string $id) use ($returns) {
+    $returns->form((int) $id);
+});
+$router->post('/sales/{id}/return', function (string $id) use ($returns) {
+    $returns->store((int) $id);
+});
+
+// -- Долги ---------------------------------------------------------------
+$debts = new DebtController();
+$router->get('/debts', [$debts, 'index']);
+$router->post('/debts/{id}/pay', function (string $id) use ($debts) {
+    $debts->pay((int) $id);
+});
+$router->post('/debts/{id}/notify-payment', function (string $id) use ($debts) {
+    $debts->notifyPayment((int) $id);
+});
+
+// -- Отчёты ---------------------------------------------------------------
+$reports = new ReportController();
+$router->get('/reports', [$reports, 'index']);
+$router->get('/reports/export.csv', [$reports, 'exportCsv']);
+
+// -- Настройки -------------------------------------------------------------
+$settings = new SettingsController();
+$router->get('/settings', [$settings, 'index']);
+$router->post('/settings/password', [$settings, 'updatePassword']);
+$router->post('/settings/users', [$settings, 'createUser']);
+$router->post('/settings/users/{id}/toggle', function (string $id) use ($settings) {
+    $settings->toggleUser((int) $id);
+});
+$router->post('/settings/users/{id}/reset-password', function (string $id) use ($settings) {
+    $settings->resetUserPassword((int) $id);
+});
+$router->get('/settings/backup.sql', [$settings, 'backup']);
+$router->post('/settings/backup-cloud', [$settings, 'saveCloudBackup']);
+$router->post('/settings/backup-cloud/run', [$settings, 'runCloudBackupNow']);
+$router->post('/settings/telegram/client', [$settings, 'saveTelegramClient']);
+$router->post('/settings/telegram/client/check', [$settings, 'checkClientBotNow']);
+$router->post('/settings/telegram/staff', [$settings, 'saveTelegramStaff']);
+$router->post('/settings/telegram/staff/check', [$settings, 'checkStaffBotNow']);
+$router->post('/settings/telegram/staff/language', [$settings, 'saveMyBotLanguage']);
+
+$router->dispatch($_SERVER['REQUEST_METHOD'], $_SERVER['REQUEST_URI']);
