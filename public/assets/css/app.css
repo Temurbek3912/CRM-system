@@ -1305,3 +1305,15 @@ legend.pos-h strong { color: var(--ink); text-transform: none; letter-spacing: 0
 [hidden] { display: none !important; }
 @media (max-width: 1100px) { .pos { grid-template-columns: minmax(0, 1fr); } }
 .credit-toggle { white-space: nowrap; }
+
+/* ---- Товары: таблица по умолчанию, фильтры ---- */
+.toolbar-form { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; flex: 1 1 420px; }
+.toolbar-form .search-field { flex: 1 1 200px; }
+.view-toggle a { padding: 6px 10px; }
+.view-toggle a svg { width: 18px; height: 18px; }
+.product-cell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.product-cell .thumb {
+  width: 40px; height: 40px; flex: none; border-radius: 8px; object-fit: cover; display: flex; align-items: center; justify-content: center;
+  color: #fff; font: 800 13px/1 var(--font-display);
+}
+.product-cell > span { min-width: 0; overflow-wrap: anywhere; }

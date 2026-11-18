@@ -5,7 +5,18 @@ use App\Core\Icon;
 use App\Core\View;
 /** @var array $products */
 /** @var string $location */
+/** @var string $q */
+/** @var int $categoryId */
+/** @var string $stock */
+/** @var string $view */
+/** @var array $byLoc */
+/** @var array $categories */
 $canManage = in_array(Auth::role(), ['owner', 'manager'], true);
+$filters = ['loc' => $location, 'q' => $q, 'cat' => $categoryId ?: '', 'stock' => $stock === 'all' ? '' : $stock];
+$url = function (array $over) use ($filters): string {
+    return '/products?' . http_build_query(array_filter(array_merge($filters, $over), fn ($v) => $v !== '' && $v !== null));
+};
+$filtered = $q !== '' || $categoryId > 0 || $stock !== 'all';
 ?>
 <div class="topbar">
     <div>
@@ -22,16 +33,103 @@ $canManage = in_array(Auth::role(), ['owner', 'manager'], true);
     <?php endif; ?>
 </div>
 
-<div class="pill-toggle" style="margin-bottom:18px;">
-    <a href="/products?loc=shop" class="<?= $location === 'shop' ? 'active' : '' ?>"><?= t('products.loc_shop') ?></a>
-    <a href="/products?loc=warehouse" class="<?= $location === 'warehouse' ? 'active' : '' ?>"><?= t('products.loc_warehouse') ?></a>
+<div class="toolbar">
+    <nav class="segmented" aria-label="<?= t('products.where_now') ?>">
+        <a href="<?= View::e($url(['loc' => 'shop'])) ?>"<?= $location === 'shop' ? ' class="active" aria-current="page"' : '' ?>><?= t('products.loc_shop') ?> <span class="count"><?= (int) $byLoc['shop'] ?></span></a>
+        <a href="<?= View::e($url(['loc' => 'warehouse'])) ?>"<?= $location === 'warehouse' ? ' class="active" aria-current="page"' : '' ?>><?= t('products.loc_warehouse') ?> <span class="count"><?= (int) $byLoc['warehouse'] ?></span></a>
+    </nav>
+    <form method="get" action="/products" class="toolbar-form" role="search">
+        <input type="hidden" name="loc" value="<?= View::e($location) ?>">
+        <div class="search-field">
+            <?= Icon::svg('search') ?>
+            <input type="search" name="q" value="<?= View::e($q) ?>" placeholder="<?= t('products.search_placeholder') ?>" aria-label="<?= t('products.search_placeholder') ?>">
+        </div>
+        <select name="cat" data-autosubmit aria-label="<?= t('products.category') ?>">
+            <option value=""><?= t('products.all_categories') ?></option>
+            <?php foreach ($categories as $c): ?>
+                <option value="<?= (int) $c['id'] ?>"<?= (int) $c['id'] === $categoryId ? ' selected' : '' ?>><?= View::e($c['name']) ?></option>
+            <?php endforeach; ?>
+        </select>
+        <select name="stock" data-autosubmit aria-label="<?= t('products.stock_filter') ?>">
+            <option value=""><?= t('products.stock_all') ?></option>
+            <option value="low"<?= $stock === 'low' ? ' selected' : '' ?>><?= t('products.stock_low') ?></option>
+            <option value="out"<?= $stock === 'out' ? ' selected' : '' ?>><?= t('products.stock_out') ?></option>
+        </select>
+        <?php if ($filtered): ?><a href="<?= View::e('/products?loc=' . $location) ?>" class="btn btn-ghost btn-sm"><?= t('products.reset_filters') ?></a><?php endif; ?>
+    </form>
+    <nav class="segmented view-toggle" aria-label="<?= t('products.view') ?>">
+        <a href="<?= View::e($url(['view' => 'table'])) ?>"<?= $view === 'table' ? ' class="active" aria-current="true"' : '' ?> aria-label="<?= t('products.view_table') ?>" title="<?= t('products.view_table') ?>"><?= Icon::svg('menu') ?></a>
+        <a href="<?= View::e($url(['view' => 'grid'])) ?>"<?= $view === 'grid' ? ' class="active" aria-current="true"' : '' ?> aria-label="<?= t('products.view_grid') ?>" title="<?= t('products.view_grid') ?>"><?= Icon::svg('box') ?></a>
+    </nav>
 </div>
 
 <?php if (!$products): ?>
-    <div class="card empty-state">
-        <div class="empty-icon"><?= Icon::svg('box') ?></div>
-        <p><?= $location === 'shop' ? t('products.empty_shop') : t('products.empty_warehouse') ?></p>
-        <?php if ($canManage): ?><a href="/products/create" class="btn btn-primary" style="margin-top:14px;"><?= Icon::svg('plus') ?> <?= t('products.add') ?></a><?php endif; ?>
+    <div class="card">
+        <?php if ($filtered): ?>
+            <?= View::emptyState('search', t('products.nothing_found'), '/products?loc=' . $location, null) ?>
+        <?php else: ?>
+            <?= View::emptyState('box', $location === 'shop' ? t('products.empty_shop') : t('products.empty_warehouse'), $canManage ? '/products/create' : null, $canManage ? t('products.add_first') : null) ?>
+        <?php endif; ?>
+    </div>
+<?php elseif ($view === 'table'): ?>
+    <div class="card card-flush">
+        <div class="table-scroll">
+        <table class="data dense stack-sm product-table" data-sortable>
+            <thead>
+                <tr>
+                    <th data-sort="text"><?= t('common.product') ?></th>
+                    <th data-sort="text"><?= t('products.category') ?></th>
+                    <th data-sort="num" class="num"><?= t('products.sale_price') ?></th>
+                    <th data-sort="num" class="num"><?= t('products.stock_col') ?></th>
+                    <th><span class="sr-only"><?= t('common.actions') ?></span></th>
+                </tr>
+            </thead>
+            <tbody>
+            <?php foreach ($products as $p): ?>
+                <?php
+                $qty = (int) $p['qty_in_stock'];
+                $tone = $qty <= 0 ? 'danger' : ($qty <= (int) $p['min_stock_alert'] ? 'warning' : 'success');
+                ?>
+                <tr>
+                    <td data-sort-value="<?= View::e($p['model']) ?>">
+                        <div class="product-cell">
+                            <?php if (!empty($p['photo'])): ?>
+                                <img class="thumb" src="<?= View::e($p['photo']) ?>" alt="" loading="lazy">
+                            <?php else: ?>
+                                <span class="thumb" style="background:<?= View::avatarGradient($p['model']) ?>;" aria-hidden="true"><?= View::initials($p['model'], 2) ?></span>
+                            <?php endif; ?>
+                            <span>
+                                <?php if ($canManage): ?><a href="/products/<?= (int) $p['id'] ?>/edit"><strong><?= View::e($p['model']) ?></strong></a><?php else: ?><strong><?= View::e($p['model']) ?></strong><?php endif; ?>
+                                <span class="sub"><?= View::e($p['barcode'] ?: '—') ?></span>
+                            </span>
+                        </div>
+                    </td>
+                    <td><?= !empty($p['category_name']) ? View::e($p['category_name']) : '<span class="muted">' . t('products.no_category') . '</span>' ?></td>
+                    <td class="num" data-sort-value="<?= (float) $p['sale_price'] ?>"><strong><?= View::money($p['sale_price']) ?></strong></td>
+                    <td class="num" data-sort-value="<?= $qty ?>"><span class="badge <?= $tone ?>"><?= $qty ?> <?= t('common.pcs_short') ?></span></td>
+                    <td class="row-actions">
+                        <details class="action-menu">
+                            <summary aria-label="<?= t('common.actions') ?>: <?= View::e($p['model']) ?>"><?= Icon::svg('more') ?></summary>
+                            <div class="menu">
+                                <button type="button" data-show-barcode="<?= View::e($p['barcode'] ?? '') ?>" data-name="<?= View::e($p['model']) ?>"><?= Icon::svg('barcode') ?> <?= t('products.show_barcode') ?></button>
+                                <?php if ($canManage): ?>
+                                    <a href="/products/<?= (int) $p['id'] ?>/edit"><?= Icon::svg('edit') ?> <?= t('common.edit') ?></a>
+                                    <a href="/products/<?= (int) $p['id'] ?>/receive"><?= Icon::svg('package-down') ?> <?= t('products.receive_title') ?></a>
+                                    <a href="/products/<?= (int) $p['id'] ?>/barcode" target="_blank"><?= Icon::svg('printer') ?> <?= t('products.print_label') ?></a>
+                                    <form method="post" action="/products/<?= (int) $p['id'] ?>/move">
+                                        <?= Csrf::field() ?>
+                                        <input type="hidden" name="redirect" value="<?= View::e($url([])) ?>">
+                                        <button type="submit"><?= Icon::svg('swap') ?> <?= $location === 'shop' ? t('products.move_home') : t('products.move_shop') ?></button>
+                                    </form>
+                                <?php endif; ?>
+                            </div>
+                        </details>
+                    </td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+        </div>
     </div>
 <?php else: ?>
     <div class="product-grid">

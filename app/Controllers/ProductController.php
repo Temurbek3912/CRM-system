@@ -20,17 +20,59 @@ class ProductController
         Auth::requireLogin();
         $db = Database::connection();
         $location = ($_GET['loc'] ?? 'shop') === 'warehouse' ? 'warehouse' : 'shop';
+        $q = trim((string) ($_GET['q'] ?? ''));
+        $categoryId = (int) ($_GET['cat'] ?? 0);
+        $stock = in_array($_GET['stock'] ?? '', ['low', 'out'], true) ? $_GET['stock'] : 'all';
+        // Вид «таблица / плитка» запоминаем в сессии: по умолчанию таблица (этап 3).
+        if (in_array($_GET['view'] ?? '', ['table', 'grid'], true)) {
+            $_SESSION['products_view'] = $_GET['view'];
+        }
+        $view = $_SESSION['products_view'] ?? 'table';
+
+        $where = 'p.branch_id = :b AND p.is_active = 1';
+        $params = ['b' => Auth::branchId()];
+        if ($q !== '') {
+            $where .= ' AND (p.model LIKE :q1 OR p.barcode LIKE :q2)';
+            $like = '%' . addcslashes($q, '%_\\') . '%';
+            $params += ['q1' => $like, 'q2' => $like];
+        }
+        if ($categoryId > 0) {
+            $where .= ' AND p.category_id = :cat';
+            $params['cat'] = $categoryId;
+        }
+        if ($stock === 'low') {
+            $where .= ' AND p.qty_in_stock <= p.min_stock_alert';
+        } elseif ($stock === 'out') {
+            $where .= ' AND p.qty_in_stock <= 0';
+        }
+
+        // Счётчики вкладок «В магазине / Дома» — с теми же фильтрами, чтобы было видно, где искать.
+        $counts = $db->prepare("SELECT p.location, COUNT(*) AS cnt FROM products p WHERE {$where} GROUP BY p.location");
+        $counts->execute($params);
+        $byLoc = ['shop' => 0, 'warehouse' => 0];
+        foreach ($counts->fetchAll() as $row) {
+            $byLoc[$row['location']] = (int) $row['cnt'];
+        }
 
         $stmt = $db->prepare(
-            'SELECT p.*, c.name AS category_name
+            "SELECT p.*, c.name AS category_name
              FROM products p
              LEFT JOIN categories c ON c.id = p.category_id
-             WHERE p.branch_id = :b AND p.is_active = 1 AND p.location = :loc
-             ORDER BY p.created_at DESC'
+             WHERE {$where} AND p.location = :loc
+             ORDER BY p.created_at DESC"
         );
-        $stmt->execute(['b' => Auth::branchId(), 'loc' => $location]);
+        $stmt->execute($params + ['loc' => $location]);
 
-        View::render('products/index', ['products' => $stmt->fetchAll(), 'location' => $location]);
+        View::render('products/index', [
+            'products'   => $stmt->fetchAll(),
+            'location'   => $location,
+            'q'          => $q,
+            'categoryId' => $categoryId,
+            'stock'      => $stock,
+            'view'       => $view,
+            'byLoc'      => $byLoc,
+            'categories' => $db->query('SELECT id, name FROM categories ORDER BY name')->fetchAll(),
+        ]);
     }
 
     public function create(): void
@@ -200,7 +242,8 @@ class ProductController
             ? t('flash.moved_to_store')
             : t('flash.moved_to_warehouse');
 
-        $back = $_POST['redirect'] ?? '/products';
+        // Только адрес внутри сайта (раньше значение из формы шло в Location как есть — открытый редирект).
+        $back = DebtController::safeRedirect($_POST['redirect'] ?? '', '/products');
         header('Location: ' . $back);
         exit;
     }
