@@ -33,6 +33,7 @@ use App\Core\Migrator;
 use App\Core\NotificationQueue;
 use App\Core\Permissions;
 use App\Core\ReminderService;
+use App\Core\TelegramNotifier;
 use App\Core\View;
 use App\Services\ActivityLogService;
 use App\Services\BackupService;
@@ -475,6 +476,28 @@ check('утренний список — кассиру, не владельцу
 check('итог дня — владельцу', AdminBotService::sendDailySummary(1, date('Y-m-d')) === 1 && array_column($staffQ('daily_summary'), 'user_id') === [1]);
 check('отключённый сотрудник ничего не получает', (int) val($db, "SELECT COUNT(*) FROM notifications_log WHERE audience = 'staff' AND user_id = 3") === 0);
 $db->exec("DELETE FROM app_settings WHERE setting_key = 'telegram_staff_bot_token'");
+
+// =====================================================================================================
+echo "== Договор файлом для Telegram (этап 4.6)\n";
+$planRow = rows($db, 'SELECT * FROM installment_plans WHERE id = ?', [$s['plan_id']])[0];
+$db->exec("UPDATE clients SET passport_series = 'AA', passport_number = '1234567', address = 'Фаргона' WHERE id = 1");
+$docData = [
+    'sale'      => rows($db, 'SELECT * FROM sales WHERE id = ?', [$s['sale_id']])[0],
+    'plan'      => $planRow,
+    'client'    => rows($db, 'SELECT * FROM clients WHERE id = 1')[0],
+    'items'     => rows($db, "SELECT si.quantity, si.unit_price, si.line_total, p.model FROM sale_items si JOIN products p ON p.id = si.product_id WHERE si.sale_id = ? AND si.payment_method = 'installment'", [$s['sale_id']]),
+    'schedule'  => (new DebtService($db))->schedules([(int) $s['plan_id']])[(int) $s['plan_id']],
+    'remaining' => 0.0,
+    'shop'      => \App\Core\ShopInfo::all(),
+];
+$html = \App\Controllers\SaleController::contractHtml($docData + ['docLang' => 'ru', 'standalone' => true]);
+check('договор: номер, покупатель с паспортом, товар в рассрочку, все сроки', str_contains($html, $receipt) && str_contains($html, 'AA 1234567')
+    && str_contains($html, 'Платье') && !str_contains($html, 'Шарф') && substr_count($html, '<tr><td>') >= 3 + 1, mb_substr(strip_tags($html), 0, 300));
+check('файл самодостаточный: стили внутри, без скриптов и кнопок', str_contains($html, '.print-doc') && !preg_match('/<script|<link |<form/i', $html));
+check('имя клиента с кавычками экранируется', !str_contains(\App\Controllers\SaleController::contractHtml(array_replace_recursive($docData, ['client' => ['full_name' => '<b>x</b>']]) + ['docLang' => 'ru', 'standalone' => true]), '<b>x</b>'));
+$htmlUz = \App\Controllers\SaleController::contractHtml($docData + ['docLang' => 'uz', 'standalone' => true]);
+check('договор на узбекском', str_contains($htmlUz, 'SHARTNOMASI'));
+check('без токена бота договор не отправляется', TelegramNotifier::sendDocument(TelegramNotifier::CLIENT, '700', 'd.html', $html) === false);
 
 // =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {

@@ -1394,3 +1394,5 @@ table.data.stack-sm.is-stacked td .action-menu .menu a { display: flex; }
 .badge.grade-d { background: var(--danger); color: #fff; }
 .pos-limit-warn { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--danger-bg); color: var(--danger); font-size: 13px; font-weight: 600; }
 .settings-shop { max-width: 560px; }
+
+.plan-docs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }

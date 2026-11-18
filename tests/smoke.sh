@@ -165,6 +165,19 @@ else
   grep -q 'Z-' <<<"$body" && ok "Z-отчёт открывается" || bad "Z-отчёт не открылся"
 fi
 
+echo "== Печать: график и договор (58/80/A4)"
+PLAN_SALE="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT sale_id FROM installment_plans ORDER BY id LIMIT 1" 2>/dev/null | tr -d '\r')"
+for p in "/sales/$PLAN_SALE/schedule" "/sales/$PLAN_SALE/contract" "/sales/$PLAN_SALE/contract?lang=uz" "/sales/$PLAN_SALE/receipt"; do
+  body="$(curl -s -b "$JAR" -w '\n%{http_code}' "$BASE$p")"
+  code="${body##*$'\n'}"
+  if [ "$code" != "200" ]; then bad "$p → $code"; continue; fi
+  if grep -qiE '(Fatal error|Warning:|Notice:|Deprecated:)' <<<"$body"; then bad "$p → PHP-ошибка"; continue; fi
+  if grep -qE '<script>|<script [^>]*>[^<]' <<<"$(grep -v 'type="application/json"' <<<"$body")"; then bad "$p → встроенный скрипт"; continue; fi
+  grep -q 'data-print-doc' <<<"$body" && ok "$p — с выбором бумаги" || bad "$p — нет выбора формата печати"
+done
+code=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/sales/999999/contract")
+[ "$code" = "404" ] && ok "договор несуществующей продажи → 404" || bad "договор несуществующей продажи → $code"
+
 echo "== Лог PHP"
 if docker compose logs app 2>&1 | grep -qiE 'PHP (Warning|Notice|Deprecated|Fatal)'; then
   bad "в логе есть предупреждения PHP:"; docker compose logs app 2>&1 | grep -iE 'PHP (Warning|Notice|Deprecated|Fatal)' | sort | uniq -c | head -20

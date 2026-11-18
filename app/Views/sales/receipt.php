@@ -16,25 +16,18 @@ use App\Core\View;
     <title><?= t('sales.receipt') ?> <?= View::e($sale['receipt_number']) ?></title>
     <link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png">
     <link rel="stylesheet" href="/assets/css/app.css">
+    <link rel="stylesheet" href="/assets/css/print.css">
     <style>
-        body { display:flex; justify-content:center; padding:24px; background:var(--paper); }
-        .receipt { background:#fff; width:320px; padding:22px 24px; font-size:13px; border-radius:var(--radius-md); box-shadow:var(--shadow-md); }
-        .receipt h2 { font-size:16px; text-align:center; margin-bottom:2px; }
-        .receipt .sub { text-align:center; color:var(--ink-secondary); font-size:12px; margin-bottom:14px; }
-        .receipt table { width:100%; border-collapse:collapse; margin-bottom:10px; }
-        .receipt td { padding:4px 0; font-size:12.5px; vertical-align:top; }
-        .receipt .total-row td { border-top:1px dashed #999; padding-top:8px; font-weight:700; font-size:14px; }
-        .toolbar { text-align:center; margin-top:16px; display:flex; gap:8px; justify-content:center; flex-wrap:wrap; }
-        @media print { body { padding:0; background:#fff; } .receipt { box-shadow:none; border-radius:0; } }
+        /* Ширина и шрифт чека — от выбранной бумаги (.print-doc в app.css, этап 4.6); здесь только детали чека. */
+        .receipt .sub { text-align:center; color:#555; font-size:.92em; margin-bottom:1em; }
+        .receipt table { margin-bottom:.8em; }
+        .receipt td { padding:3px 0; }
+        .receipt .total-row td { border-top:1px dashed #999; padding-top:6px; font-weight:700; font-size:1.1em; }
     </style>
 </head>
-<body>
-<div>
-    <?php if (!empty($_SESSION['flash_success'])): ?>
-        <div class="alert alert-success no-print" role="status" style="max-width:320px;"><?= Icon::svg('check') ?> <?= View::e($_SESSION['flash_success']) ?></div>
-        <?php unset($_SESSION['flash_success']); ?>
-    <?php endif; ?>
-    <div class="receipt">
+<body class="print-page">
+    <?php require __DIR__ . '/../partials/print_flash.php'; ?>
+    <div class="print-doc receipt">
         <img src="/assets/img/logo.gif" alt="" style="display:block; max-width:140px; margin:0 auto 10px;">
         <h2><?= t('sales.receipt') ?> <?= View::e($sale['receipt_number']) ?></h2>
         <div class="sub"><?= View::e($sale['created_at']) ?></div>
@@ -54,7 +47,7 @@ use App\Core\View;
                     <td colspan="2">
                         <?= View::e($it['model']) ?>
                         <?php if ($sale['sale_type'] === 'mixed'): ?>
-                            <span style="font-size:11px; color:var(--ink-secondary);">(<?= $isCredit ? t('sales.on_credit') : t('sales.cash_word') ?>)</span>
+                            <span style="font-size:.9em; color:var(--ink-secondary);">(<?= $isCredit ? t('sales.on_credit') : t('sales.cash_word') ?>)</span>
                         <?php endif; ?>
                     </td>
                 </tr>
@@ -70,7 +63,7 @@ use App\Core\View;
         </table>
 
         <?php if ($sale['sale_type'] === 'mixed'): ?>
-            <div style="border-top:1px dashed #999; padding-top:8px; margin-bottom:6px; font-size:12.5px;">
+            <div style="border-top:1px dashed #999; padding-top:8px; margin-bottom:6px;">
                 <div style="display:flex; justify-content:space-between;"><span><?= t('sales.paid_now') ?></span><span><?= View::money($cashSum) ?></span></div>
                 <div style="display:flex; justify-content:space-between;"><span><?= t('sales.to_installment') ?></span><span><?= View::money($creditSum) ?></span></div>
             </div>
@@ -89,7 +82,7 @@ use App\Core\View;
                 <p style="margin:0;"><?= t('sales.monthly') ?>: <?= View::money($plan['monthly_amount']) ?></p>
                 <?php if (!empty($schedule)): ?>
                     <p style="margin:8px 0 2px;"><strong><?= t('schedule.title') ?></strong></p>
-                    <table style="width:100%; font-size:12.5px;">
+                    <table style="width:100%;">
                         <?php foreach ($schedule as $row): ?>
                             <tr>
                                 <td><?= (int)$row['seq'] ?>.</td>
@@ -105,14 +98,17 @@ use App\Core\View;
         <p class="sub" style="margin-top:14px;"><?= t('sales.thank_you') ?></p>
     </div>
 
-    <div class="toolbar no-print">
-        <button type="button" class="btn btn-primary" data-print><?= Icon::svg('printer') ?> <?= t('common.print') ?></button>
+    <?php $printDoc = 'receipt'; $printDefault = 'auto'; require __DIR__ . '/../partials/print_bar.php'; ?>
+    <div class="print-actions no-print">
+        <?php if ($plan): ?>
+            <a href="/sales/<?= (int)$sale['id'] ?>/schedule" class="btn btn-ghost"><?= Icon::svg('calendar') ?> <?= t('print.schedule_title') ?></a>
+            <a href="/sales/<?= (int)$sale['id'] ?>/contract" class="btn btn-ghost"><?= Icon::svg('receipt') ?> <?= t('print.contract_short') ?></a>
+        <?php endif; ?>
         <?php if (\App\Core\Auth::can('returns.manage')): ?>
             <a href="/sales/<?= (int)$sale['id'] ?>/return" class="btn btn-ghost"><?= Icon::svg('undo') ?> <?= t('sales.make_return') ?></a>
         <?php endif; ?>
         <a href="/sales" class="btn btn-ghost"><?= t('sales.back_to_list') ?></a>
     </div>
-</div>
 
 <?php if ($plan): ?>
 <?php /* Тихо, в фоне — чек уже открыт и его можно печатать; нет интернета — просто ничего не произойдёт. */ ?>

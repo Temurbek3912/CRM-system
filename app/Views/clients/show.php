@@ -155,6 +155,10 @@ $hasTelegram = $telegramReady && !empty($client['telegram_chat_id']);
                                 </ol>
                             </details>
                         <?php endif; ?>
+                        <p class="plan-docs">
+                            <a href="/sales/<?= (int) $p['sale_id'] ?>/schedule" class="btn btn-ghost btn-sm"><?= Icon::svg('printer') ?> <?= t('print.schedule_title') ?></a>
+                            <a href="/sales/<?= (int) $p['sale_id'] ?>/contract" class="btn btn-ghost btn-sm"><?= Icon::svg('receipt') ?> <?= t('print.contract_short') ?></a>
+                        </p>
                     </div>
                 <?php endforeach; ?>
             <?php endif; ?>

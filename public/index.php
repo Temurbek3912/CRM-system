@@ -178,6 +178,15 @@ $router->post('/sales', [$sales, 'store']);
 $router->get('/sales/{id}/receipt', function (string $id) use ($sales) {
     $sales->receipt((int) $id);
 });
+$router->get('/sales/{id}/schedule', function (string $id) use ($sales) {
+    $sales->schedule((int) $id);
+});
+$router->get('/sales/{id}/contract', function (string $id) use ($sales) {
+    $sales->contract((int) $id);
+});
+$router->post('/sales/{id}/contract/send', function (string $id) use ($sales) {
+    $sales->sendContract((int) $id);
+});
 $router->post('/sales/{id}/notify', function (string $id) use ($sales) {
     $sales->notify((int) $id);
 });

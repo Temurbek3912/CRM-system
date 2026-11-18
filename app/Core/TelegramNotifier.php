@@ -65,6 +65,28 @@ class TelegramNotifier
     }
 
     /**
+     * Отправить файл (договор клиенту — HTML). Тело multipart собирается вручную: так одинаково работает и через curl,
+     * и без него (file_get_contents), временные файлы не нужны.
+     */
+    public static function sendDocument(string $bot, string $chatId, string $filename, string $content, string $caption = ''): bool
+    {
+        $token = Settings::get("telegram_{$bot}_bot_token");
+        if (!$token) {
+            return false;
+        }
+        $boundary = '----qarz' . bin2hex(random_bytes(8));
+        $body = '';
+        foreach (['chat_id' => $chatId, 'caption' => mb_substr($caption, 0, 1000)] as $name => $value) {
+            $body .= "--{$boundary}\r\nContent-Disposition: form-data; name=\"{$name}\"\r\n\r\n{$value}\r\n";
+        }
+        $safeName = preg_replace('/[^A-Za-z0-9._-]/', '_', $filename);
+        $body .= "--{$boundary}\r\nContent-Disposition: form-data; name=\"document\"; filename=\"{$safeName}\"\r\n"
+            . "Content-Type: text/html; charset=utf-8\r\n\r\n" . $content . "\r\n--{$boundary}--\r\n";
+        $response = self::requestRaw($token, 'sendDocument', $body, 'multipart/form-data; boundary=' . $boundary, 20);
+        return $response !== null && !empty($response['ok']);
+    }
+
+    /**
      * Возвращает новые сообщения боту с момента последней проверки (и сама
      * сдвигает "курсор", чтобы при следующей проверке не вернуть их снова).
      * При любой сетевой проблеме — просто пустой массив, без ошибок.
@@ -139,14 +161,20 @@ class TelegramNotifier
         // клиентов с именами на кириллице (поиск через бота персонала) может
         // раздуть URL на тысячи символов и упереться в ограничения — с POST
         // такой проблемы нет в принципе, текст идёт в теле запроса.
+        return self::requestRaw($token, $method, http_build_query($params), 'application/x-www-form-urlencoded', 8);
+    }
+
+    /** POST готового тела запроса (форма или multipart с файлом). null — при любой сетевой проблеме. */
+    private static function requestRaw(string $token, string $method, string $body, string $contentType, int $timeout): ?array
+    {
         $url = "https://api.telegram.org/bot{$token}/{$method}";
-        $body = http_build_query($params);
 
         try {
             if (function_exists('curl_init')) {
                 $ch = curl_init($url);
                 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-                curl_setopt($ch, CURLOPT_TIMEOUT, 8);
+                curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
+                curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: ' . $contentType]);
                 curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
                 // В PHP для Windows нет встроенного списка корневых сертификатов, и без него
                 // HTTPS к Telegram падает ("unable to get local issuer certificate"). Просим
@@ -162,9 +190,9 @@ class TelegramNotifier
             } else {
                 $context = stream_context_create(['http' => [
                     'method'      => 'POST',
-                    'header'      => "Content-Type: application/x-www-form-urlencoded\r\n",
+                    'header'      => "Content-Type: {$contentType}\r\n",
                     'content'     => $body,
-                    'timeout'     => 8,
+                    'timeout'     => $timeout,
                     'ignore_errors' => true,
                 ]]);
                 $raw = @file_get_contents($url, false, $context);

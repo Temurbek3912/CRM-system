@@ -10,6 +10,7 @@ use App\Core\Csrf;
 use App\Core\Database;
 use App\Core\Money;
 use App\Core\ReminderService;
+use App\Core\TelegramNotifier;
 use App\Core\View;
 use App\Services\DebtService;
 use App\Services\FinanceException;
@@ -113,6 +114,121 @@ class SaleController
 
         header('Location: /sales/' . $saleId . '/receipt');
         exit;
+    }
+
+    /** График платежей рассрочки для печати (этап 4.6): сроки, суммы, что уже оплачено, подписи. */
+    public function schedule(int $id): void
+    {
+        Auth::requireLogin();
+        $doc = $this->planDocument($id);
+        if (!$doc) {
+            http_response_code(404);
+            View::render('errors/404', [], withLayout: false);
+            return;
+        }
+        View::render('sales/schedule', $doc + ['docLang' => self::docLang($doc['client'])], withLayout: false);
+    }
+
+    /** Договор рассрочки для печати — на языке клиента (?lang=ru|uz — другой язык). */
+    public function contract(int $id): void
+    {
+        Auth::requireLogin();
+        $doc = $this->planDocument($id);
+        if (!$doc) {
+            http_response_code(404);
+            View::render('errors/404', [], withLayout: false);
+            return;
+        }
+        View::render('sales/contract', $doc + ['docLang' => self::docLang($doc['client']), 'standalone' => false], withLayout: false);
+    }
+
+    /**
+     * Отправить договор клиенту в Telegram — HTML-файлом (sendDocument). Почему не PDF: без внешних библиотек PDF
+     * с кириллицей и таблицей не собрать, а HTML-файл открывается на любом телефоне, выглядит как документ, его можно
+     * распечатать или переслать. Юридическую силу договору даёт подпись на бумажном экземпляре, файл — копия для клиента.
+     */
+    public function sendContract(int $id): void
+    {
+        Auth::requireLogin();
+        Csrf::requireValid();
+        $doc = $this->planDocument($id);
+        if (!$doc) {
+            http_response_code(404);
+            View::render('errors/404', [], withLayout: false);
+            return;
+        }
+        $back = '/sales/' . $id . '/contract';
+        $chat = (string) ($doc['client']['telegram_chat_id'] ?? '');
+        if ($chat === '' || !TelegramNotifier::isConfigured(TelegramNotifier::CLIENT)) {
+            $_SESSION['flash_error'] = t('print.contract_no_telegram');
+            header('Location: ' . $back);
+            exit;
+        }
+        $lang = self::docLang($doc['client']);
+        $html = self::contractHtml($doc + ['docLang' => $lang, 'standalone' => true]);
+        $file = 'dogovor_' . preg_replace('/[^A-Za-z0-9_-]/', '', (string) $doc['sale']['receipt_number']) . '.html';
+        $ok = TelegramNotifier::sendDocument(TelegramNotifier::CLIENT, $chat, $file, $html,
+            \App\Core\I18n::tIn($lang, 'print.contract_caption', ['receipt' => $doc['sale']['receipt_number']]));
+        Activity::log('contract.telegram', 'sale', $id, $ok ? 'sent' : 'failed');
+        $_SESSION[$ok ? 'flash_success' : 'flash_error'] = t($ok ? 'print.contract_sent' : 'print.contract_send_failed');
+        header('Location: ' . $back);
+        exit;
+    }
+
+    /** Договор одним HTML-файлом со встроенными стилями — для отправки клиенту. */
+    public static function contractHtml(array $data): string
+    {
+        $data['inlineCss'] = (string) @file_get_contents(dirname(__DIR__, 2) . '/public/assets/css/print.css');
+        extract($data, EXTR_SKIP);
+        ob_start();
+        require dirname(__DIR__) . '/Views/sales/contract.php';
+        return (string) ob_get_clean();
+    }
+
+    /**
+     * Всё для графика и договора: чек, клиент (с паспортом — только для печати в магазине), товары в рассрочку,
+     * план, график с оплаченным, магазин. Только свой филиал и только продажи с рассрочкой.
+     */
+    private function planDocument(int $saleId): ?array
+    {
+        $db = Database::connection();
+        $stmt = $db->prepare('SELECT * FROM sales WHERE id = :id AND branch_id = :b');
+        $stmt->execute(['id' => $saleId, 'b' => Auth::branchId()]);
+        $sale = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if (!$sale || !$sale['client_id']) {
+            return null;
+        }
+        $stmt = $db->prepare('SELECT * FROM installment_plans WHERE sale_id = :id');
+        $stmt->execute(['id' => $saleId]);
+        $plan = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if (!$plan) {
+            return null;
+        }
+        $stmt = $db->prepare('SELECT * FROM clients WHERE id = :id');
+        $stmt->execute(['id' => $sale['client_id']]);
+        $client = $stmt->fetch(\PDO::FETCH_ASSOC) ?: [];
+        $stmt = $db->prepare(
+            "SELECT si.quantity, si.unit_price, si.line_total, p.model FROM sale_items si JOIN products p ON p.id = si.product_id
+             WHERE si.sale_id = :id AND si.payment_method = 'installment' ORDER BY si.id"
+        );
+        $stmt->execute(['id' => $saleId]);
+        $debts = new DebtService($db);
+        return [
+            'sale'      => $sale,
+            'plan'      => $plan,
+            'client'    => $client,
+            'items'     => $stmt->fetchAll(\PDO::FETCH_ASSOC),
+            'schedule'  => $debts->schedules([(int) $plan['id']])[(int) $plan['id']] ?? [],
+            'remaining' => $debts->remaining((int) $plan['id']),
+            'shop'      => \App\Core\ShopInfo::all(),
+        ];
+    }
+
+    /** Язык документа: ?lang=ru|uz, иначе язык клиента. */
+    private static function docLang(array $client): string
+    {
+        $q = $_GET['lang'] ?? null;
+        return \App\Core\I18n::normalize(is_string($q) && $q !== '' ? $q : ($client['language'] ?? null));
     }
 
     /** Общий лимит долга из настроек (Настройки → Клиенты); пусто или 0 — без лимита. */
