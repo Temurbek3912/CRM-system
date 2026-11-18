@@ -36,40 +36,14 @@ use App\Core\View;
         <label style="margin:0;"><?= t('products.copies') ?>:</label>
         <input type="number" id="copyCount" min="1" max="50" value="<?= (int) $copies ?>">
         <button class="btn btn-primary" id="regenerateBtn"><?= Icon::svg('undo') ?> <?= t('common.refresh') ?></button>
-        <button class="btn btn-primary" onclick="window.print()"><?= Icon::svg('printer') ?> <?= t('common.print') ?></button>
+        <button type="button" class="btn btn-primary" data-print><?= Icon::svg('printer') ?> <?= t('common.print') ?></button>
         <a href="/products" class="btn btn-ghost"><?= Icon::svg('chevron-left') ?> <?= t('products.back_to_list') ?></a>
     </div>
 
     <div id="labelsGrid"></div>
 
 <script src="/assets/js/barcode-render.js"></script>
-<script>
-    var product = { model: <?= json_encode($product['model']) ?>, barcode: <?= json_encode($product['barcode']) ?>, price: <?= json_encode(View::money($product['sale_price'])) ?> };
-
-    function esc(s) {
-        var div = document.createElement('div');
-        div.textContent = String(s == null ? '' : s);
-        return div.innerHTML;
-    }
-
-    function renderLabels(count) {
-        var grid = document.getElementById('labelsGrid');
-        grid.innerHTML = '';
-        for (var i = 0; i < count; i++) {
-            var div = document.createElement('div');
-            div.className = 'label';
-            var svgId = 'barcode_' + i;
-            div.innerHTML = '<div class="name">' + esc(product.model) + '</div><svg id="' + svgId + '"></svg><div class="price">' + esc(product.price) + '</div>';
-            grid.appendChild(div);
-            JsBarcode('#' + svgId, product.barcode, { format: 'EAN13', width: 2, height: 55, fontSize: 13, margin: 4 });
-        }
-    }
-
-    renderLabels(<?= (int) $copies ?>);
-    document.getElementById('regenerateBtn').addEventListener('click', function () {
-        var n = Math.max(1, Math.min(50, Number(document.getElementById('copyCount').value) || 1));
-        renderLabels(n);
-    });
-</script>
+<?= View::data('label-data', ['model' => $product['model'], 'barcode' => $product['barcode'], 'price' => View::money($product['sale_price']), 'copies' => (int) $copies]) ?>
+<script src="/assets/js/pages/barcode-label.js"></script>
 </body>
 </html>

@@ -23,7 +23,7 @@ $statusLabels = [
         <a href="/clients/<?= (int)$client['id'] ?>/edit" class="btn btn-ghost"><?= Icon::svg('edit') ?> <?= t('common.edit') ?></a>
         <?php if (in_array(Auth::role(), ['owner', 'manager'], true)): ?>
             <form method="post" action="/clients/<?= (int)$client['id'] ?>/delete"
-                  onsubmit="return confirm('<?= View::e(addslashes(t('clients.confirm_delete', ['name' => $client['full_name']]))) ?>');">
+                  data-confirm="<?= View::e(t('clients.confirm_delete', ['name' => $client['full_name']])) ?>">
                 <?= Csrf::field() ?>
                 <button type="submit" class="btn btn-danger-ghost"><?= Icon::svg('trash') ?> <?= t('common.delete') ?></button>
             </form>
@@ -73,15 +73,12 @@ $statusLabels = [
                     <p style="font-size:13px; color:var(--ink-secondary); margin:0 0 8px;">
                         <?= t('clients.telegram_not_connected') ?>
                     </p>
-                    <div id="qrBox" style="display:flex; justify-content:center; margin-bottom:8px;"></div>
+                    <div id="qrBox" data-qr="<?= View::e($telegramLink) ?>" data-qr-size="140" style="display:flex; justify-content:center; margin-bottom:8px;"></div>
                     <a href="<?= View::e($telegramLink) ?>" target="_blank" style="font-size:12px; word-break:break-all;">
                         <?= View::e($telegramLink) ?>
                     </a>
                     <script src="/assets/js/qr-render.js"></script>
-                    <script>
-                        // Локальный QR (без интернета). Если не получится — останется текстовая ссылка выше.
-                        QrRender.render('#qrBox', <?= json_encode($telegramLink) ?>, { size: 140 });
-                    </script>
+                    <?php /* QR рисует assets/js/app.js по data-qr; если не получится — останется текстовая ссылка выше. */ ?>
                 <?php endif; ?>
             </div>
         <?php endif; ?>
@@ -201,8 +198,6 @@ $statusLabels = [
 </div>
 
 <?php if (!empty($_GET['paid_plan']) && ctype_digit((string) $_GET['paid_plan'])): ?>
-<script>
-    // Тихо, в фоне — страница уже показана, ждать ответ от Telegram не нужно.
-    fetch('/debts/<?= (int) $_GET['paid_plan'] ?>/notify-payment', { method: 'POST', credentials: 'same-origin', body: new URLSearchParams({ _csrf: '<?= Csrf::token() ?>' }) }).catch(function () {});
-</script>
+<?php /* Тихо, в фоне — страница уже показана, ждать ответ от Telegram не нужно. */ ?>
+<div hidden data-beacon="/debts/<?= (int) $_GET['paid_plan'] ?>/notify-payment"></div>
 <?php endif; ?>

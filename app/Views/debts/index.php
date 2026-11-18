@@ -77,7 +77,5 @@ use App\Core\View;
 </div>
 
 <?php if (!empty($_GET['paid_plan']) && ctype_digit((string) $_GET['paid_plan'])): ?>
-<script>
-    fetch('/debts/<?= (int) $_GET['paid_plan'] ?>/notify-payment', { method: 'POST', credentials: 'same-origin', body: new URLSearchParams({ _csrf: '<?= Csrf::token() ?>' }) }).catch(function () {});
-</script>
+<div hidden data-beacon="/debts/<?= (int) $_GET['paid_plan'] ?>/notify-payment"></div>
 <?php endif; ?>

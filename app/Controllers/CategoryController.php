@@ -12,7 +12,7 @@ class CategoryController
 {
     public function index(): void
     {
-        Auth::requireLogin();
+        Auth::requirePermission('categories.manage');
         $db = Database::connection();
 
         $stmt = $db->prepare(
@@ -29,7 +29,7 @@ class CategoryController
 
     public function store(): void
     {
-        Auth::requireLogin();
+        Auth::requirePermission('categories.manage');
         Csrf::requireValid();
 
         $name = trim($_POST['name'] ?? '');
@@ -57,7 +57,7 @@ class CategoryController
 
     public function update(int $id): void
     {
-        Auth::requireLogin();
+        Auth::requirePermission('categories.manage');
         Csrf::requireValid();
 
         $name = trim($_POST['name'] ?? '');
@@ -78,7 +78,7 @@ class CategoryController
     /** Удалить можно только пустую категорию — иначе у товаров "оторвётся" категория молча. */
     public function delete(int $id): void
     {
-        Auth::requireLogin();
+        Auth::requirePermission('categories.manage');
         Csrf::requireValid();
 
         $db = Database::connection();

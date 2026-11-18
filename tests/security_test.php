@@ -1,0 +1,343 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Тесты этапа 2 «Права и безопасность» на настоящей MySQL/MariaDB — во временной базе qarz_security_test,
+ * рабочая база и настоящие страховочные копии не трогаются.
+ *     docker compose exec app php tests/security_test.php
+ * Нужен пользователь с правом CREATE/DROP DATABASE: QARZ_TEST_DB_USER / QARZ_TEST_DB_PASSWORD (по умолчанию root/root).
+ *
+ * Покрыто: матрица прав, тайм-аут сеанса, бэкап без секретов (хеши паролей, токены ботов), строгий разбор файла
+ * (инъекции, чужие таблицы/колонки, старый формат, другая версия схемы), «бэкап → порча → восстановление → данные
+ * совпадают», пароли и владелец после восстановления, неудачное восстановление ничего не меняет (транзакция),
+ * страховочная копия и откат из неё, журнал действий (фильтры, страницы), View::data не даёт закрыть </script>.
+ */
+
+if (PHP_SAPI !== 'cli') {
+    exit("Только из командной строки.\n");
+}
+
+require dirname(__DIR__) . '/app/autoload.php';
+require dirname(__DIR__) . '/app/helpers.php';
+
+use App\Core\Auth;
+use App\Core\BackupGenerator;
+use App\Core\Database;
+use App\Core\Migrator;
+use App\Core\Permissions;
+use App\Core\View;
+use App\Services\ActivityLogService;
+use App\Services\BackupService;
+use App\Services\DebtService;
+use App\Services\FinanceException;
+use App\Services\PaymentService;
+use App\Services\SaleService;
+
+$host = getenv('QARZ_TEST_DB_HOST') ?: 'db';
+$user = getenv('QARZ_TEST_DB_USER') ?: 'root';
+$pass = getenv('QARZ_TEST_DB_PASSWORD') ?: 'root';
+$name = 'qarz_security_test';
+$dir  = dirname(__DIR__) . '/database';
+
+$passed = 0;
+$failed = 0;
+function check(string $title, bool $ok, mixed $details = ''): void
+{
+    global $passed, $failed;
+    $ok ? $passed++ : $failed++;
+    if (!is_string($details)) {
+        $details = json_encode($details, JSON_UNESCAPED_UNICODE);
+    }
+    echo ($ok ? '  [OK]  ' : '  [FAIL] ') . $title . ($ok || $details === '' ? '' : " — {$details}") . "\n";
+}
+/** Ожидаем FinanceException с ключом $key. */
+function expectError(string $title, string $key, callable $fn): void
+{
+    try {
+        $fn();
+        check($title, false, 'ошибки не было');
+    } catch (FinanceException $e) {
+        check($title, $e->key === $key, $e->key);
+    }
+}
+function val(PDO $db, string $sql, array $p = []): mixed
+{
+    $st = $db->prepare($sql);
+    $st->execute($p);
+    return $st->fetchColumn();
+}
+
+/** Снимок всех данных (кроме хешей паролей) — чтобы сравнить «до» и «после». */
+function snapshot(PDO $db, array $skip = []): array
+{
+    $out = [];
+    foreach ($db->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN) as $t) {
+        if ($t === 'schema_migrations' || in_array($t, $skip, true)) {
+            continue;
+        }
+        $rows = $db->query("SELECT * FROM `{$t}`")->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as &$r) {
+            unset($r['password_hash']);
+            ksort($r);
+        }
+        unset($r);
+        usort($rows, fn($a, $b) => strcmp(json_encode($a), json_encode($b)));
+        $out[$t] = $rows;
+    }
+    ksort($out);
+    return $out;
+}
+function diffTables(array $a, array $b): array
+{
+    $bad = [];
+    foreach (array_unique(array_merge(array_keys($a), array_keys($b))) as $t) {
+        if (($a[$t] ?? null) !== ($b[$t] ?? null)) {
+            $bad[] = $t;
+        }
+    }
+    return $bad;
+}
+
+// =====================================================================================================
+echo "== Матрица прав\n";
+foreach (['returns.manage', 'categories.manage', 'sales.change_price', 'activity.view', 'backup.restore', 'backup.download', 'staff.manage'] as $ab) {
+    check("кассир: нет «{$ab}»", !Permissions::allows('cashier', $ab));
+}
+foreach (['returns.manage', 'categories.manage', 'sales.change_price'] as $ab) {
+    check("менеджер: есть «{$ab}»", Permissions::allows('manager', $ab));
+}
+foreach (['activity.view', 'backup.restore', 'backup.download', 'staff.manage'] as $ab) {
+    check("менеджер: нет «{$ab}» (только владелец)", !Permissions::allows('manager', $ab));
+}
+$ownerAll = true;
+foreach (array_keys(Permissions::matrix()) as $ab) {
+    $ownerAll = $ownerAll && Permissions::allows('owner', $ab);
+}
+check('владелец: все права матрицы', $ownerAll);
+check('неизвестное право запрещено даже владельцу', !Permissions::allows('owner', 'returns.manag'));
+check('без роли (не вошёл) — ничего нельзя', !Permissions::allows(null, 'returns.manage'));
+
+echo "== Тайм-аут сеанса\n";
+$now = 1_000_000;
+check('по умолчанию 30 минут', Auth::IDLE_MINUTES_DEFAULT === 30);
+check('29 мин без действий — сеанс жив', !Auth::isIdleExpired($now - 29 * 60, $now, 1800));
+check('ровно 30 мин — ещё жив', !Auth::isIdleExpired($now - 1800, $now, 1800));
+check('31 мин — сеанс истёк', Auth::isIdleExpired($now - 31 * 60, $now, 1800));
+check('нет отметки активности (старая сессия) — не выкидываем', !Auth::isIdleExpired(null, $now, 1800));
+
+echo "== View::data: строка из базы не закрывает </script>\n";
+$html = View::data('x', ['name' => '</script><script>alert(1)</script>', 'q' => "O'Hara \"x\" & <b>"]);
+check('нет «</script>» внутри данных', substr_count($html, '</script>') === 1, $html);
+$json = substr($html, strpos($html, '>') + 1, -strlen('</script>'));
+check('JSON читается обратно без потерь', json_decode($json, true) === ['name' => '</script><script>alert(1)</script>', 'q' => "O'Hara \"x\" & <b>"]);
+
+// =====================================================================================================
+echo "== Подготовка: чистая база, продажи, платежи, «неудобные» строки\n";
+$root = new PDO("mysql:host={$host};charset=utf8mb4", $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$root->exec("DROP DATABASE IF EXISTS `{$name}`");
+$root->exec("CREATE DATABASE `{$name}` CHARACTER SET utf8mb4");
+$db = new PDO("mysql:host={$host};dbname={$name};charset=utf8mb4", $user, $pass, [
+    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+    PDO::ATTR_EMULATE_PREPARES => false,
+]);
+$db->exec("SET time_zone = '+05:00'");
+(new Migrator($db, $dir))->run();
+// BackupGenerator и контроллер берут Database::connection() — подставляем тестовую базу.
+(new ReflectionProperty(Database::class, 'instance'))->setValue(null, $db);
+$tmpDir = sys_get_temp_dir() . '/qarz_security_test_' . getmypid();
+putenv('QARZ_BACKUP_DIR=' . $tmpDir);
+
+$ownerHash = password_hash('owner-pass-1', PASSWORD_DEFAULT);
+$cashHash = password_hash('cash-pass-1', PASSWORD_DEFAULT);
+$db->exec("INSERT INTO branches (id, name) VALUES (2, 'Второй филиал')");
+$db->prepare("INSERT INTO users (id, branch_id, full_name, username, password_hash, role) VALUES
+    (1, 1, 'Владелец', 'owner', ?, 'owner'), (2, 1, 'Кассир Один', 'cash1', ?, 'cashier'), (3, 2, 'Менеджер Два', 'man2', 'h3', 'manager')")
+    ->execute([$ownerHash, $cashHash]);
+$tricky = "O'Brien \\ \"кавычки\"\nвторая строка; DROP TABLE users; -- \x1a конец";
+$db->prepare("INSERT INTO clients (id, branch_id, full_name, note) VALUES (1, 1, 'Клиент Один', ?), (2, 1, ?, NULL)")
+    ->execute(["'); DELETE FROM users; --", $tricky]);
+$db->exec("INSERT INTO categories (id, name) VALUES (1, 'Платья')");
+$db->exec("INSERT INTO products (id, branch_id, category_id, model, purchase_price, sale_price, qty_in_stock) VALUES
+           (1, 1, 1, 'Платье', 60000, 100000, 20), (2, 1, NULL, 'Шарф', 20000.5, 50000.25, 20)");
+$db->exec("INSERT INTO app_settings (setting_key, setting_value) VALUES
+           ('telegram_client_bot_token', 'SECRET-CLIENT-TOKEN'), ('telegram_staff_bot_token', 'SECRET-STAFF-TOKEN'),
+           ('telegram_client_bot_username', 'shop_bot')");
+
+$debts = new DebtService($db, date('Y-m-d'));
+$sales = new SaleService($db, $debts);
+$s = $sales->create([
+    'branch_id' => 1, 'user_id' => 2, 'client_id' => 1, 'months' => 3, 'down_payment' => 10000, 'cash_method' => 'cash',
+    'can_change_price' => false,
+    'cart' => [['product_id' => 1, 'quantity' => 1, 'payment_method' => 'installment'], ['product_id' => 2, 'quantity' => 2, 'payment_method' => 'cash']],
+]);
+(new PaymentService($db, $debts))->accept((int) $s['plan_id'], 1, 20000, 'card', 1, 'тест');
+$db->exec("INSERT INTO activity_log (user_id, action, entity_type, entity_id, details, ip_address, created_at) VALUES
+           (1, 'login', 'user', 1, NULL, '127.0.0.1', '2026-11-01 09:00:00'),
+           (2, 'login', 'user', 2, NULL, '127.0.0.1', '2026-11-02 09:00:00'),
+           (3, 'update', 'product', 1, 'цена', '127.0.0.1', '2026-11-03 09:00:00')");
+check('есть график и журнал денег (их раньше не было в копии)',
+    (int) val($db, 'SELECT COUNT(*) FROM installment_schedule') === 3 && (int) val($db, 'SELECT COUNT(*) FROM cash_movements') >= 3);
+
+// =====================================================================================================
+echo "== Копия без секретов\n";
+$svc = new BackupService($db);
+$backup = $svc->export('комментарий');
+check('версия схемы — последняя миграция, не «none»', $svc->schemaVersion() === (string) val($db, 'SELECT MAX(version) FROM schema_migrations')
+    && $svc->schemaVersion() !== 'none', $svc->schemaVersion());
+check('шапка: формат 2 и версия схемы', str_contains($backup, '-- qarz-backup-format: 2') && str_contains($backup, '-- qarz-schema: ' . $svc->schemaVersion()));
+check('нет колонки password_hash в данных', !preg_match('/^INSERT INTO `users` \([^)]*password_hash/m', $backup) && str_contains($backup, 'INSERT INTO `users`'));
+check('нет хешей паролей', !str_contains($backup, $ownerHash) && !str_contains($backup, $cashHash));
+check('нет токенов ботов', !str_contains($backup, 'SECRET-CLIENT-TOKEN') && !str_contains($backup, 'SECRET-STAFF-TOKEN'));
+check('обычные настройки на месте', str_contains($backup, 'shop_bot'));
+foreach (['installment_schedule', 'cash_movements', 'installment_payments', 'activity_log'] as $t) {
+    check("таблица {$t} в копии", str_contains($backup, "INSERT INTO `{$t}`"));
+}
+check('служебная schema_migrations не выгружается', !str_contains($backup, 'INSERT INTO `schema_migrations`'));
+$before = snapshot($db);
+
+// =====================================================================================================
+echo "== Строгий разбор файла\n";
+$hdr = "-- qarz-backup-format: 2\n-- qarz-schema: " . $svc->schemaVersion() . "\n";
+expectError('DROP TABLE в файле — ошибка', 'backup.bad_line', fn() => $svc->validate($backup . "\nDROP TABLE users;\n"));
+expectError('UPDATE в файле — ошибка', 'backup.bad_line', fn() => $svc->validate($backup . "\nUPDATE users SET role='owner';\n"));
+expectError('второй оператор после INSERT — ошибка', 'backup.bad_line',
+    fn() => $svc->validate($hdr . "INSERT INTO `branches` (`id`, `name`) VALUES ('9', 'x'); DELETE FROM users;\n"));
+expectError('значение без кавычек (функция SQL) — ошибка', 'backup.bad_line',
+    fn() => $svc->validate($hdr . "INSERT INTO `branches` (`id`, `name`) VALUES (9, SLEEP(5));\n"));
+expectError('незакрытая строка — ошибка', 'backup.bad_line',
+    fn() => $svc->validate($hdr . "INSERT INTO `branches` (`id`, `name`) VALUES ('9', 'x);\n"));
+expectError('файл без шапки (старый формат)', 'backup.old_format', fn() => $svc->validate(preg_replace('/^-- qarz-.*$/m', '', $backup)));
+expectError('другой номер формата', 'backup.unknown_format', fn() => $svc->validate(str_replace('qarz-backup-format: 2', 'qarz-backup-format: 3', $backup)));
+expectError('другая версия схемы', 'backup.schema_mismatch', fn() => $svc->validate(str_replace('-- qarz-schema: ' . $svc->schemaVersion(), '-- qarz-schema: 001_old', $backup)));
+expectError('чужая таблица', 'backup.unknown_table', fn() => $svc->validate($backup . "INSERT INTO `evil` (`id`) VALUES ('1');\n"));
+expectError('чужая колонка', 'backup.unknown_column', fn() => $svc->validate($hdr . "INSERT INTO `branches` (`id`, `evil`) VALUES ('9', '1');\n"));
+expectError('password_hash в файле не принимается', 'backup.unknown_column',
+    fn() => $svc->validate($hdr . "INSERT INTO `users` (`id`, `password_hash`) VALUES ('9', 'x');\n"));
+expectError('только шапка — пустой файл', 'backup.empty', fn() => $svc->validate($hdr));
+expectError('нет сотрудников — не полная копия', 'backup.no_users', fn() => $svc->validate($hdr . "INSERT INTO `categories` (`id`, `name`) VALUES ('5', 'x');\n"));
+$parsed = BackupService::parse($backup);
+$names = array_column($parsed['tables']['clients']['rows'], 2);
+check('строка с кавычками, \\ и переводом строки разобрана без потерь', in_array($tricky, $names, true), $names);
+check('BOM в начале файла не мешает', BackupService::parse("\xEF\xBB\xBF" . $backup)['tables'] == $parsed['tables']);
+
+// =====================================================================================================
+echo "== Бэкап → порча данных → восстановление → данные совпадают\n";
+$db->exec("DELETE FROM clients WHERE id = 2");
+$db->exec("UPDATE products SET sale_price = 1, model = 'испорчено' WHERE id = 1");
+$db->exec("INSERT INTO categories (id, name) VALUES (7, 'лишняя')");
+$db->exec("DELETE FROM installment_schedule");
+$db->exec("UPDATE app_settings SET setting_value = 'NEW-TOKEN' WHERE setting_key = 'telegram_client_bot_token'");
+$newOwnerHash = password_hash('owner-pass-2', PASSWORD_DEFAULT);
+$db->prepare("UPDATE users SET password_hash = ? WHERE username = 'owner'")->execute([$newOwnerHash]);
+$db->exec("DELETE FROM users WHERE username = 'man2'");      // в базе его нет — после восстановления он будет без пароля
+check('данные действительно испорчены', diffTables($before, snapshot($db)) !== []);
+
+$report = $svc->restore($backup, 'owner');
+$after = snapshot($db, []);
+// Токены — текущие (NEW-TOKEN), а в снимке «до» был старый: сравниваем всё, кроме app_settings, и его — отдельно.
+$cmpBefore = $before;
+$cmpAfter = $after;
+unset($cmpBefore['app_settings'], $cmpAfter['app_settings']);
+check('все таблицы совпадают с копией', diffTables($cmpBefore, $cmpAfter) === [], diffTables($cmpBefore, $cmpAfter));
+check('«неудобная» строка восстановлена байт в байт', val($db, 'SELECT note FROM clients WHERE id = 2') === null
+    && val($db, 'SELECT full_name FROM clients WHERE id = 2') === $tricky);
+check('копейки в ценах сохранились', val($db, 'SELECT sale_price FROM products WHERE id = 2') === '50000.25');
+check('токен бота — текущий, не из файла', val($db, "SELECT setting_value FROM app_settings WHERE setting_key = 'telegram_client_bot_token'") === 'NEW-TOKEN');
+check('второй токен тоже сохранён', val($db, "SELECT setting_value FROM app_settings WHERE setting_key = 'telegram_staff_bot_token'") === 'SECRET-STAFF-TOKEN');
+check('обычная настройка — из файла', val($db, "SELECT setting_value FROM app_settings WHERE setting_key = 'telegram_client_bot_username'") === 'shop_bot');
+check('владелец входит с ТЕКУЩИМ паролем', password_verify('owner-pass-2', (string) val($db, "SELECT password_hash FROM users WHERE username = 'owner'")));
+check('кассир сохранил свой пароль', password_verify('cash-pass-1', (string) val($db, "SELECT password_hash FROM users WHERE username = 'cash1'")));
+check('сотрудник только из файла — без пароля, войти нельзя',
+    val($db, "SELECT password_hash FROM users WHERE username = 'man2'") === BackupService::NO_PASSWORD_HASH
+    && !password_verify('', BackupService::NO_PASSWORD_HASH) && !password_verify('h3', BackupService::NO_PASSWORD_HASH));
+check('отчёт: без пароля — man2', $report['no_password'] === ['man2'], $report['no_password']);
+check('отчёт: число записей по таблицам', ($report['tables']['installment_schedule'] ?? 0) === 3 && ($report['tables']['clients'] ?? 0) === 2, $report['tables']);
+check('отчёт: восстанавливающий — владелец', $report['user']['username'] === 'owner' && $report['user']['role'] === 'owner');
+check('лишняя категория исчезла', (int) val($db, 'SELECT COUNT(*) FROM categories WHERE id = 7') === 0);
+check('внешние ключи снова включены', (int) val($db, 'SELECT @@FOREIGN_KEY_CHECKS') === 1);
+
+echo "== Владелец, которого нет в файле, не теряет доступ\n";
+$db->prepare("INSERT INTO users (branch_id, full_name, username, password_hash, role) VALUES (1, 'Новый владелец', 'boss2', ?, 'owner')")
+    ->execute([password_hash('boss-pass', PASSWORD_DEFAULT)]);
+$r2 = $svc->restore($backup, 'boss2');
+check('boss2 добавлен владельцем с прежним паролем', $r2['user']['role'] === 'owner'
+    && password_verify('boss-pass', (string) val($db, "SELECT password_hash FROM users WHERE username = 'boss2'")));
+$db->exec("UPDATE users SET role = 'cashier' WHERE username = 'owner'");
+$db->exec("UPDATE users SET is_active = 0 WHERE username = 'cash1'");
+$r3 = $svc->restore($backup, 'cash1');      // в файле cash1 — кассир: восстанавливающий должен остаться владельцем и активным
+check('восстанавливающий-кассир по файлу остаётся владельцем и активным', $r3['user']['role'] === 'owner'
+    && (int) val($db, "SELECT is_active FROM users WHERE username = 'cash1'") === 1);
+$svc->restore($backup, 'owner');           // вернём как было для следующих проверок
+
+echo "== Неудачное восстановление ничего не меняет\n";
+$stable = snapshot($db);
+// Два одинаковых id в одной таблице: разбор проходит, вставка падает посреди транзакции.
+$dup = $backup . "INSERT INTO `categories` (`id`, `name`) VALUES ('1', 'дубль');\n";
+try {
+    $svc->restore($dup, 'owner');
+    check('ошибка вставки → исключение', false, 'ошибки не было');
+} catch (FinanceException $e) {
+    check('ошибка вставки → исключение', false, $e->key);
+} catch (Throwable $e) {
+    check('ошибка вставки → исключение', true);
+}
+check('после ошибки данные прежние (откат транзакции)', diffTables($stable, snapshot($db)) === [], diffTables($stable, snapshot($db)));
+check('внешние ключи включены и после ошибки', (int) val($db, 'SELECT @@FOREIGN_KEY_CHECKS') === 1);
+try {
+    $svc->restore($backup . "DROP TABLE users;\n", 'owner');
+} catch (FinanceException) {
+}
+check('битый файл ничего не трогает', diffTables($stable, snapshot($db)) === []);
+
+// =====================================================================================================
+echo "== Страховочная копия и откат\n";
+check('страховочных копий пока нет', BackupGenerator::latestSafetyCopy() === null);
+$db->exec("INSERT INTO clients (id, branch_id, full_name) VALUES (50, 1, 'Добавлен после копии')");
+$stateA = snapshot($db);
+$safety = BackupGenerator::saveSafetyCopy();
+check('страховочная копия записана в папку QARZ_BACKUP_DIR', is_file($safety) && str_starts_with($safety, $tmpDir));
+check('в страховочной копии тоже нет хешей', !str_contains((string) file_get_contents($safety), $newOwnerHash));
+$svc->restore($backup, 'owner');                 // «восстановили не тот файл»: клиента 50 нет
+check('после восстановления клиента 50 нет', (int) val($db, 'SELECT COUNT(*) FROM clients WHERE id = 50') === 0);
+$latest = BackupGenerator::latestSafetyCopy();
+check('последняя страховочная — та самая', $latest === $safety);
+$svc->restore((string) file_get_contents($latest), 'owner');
+check('откат вернул данные к состоянию до восстановления', diffTables($stateA, snapshot($db)) === [], diffTables($stateA, snapshot($db)));
+check('пароль владельца после отката прежний', password_verify('owner-pass-2', (string) val($db, "SELECT password_hash FROM users WHERE username = 'owner'")));
+for ($i = 0; $i < 12; $i++) {
+    BackupGenerator::saveSafetyCopy();
+}
+check('хранятся только 10 последних страховочных копий', count(glob($tmpDir . '/before_restore_*.sql')) === 10);
+
+// =====================================================================================================
+echo "== Журнал действий: фильтры и страницы\n";
+$db->exec("DELETE FROM activity_log");
+$db->exec("INSERT INTO activity_log (user_id, action, entity_type, created_at) VALUES
+           (1, 'login', 'user', '2026-11-01 09:00:00'), (2, 'login', 'user', '2026-11-02 09:00:00'),
+           (3, 'update', 'product', '2026-11-03 23:59:59'), (NULL, 'backup_cloud', 'system', '2026-11-04 01:00:00')");
+$log = new ActivityLogService($db);
+check('без фильтра — все 4', $log->search([])['total'] === 4);
+check('филиал 2 — только менеджер', array_column($log->search(['branch_id' => 2])['rows'], 'username') === ['man2']);
+check('сотрудник 2', $log->search(['user_id' => 2])['total'] === 1);
+check('действие login', $log->search(['action' => 'login'])['total'] === 2);
+check('даты включительно: 02.11–03.11 (с 23:59:59)', $log->search(['from' => '2026-11-02', 'to' => '2026-11-03'])['total'] === 2);
+check('кривая дата игнорируется', $log->search(['from' => "2026-11-02' OR 1=1 --"])['total'] === 4);
+$p = $log->search([], 2, 3);
+check('страница 2 по 3 — одна запись, всего 2 страницы', count($p['rows']) === 1 && $p['pages'] === 2 && $p['page'] === 2, $p);
+check('страница за пределами — последняя', $log->search([], 99, 3)['page'] === 2);
+check('новые сверху', $log->search([])['rows'][0]['action'] === 'backup_cloud');
+check('список действий для фильтра', $log->actions() === ['backup_cloud', 'login', 'update'], $log->actions());
+check('подпись действия переведена', ActivityLogService::actionLabel('backup_restore') !== 'backup_restore'
+    && ActivityLogService::actionLabel('нет_такого') === 'нет_такого');
+
+// =====================================================================================================
+foreach (glob($tmpDir . '/*') ?: [] as $f) {
+    @unlink($f);
+}
+@rmdir($tmpDir);
+$root->exec("DROP DATABASE IF EXISTS `{$name}`");
+
+echo "\nПройдено: {$passed}, упало: {$failed}\n";
+exit($failed ? 1 : 0);

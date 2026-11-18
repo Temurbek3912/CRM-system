@@ -86,4 +86,4 @@ use App\Core\View;
 </div>
 
 <script src="/assets/js/webcam-capture.js"></script>
-<script>initWebcamCapture('photo', 'webcamBtn', 'webcamPreview');</script>
+<script src="/assets/js/pages/client-form.js"></script>

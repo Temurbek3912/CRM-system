@@ -84,18 +84,4 @@ use App\Core\View;
 </div>
 
 <script src="/assets/js/webcam-capture.js"></script>
-<script>
-initWebcamCapture('photo', 'webcamBtn', 'webcamPreview');
-(function () {
-    var toggle = document.getElementById('locToggle');
-    var input = document.getElementById('locationInput');
-    toggle.addEventListener('click', function (e) {
-        var a = e.target.closest('a');
-        if (!a) return;
-        e.preventDefault();
-        toggle.querySelectorAll('a').forEach(function (el) { el.classList.remove('active'); });
-        a.classList.add('active');
-        input.value = a.dataset.value;
-    });
-})();
-</script>
+<script src="/assets/js/pages/product-form.js"></script>

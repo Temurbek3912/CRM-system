@@ -16,7 +16,7 @@ class ReturnController
     /** История всех возвратов — общий список (аналог старого "отчёта по возвратам"). */
     public function index(): void
     {
-        Auth::requireLogin();
+        Auth::requirePermission('returns.manage');
         $db = Database::connection();
 
         $rows = $db->prepare(
@@ -44,7 +44,7 @@ class ReturnController
     /** Форма возврата — показывает чек с уже проданными и уже возвращёнными количествами. */
     public function form(int $saleId): void
     {
-        Auth::requireRole(['owner', 'manager']);
+        Auth::requirePermission('returns.manage');
         $db = Database::connection();
 
         $sale = $db->prepare(
@@ -76,7 +76,7 @@ class ReturnController
     public function store(int $saleId): void
     {
         // Возвраты — только владелец и менеджер (решение владельца, 17.11.2026).
-        Auth::requireRole(['owner', 'manager']);
+        Auth::requirePermission('returns.manage');
         Csrf::requireValid();
 
         $saleItemId   = (int) ($_POST['sale_item_id'] ?? 0);

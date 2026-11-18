@@ -11,6 +11,12 @@ class Activity
 {
     public static function log(string $action, string $entityType, ?int $entityId = null, ?string $details = null): void
     {
+        self::logAs(Auth::userId(), $action, $entityType, $entityId, $details);
+    }
+
+    /** Запись от имени конкретного сотрудника — когда сессии уже нет (выход по тайм-ауту). */
+    public static function logAs(?int $userId, string $action, string $entityType, ?int $entityId = null, ?string $details = null): void
+    {
         try {
             $db = Database::connection();
             $stmt = $db->prepare(
@@ -18,7 +24,7 @@ class Activity
                  VALUES (:user_id, :action, :entity_type, :entity_id, :details, :ip, NOW())'
             );
             $stmt->execute([
-                'user_id'     => Auth::userId(),
+                'user_id'     => $userId,
                 'action'      => $action,
                 'entity_type' => $entityType,
                 'entity_id'   => $entityId,

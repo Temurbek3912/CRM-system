@@ -19,5 +19,6 @@ return [
     'force_https_cookies'   => false,
     'login_max_attempts'    => 5,
     'login_lockout_minutes' => 15,
+    'session_idle_minutes'  => 30,
     'overdue_critical_days' => 14,
 ];

@@ -1,0 +1,44 @@
+/** Карточка клиента (создание и правка): фото с камеры; при создании — подсказка о возможном дубликате. */
+(function () {
+    if (window.initWebcamCapture && document.getElementById('webcamBtn')) {
+        initWebcamCapture('photo', 'webcamBtn', 'webcamPreview');
+    }
+
+    var dataEl = document.getElementById('client-form-data');
+    var nameInput = document.getElementById('full_name');
+    var phoneInput = document.getElementById('phone1');
+    var box = document.getElementById('duplicateWarning');
+    if (!dataEl || !nameInput || !phoneInput || !box) { return; }
+    var msgDuplicate = JSON.parse(dataEl.textContent).duplicate;
+    var debounceTimer;
+
+    function esc(s) {
+        var div = document.createElement('div');
+        div.textContent = String(s == null ? '' : s);
+        return div.innerHTML;
+    }
+
+    function check() {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(function () {
+            var name = nameInput.value.trim();
+            var phone = phoneInput.value.trim();
+            if (name.length < 3 && !phone) { box.innerHTML = ''; return; }
+
+            fetch('/clients/check-duplicate?name=' + encodeURIComponent(name) + '&phone=' + encodeURIComponent(phone))
+                .then(function (r) { if (!r.ok) { throw new Error('http ' + r.status); } return r.json(); })
+                .catch(function () { return null; })   // проверка дубликатов — подсказка, без неё карточку тоже можно создать
+                .then(function (items) {
+                    if (items === null) { return; }
+                    if (!items.length) { box.innerHTML = ''; return; }
+                    var list = items.map(function (c) {
+                        return '<a href="/clients/' + Number(c.id) + '" target="_blank">' + esc(c.full_name) + ', ' + esc(c.phone1) + '</a>';
+                    }).join('<br>');
+                    box.innerHTML = '<div class="alert alert-danger" style="margin-bottom:1rem;">' + esc(msgDuplicate) + '<br>' + list + '</div>';
+                });
+        }, 400);
+    }
+
+    nameInput.addEventListener('input', check);
+    phoneInput.addEventListener('input', check);
+})();

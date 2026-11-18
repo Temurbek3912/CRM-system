@@ -85,45 +85,6 @@ use App\Core\View;
 </div>
 
 <script src="/assets/js/webcam-capture.js"></script>
-<script>initWebcamCapture('photo', 'webcamBtn', 'webcamPreview');</script>
+<?= View::data('client-form-data', ['duplicate' => t('clients.duplicate_warning')]) ?>
+<script src="/assets/js/pages/client-form.js"></script>
 
-<script>
-(function () {
-    var nameInput = document.getElementById('full_name');
-    var phoneInput = document.getElementById('phone1');
-    var box = document.getElementById('duplicateWarning');
-    var debounceTimer;
-    var msgDuplicate = <?= json_encode(t('clients.duplicate_warning')) ?>;
-
-    function esc(s) {
-        var div = document.createElement('div');
-        div.textContent = String(s == null ? '' : s);
-        return div.innerHTML;
-    }
-
-    function check() {
-        clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(function () {
-            var name = nameInput.value.trim();
-            var phone = phoneInput.value.trim();
-            if (name.length < 3 && !phone) { box.innerHTML = ''; return; }
-
-            fetch('/clients/check-duplicate?name=' + encodeURIComponent(name) + '&phone=' + encodeURIComponent(phone))
-                .then(function (r) { if (!r.ok) { throw new Error('http ' + r.status); } return r.json(); })
-                .catch(function () { return null; })   // проверка дубликатов — подсказка, без неё карточку тоже можно создать
-                .then(function (items) {
-                    if (items === null) { return; }
-                    if (!items.length) { box.innerHTML = ''; return; }
-                    var list = items.map(function (c) {
-                        return '<a href="/clients/' + c.id + '" target="_blank">' + esc(c.full_name) + ', ' + esc(c.phone1) + '</a>';
-                    }).join('<br>');
-                    box.innerHTML = '<div class="alert alert-danger" style="margin-bottom:1rem;">' +
-                        msgDuplicate + '<br>' + list + '</div>';
-                });
-        }, 400);
-    }
-
-    nameInput.addEventListener('input', check);
-    phoneInput.addEventListener('input', check);
-})();
-</script>

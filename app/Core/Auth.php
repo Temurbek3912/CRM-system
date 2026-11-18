@@ -13,6 +13,20 @@ class Auth
     /** Минимальная длина нового пароля (смена своего, создание и сброс у сотрудника). Вход существующих паролей не затрагивает. */
     public const MIN_PASSWORD_LENGTH = 8;
 
+    /** Тайм-аут бездействия по умолчанию (решение владельца: 30 минут для всех ролей). Меняется в config: session_idle_minutes. */
+    public const IDLE_MINUTES_DEFAULT = 30;
+
+    public static function idleTimeoutSeconds(): int
+    {
+        return max(1, (int) Config::get('session_idle_minutes', self::IDLE_MINUTES_DEFAULT)) * 60;
+    }
+
+    /** Истёк ли сеанс: последняя активность была раньше, чем тайм-аут назад. Чистая функция — для тестов. */
+    public static function isIdleExpired(?int $lastActivity, int $now, int $timeoutSeconds): bool
+    {
+        return $lastActivity !== null && ($now - $lastActivity) > $timeoutSeconds;
+    }
+
     public static function start(): void
     {
         if (session_status() === PHP_SESSION_NONE) {
@@ -28,8 +42,47 @@ class Auth
                 'samesite' => 'Lax',
                 'secure'   => $isHttps,
             ]);
+            // Иначе PHP может удалить файл сессии раньше тайм-аута (по умолчанию gc_maxlifetime = 24 мин).
+            ini_set('session.gc_maxlifetime', (string) (self::idleTimeoutSeconds() + 600));
             session_start();
+            self::enforceIdleTimeout();
         }
+    }
+
+    /**
+     * Сеанс заканчивается после N минут без запросов к серверу: ноутбук на кассе не остаётся открытым.
+     * Страница сама продлевает сеанс, пока сотрудник печатает или кликает (assets/js/app.js → /session/ping),
+     * а за минуту до выхода предупреждает.
+     */
+    private static function enforceIdleTimeout(): void
+    {
+        if (!self::check()) {
+            return;
+        }
+        $last = isset($_SESSION['last_activity']) ? (int) $_SESSION['last_activity'] : null;
+        if (self::isIdleExpired($last, time(), self::idleTimeoutSeconds())) {
+            $userId = (int) $_SESSION['user_id'];
+            $_SESSION = [];
+            session_regenerate_id(true);
+            $_SESSION['login_error'] = I18n::t('auth.session_expired', ['minutes' => intdiv(self::idleTimeoutSeconds(), 60)]);
+            Activity::logAs($userId, 'logout_timeout', 'user', $userId);
+            return;
+        }
+        // Опрос «сколько осталось» (/session/status) — не работа сотрудника: сеанс он не продлевает.
+        if ((parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?? '') === '/session/status') {
+            return;
+        }
+        $_SESSION['last_activity'] = time();
+    }
+
+    /** Сколько секунд осталось до выхода по тайм-ауту (0 — не вошёл). */
+    public static function idleRemainingSeconds(): int
+    {
+        if (!self::check()) {
+            return 0;
+        }
+        $last = isset($_SESSION['last_activity']) ? (int) $_SESSION['last_activity'] : time();
+        return max(0, self::idleTimeoutSeconds() - (time() - $last));
     }
 
     public static function attempt(string $username, string $password): array
@@ -67,6 +120,7 @@ class Auth
         $_SESSION['branch_id'] = $user['branch_id'];
         $_SESSION['role']      = $user['role'];
         $_SESSION['full_name'] = $user['full_name'];
+        $_SESSION['last_activity'] = time();
         // Пароль «по умолчанию» (он написан в документации) — до смены показываем заметное напоминание.
         $_SESSION['weak_password'] = in_array($password, ['543210', 'demo1234', '123456'], true);
 
@@ -122,6 +176,21 @@ class Auth
             http_response_code(403);
             die(I18n::t('auth.forbidden'));
         }
+    }
+
+    /** Проверка по матрице прав (App\Core\Permissions): нет права — 403. */
+    public static function requirePermission(string $ability): void
+    {
+        self::requireLogin();
+        if (!self::can($ability)) {
+            http_response_code(403);
+            die(I18n::t('auth.forbidden'));
+        }
+    }
+
+    public static function can(string $ability): bool
+    {
+        return Permissions::allows(self::role(), $ability);
     }
 
     public static function userId(): ?int

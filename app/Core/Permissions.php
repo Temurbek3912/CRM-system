@@ -1,0 +1,57 @@
+<?php
+
+namespace App\Core;
+
+/**
+ * Матрица прав: кто из сотрудников что может. Одно место вместо разбросанных по контроллерам списков ролей —
+ * и сервер (Auth::requirePermission), и шаблоны (что показывать в меню) спрашивают отсюда.
+ *
+ *   право                 владелец  менеджер  кассир
+ *   sales.change_price       ✓         ✓        —     продажа не по цене из карточки (решение владельца)
+ *   returns.manage           ✓         ✓        —     возвраты и их история
+ *   categories.manage        ✓         ✓        —     справочник категорий
+ *   products.manage          ✓         ✓        —     создание/правка/приход товара
+ *   reports.view             ✓         ✓        —     «Доходы» и «Отчёты»
+ *   clients.delete           ✓         ✓        —
+ *   activity.view            ✓         —        —     журнал действий (решение владельца)
+ *   staff.manage             ✓         —        —     сотрудники и их пароли
+ *   settings.manage          ✓         —        —     Telegram, облачная папка
+ *   backup.download          ✓         —        —
+ *   backup.restore           ✓         —        —     восстановление из файла (с паролем и страховочной копией)
+ *
+ * Продажа, клиенты, приём платежей, поиск — всем вошедшим.
+ */
+final class Permissions
+{
+    private const MATRIX = [
+        'sales.change_price' => ['owner', 'manager'],
+        'returns.manage'     => ['owner', 'manager'],
+        'categories.manage'  => ['owner', 'manager'],
+        'products.manage'    => ['owner', 'manager'],
+        'reports.view'       => ['owner', 'manager'],
+        'clients.delete'     => ['owner', 'manager'],
+        'activity.view'      => ['owner'],
+        'staff.manage'       => ['owner'],
+        'settings.manage'    => ['owner'],
+        'backup.download'    => ['owner'],
+        'backup.restore'     => ['owner'],
+    ];
+
+    /** Неизвестное право — запрещено (опечатка в названии не должна открывать доступ). */
+    public static function allows(?string $role, string $ability): bool
+    {
+        return $role !== null && in_array($role, self::MATRIX[$ability] ?? [], true);
+    }
+
+    /** @return string[] роли, которым дано право */
+    public static function roles(string $ability): array
+    {
+        return self::MATRIX[$ability] ?? [];
+    }
+
+    /** @return array<string, string[]> вся матрица (для тестов) */
+    public static function matrix(): array
+    {
+        return self::MATRIX;
+    }
+}

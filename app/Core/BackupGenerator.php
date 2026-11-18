@@ -2,52 +2,54 @@
 
 namespace App\Core;
 
+use App\Services\BackupService;
+
 /**
- * Генерирует полный дамп данных (без структуры — она в database/schema.sql
- * и не меняется при обычной работе). Общий код для ручного скачивания
- * («Настройки» → «Скачать резервную копию») и для автоматической
- * облачной копии (см. CloudBackup).
+ * Копия данных для ручного скачивания («Настройки» → «Скачать резервную копию») и для облачной папки
+ * (CloudBackup). Сам формат, отсутствие секретов и восстановление — в App\Services\BackupService.
  */
 class BackupGenerator
 {
-    private const TABLES = [
-        'branches', 'users', 'categories', 'clients', 'products',
-        'sales', 'sale_items', 'installment_plans', 'installment_payments',
-        'returns', 'activity_log', 'notifications_log', 'app_settings',
-    ];
-
     public static function generate(): string
     {
-        $db = Database::connection();
-        $out = [];
+        return (new BackupService(Database::connection()))
+            ->export(I18n::t('backup.file_comment', ['date' => date('Y-m-d H:i')]));
+    }
 
-        $out[] = I18n::t('backup.sql_header', ['date' => date('Y-m-d H:i')]);
-        $out[] = I18n::t('backup.sql_structure');
-        $out[] = 'SET FOREIGN_KEY_CHECKS = 0;';
-        $out[] = '';
+    /** Папка страховочных копий перед восстановлением (вне public/, в git не попадает). */
+    public static function safetyDir(): string
+    {
+        // QARZ_BACKUP_DIR — для тестов (tests/security_test.php), чтобы не трогать настоящие страховочные копии.
+        return getenv('QARZ_BACKUP_DIR') ?: dirname(__DIR__, 2) . '/storage/backups';
+    }
 
-        foreach (self::TABLES as $table) {
-            $stmt = $db->query("SELECT * FROM `{$table}`");
-            $rows = $stmt->fetchAll();
-            if (!$rows) {
-                continue;
-            }
-
-            $out[] = I18n::t('backup.sql_table', ['table' => $table]);
-            $columns = array_keys($rows[0]);
-            $columnList = implode(', ', array_map(fn($c) => "`{$c}`", $columns));
-
-            foreach ($rows as $row) {
-                $values = array_map(function ($v) use ($db) {
-                    return $v === null ? 'NULL' : $db->quote((string) $v);
-                }, $row);
-                $out[] = "INSERT INTO `{$table}` ({$columnList}) VALUES (" . implode(', ', $values) . ');';
-            }
-            $out[] = '';
+    /** Самая свежая страховочная копия или null. */
+    public static function latestSafetyCopy(): ?string
+    {
+        $files = glob(self::safetyDir() . '/before_restore_*.sql') ?: [];
+        if (!$files) {
+            return null;
         }
+        sort($files);
+        return end($files);
+    }
 
-        $out[] = 'SET FOREIGN_KEY_CHECKS = 1;';
-
-        return implode("\n", $out);
+    /** Сохраняет текущие данные перед восстановлением; хранит последние 10 таких копий. */
+    public static function saveSafetyCopy(): string
+    {
+        $dir = self::safetyDir();
+        if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
+            throw new \RuntimeException('cannot create ' . $dir);
+        }
+        $path = $dir . '/before_restore_' . date('Y-m-d_H-i-s') . sprintf('_%06d', (int) (fmod(microtime(true), 1) * 1e6)) . '.sql';
+        if (@file_put_contents($path, self::generate()) === false) {
+            throw new \RuntimeException('cannot write ' . $path);
+        }
+        $files = glob($dir . '/before_restore_*.sql') ?: [];
+        sort($files);
+        foreach (array_slice($files, 0, max(0, count($files) - 10)) as $old) {
+            @unlink($old);
+        }
+        return $path;
     }
 }
