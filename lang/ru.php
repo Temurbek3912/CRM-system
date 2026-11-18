@@ -961,4 +961,56 @@ return [
     'settings.shop_legal_name' => "Продавец (ИП или фирма, как в документах)",
     'settings.shop_inn' => "ИНН",
     'settings.shop_director' => "Кто подписывает договор (ФИО)",
+    'tg.staff.no_access' => "Эти данные видят только владелец и менеджер.",
+    'tg.staff.menu_owner' => "Кнопки внизу: «Сегодня» — итог дня, «Касса» — смена и сколько в ящике, «Должники», «Платят сегодня», «Остатки». Чтобы найти клиента — напишите его имя или ID.",
+    'tg.staff.menu_cashier' => "Кнопки внизу: «Платят сегодня» и «Остатки». Чтобы найти клиента — напишите его имя или ID.",
+    'tg.staff.btn_today' => "📊 Сегодня",
+    'tg.staff.btn_cash' => "💵 Касса",
+    'tg.staff.btn_debtors' => "⏰ Должники",
+    'tg.staff.btn_due' => "📅 Платят сегодня",
+    'tg.staff.btn_stock' => "📦 Остатки",
+    'tg.staff.stock_help' => "Напишите: остаток <название или штрихкод>. Например: остаток платье",
+    'tg.staff.stock_line' => "📦 {model}: {qty} шт., {price} {cur}",
+    'tg.staff.today' => "📊 Итог дня {date}
+Продажи: {count} чек., {sales} {cur}
+В кассу: нал {cash} {cur}, карта {card} {cur}
+Выдано из кассы: {out} {cur}
+Новые долги: {credit} {cur}
+Платежи по долгам: {payments} {cur}
+Просрочено сейчас: {overdue} {cur} у {clients} клиентов",
+    'tg.staff.shift_still_open' => "⚠️ Смена ещё не закрыта — не забудьте пересчитать кассу.",
+    'tg.staff.cash_closed' => "Смена не открыта.",
+    'tg.staff.cash_open' => "💵 Смена №{n} открыта {time} ({user})
+В ящике должно быть: {expected} {cur}
+Карта за смену: {card} {cur}
+Движений денег: {moves}",
+    'tg.staff.debtors_none' => "Просроченных платежей нет.",
+    'tg.staff.debtors_head' => "⏰ Просрочили: {n}",
+    'tg.staff.debtor_line' => "• {name}, {phone} — {amount} {cur} ({days} дн.)",
+    'tg.staff.due_today_none' => "Сегодня по графику никто не платит, просрочек нет.",
+    'tg.staff.due_head' => "📅 Сегодня должны заплатить: {n} на {sum} {cur}",
+    'tg.staff.due_line' => "• {name}, {phone} — {amount} {cur}",
+    'tg.staff.due_overdue' => "Ещё просрочили: {n} клиентов на {sum} {cur} — список: «Должники» или «Долги» в программе.",
+    'tg.staff.z_report' => "🧾 Z-отчёт: смена №{n} закрыта ({user})
+{from} — {to}
+Наличные: пришло {cin} {cur}, выдано {cout} {cur}
+Карта: {card} {cur}
+На начало: {opening} {cur}
+Должно быть в ящике: {expected} {cur}
+Пересчитано: {counted} {cur}
+Разница: {diff} {cur}",
+    'tg.staff.z_alarm' => "⚠️ Касса не сошлась: {diff} {cur}",
+    'tg.staff.event_cash_out' => "💸 Выдано из кассы: {amount} {cur}
+Причина: {reason} {note}
+Кто: {user}",
+    'tg.staff.event_price_change' => "🏷 Цена изменена при продаже: {model} — {from} → {to} {cur}
+Чек {receipt}, продал {user}",
+    'tg.staff.event_over_limit' => "⚠️ Продажа сверх лимита: {client}
+Долг стал {debt} {cur} при лимите {limit} {cur}
+Чек {receipt}, продал {user}",
+    'tg.staff.event_big_return' => "↩️ Крупный возврат: чек {receipt} на {amount} {cur}, выдано клиенту {refund} {cur}
+Оформил {user}",
+    'tg.staff.event_backup_failed' => "❗ Резервная копия не сохранилась: {error}
+Проверьте папку в Настройках → Резервные копии.",
+    'tg.staff.stock_word' => "остаток",
 ];

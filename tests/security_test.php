@@ -28,6 +28,7 @@ use App\Core\BotLinks;
 use App\Core\Broadcasts;
 use App\Core\ClientBotService;
 use App\Core\Database;
+use App\Core\I18n;
 use App\Core\Migrator;
 use App\Core\NotificationQueue;
 use App\Core\Permissions;
@@ -66,6 +67,12 @@ function expectError(string $title, string $key, callable $fn): void
     } catch (FinanceException $e) {
         check($title, $e->key === $key, $e->key);
     }
+}
+function rows(PDO $db, string $sql, array $p = []): array
+{
+    $st = $db->prepare($sql);
+    $st->execute($p);
+    return $st->fetchAll(PDO::FETCH_ASSOC);
 }
 function val(PDO $db, string $sql, array $p = []): mixed
 {
@@ -436,6 +443,38 @@ $db->exec("UPDATE clients SET news_opt_out = 1 WHERE telegram_chat_id = '700'");
 check('отписавшиеся не получают', Broadcasts::recipients(1) === [] && $bcErr('promo', 'Акция', '') === 'err.broadcast_no_recipients');
 [$stopTxt] = ClientBotService::reply('stop_yes', '700', ClientBotService::clientsOfChat('700'));
 check('«Да, отключить» отвязывает все карточки чата', ClientBotService::clientsOfChat('700') === []);
+
+// =====================================================================================================
+echo "== Бот персонала по ролям (этап 4.5)\n";
+$db->exec("UPDATE users SET telegram_chat_id = '901', language = 'ru' WHERE id = 1");
+$owner = AdminBotService::findStaff('901');
+$cashier = AdminBotService::findStaff('900');
+check('бот узнаёт роль по чату', ($owner['role'] ?? '') === 'owner' && ($cashier['role'] ?? '') === 'cashier' && AdminBotService::findStaff('12345') === null);
+check('кнопки: владельцу 3 ряда, кассиру 1', count(AdminBotService::keyboard('owner', 'ru')['keyboard']) === 3 && count(AdminBotService::keyboard('cashier', 'ru')['keyboard']) === 1);
+check('кассиру «Сегодня» и «Касса» недоступны', AdminBotService::reply('📊 Сегодня', $cashier) === I18n::tIn('ru', 'tg.staff.no_access')
+    && AdminBotService::reply('/cash', $cashier) === I18n::tIn('ru', 'tg.staff.no_access'));
+$todayTxt = (string) AdminBotService::reply('📊 Сегодня', $owner);
+check('владельцу «Сегодня»: продажи, касса, просрочка', str_contains($todayTxt, 'Итог дня') && str_contains($todayTxt, 'Просрочено сейчас'), $todayTxt);
+check('«Касса» без смены', AdminBotService::reply('💵 Касса', $owner) === I18n::tIn('ru', 'tg.staff.cash_closed'));
+check('«Должники»: клиент с просрочкой', str_contains((string) AdminBotService::reply('⏰ Должники', $owner), 'Клиент Один'));
+check('остаток товара по слову «остаток» и по-узбекски', str_contains((string) AdminBotService::reply('остаток Плат', $cashier), 'Платье')
+    && str_contains((string) AdminBotService::reply('qoldiq Шарф', $cashier), 'Шарф'));
+check('любой другой текст — поиск клиента своего филиала', str_contains((string) AdminBotService::reply('Клиент', $cashier), 'Клиент Один'));
+$db->exec("INSERT INTO app_settings (setting_key, setting_value) VALUES ('telegram_staff_bot_token', 'TEST-NOT-REAL')");
+$staffQ = fn(string $kind) => rows($db, "SELECT user_id, chat_id, message FROM notifications_log WHERE audience = 'staff' AND kind = ? AND status = 'queued'", [$kind]);
+AdminBotService::notifyOwner(1, 'cash_out', ['amount' => '30 000', 'note' => 'пакеты', 'user' => 'Кассир'], ['reason' => 'shift.reason_expense']);
+$q = $staffQ('event_cash_out');
+check('выдача из кассы — только владельцу, причина переведена', count($q) === 1 && $q[0]['chat_id'] === '901' && str_contains($q[0]['message'], 'Расход') && str_contains($q[0]['message'], 'пакеты'), $q);
+$shiftSvc = new \App\Services\ShiftService($db);
+$shiftSvc->open(1, 2, 100000);
+$closedShift = $shiftSvc->close(1, 2, 90000);
+AdminBotService::notifyShiftClosed(1, $closedShift['shift_id']);
+$q = $staffQ('z_report');
+check('Z-отчёт владельцу с тревогой о недостаче', count($q) === 1 && str_contains($q[0]['message'], '⚠️') && str_contains($q[0]['message'], '-10 000'), $q);
+check('утренний список — кассиру, не владельцу', AdminBotService::sendMorningList(1) === 1 && array_column($staffQ('morning_list'), 'user_id') === [2]);
+check('итог дня — владельцу', AdminBotService::sendDailySummary(1, date('Y-m-d')) === 1 && array_column($staffQ('daily_summary'), 'user_id') === [1]);
+check('отключённый сотрудник ничего не получает', (int) val($db, "SELECT COUNT(*) FROM notifications_log WHERE audience = 'staff' AND user_id = 3") === 0);
+$db->exec("DELETE FROM app_settings WHERE setting_key = 'telegram_staff_bot_token'");
 
 // =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {

@@ -14,6 +14,12 @@ final class BotScheduler
         'client_reminders' => 600,
     ];
 
+    /** Задачи раз в день: задача => [с какого часа, до какого часа] (по времени магазина). */
+    private const DAILY = [
+        'morning_list'  => [8, 13],   // кассирам и менеджерам: кто платит сегодня
+        'daily_summary' => [19, 24],  // владельцу: итог дня
+    ];
+
     /** @return array<string,int> что выполнено в этот раз: задача => результат (сколько отправлено) */
     public static function tick(): array
     {
@@ -24,6 +30,20 @@ final class BotScheduler
                 continue;
             }
             Settings::set($key, (string) time());
+            try {
+                $done[$job] = self::run($job);
+            } catch (\Throwable $e) {
+                AppLog::write("Bot job {$job} failed: " . $e->getMessage());
+                $done[$job] = -1;
+            }
+        }
+        $hour = (int) date('G');
+        foreach (self::DAILY as $job => [$from, $to]) {
+            $key = 'bot_job_' . $job . '_date';
+            if ($hour < $from || $hour >= $to || Settings::get($key) === date('Y-m-d')) {
+                continue;
+            }
+            Settings::set($key, date('Y-m-d'));
             try {
                 $done[$job] = self::run($job);
             } catch (\Throwable $e) {
@@ -46,6 +66,12 @@ final class BotScheduler
                     if (TelegramNotifier::isConfigured(TelegramNotifier::STAFF)) {
                         $n += AdminBotService::notifyLongOverdue($branchId);
                     }
+                    break;
+                case 'morning_list':
+                    $n += AdminBotService::sendMorningList($branchId);
+                    break;
+                case 'daily_summary':
+                    $n += AdminBotService::sendDailySummary($branchId, date('Y-m-d'));
                     break;
             }
         }

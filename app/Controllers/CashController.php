@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Core\Activity;
+use App\Core\AdminBotService;
 use App\Core\AppLog;
 use App\Core\Auth;
 use App\Core\Csrf;
@@ -62,6 +63,11 @@ class CashController
             $reason = (string) ($_POST['reason'] ?? '');
             $id = $s->move((int) Auth::branchId(), (int) Auth::userId(), $direction, $amount, $reason, (string) ($_POST['note'] ?? ''));
             Activity::log('shift.cash_' . $direction, 'cash_movement', $id, "amount={$amount} reason={$reason}");
+            if ($direction === 'out') {
+                AdminBotService::notifyOwner((int) Auth::branchId(), 'cash_out', [
+                    'amount' => number_format((float) ($amount), 0, '.', ' '), 'note' => trim((string) ($_POST['note'] ?? '')), 'user' => (string) Auth::fullName(),
+                ], ['reason' => 'shift.reason_' . $reason]);
+            }
             $_SESSION['flash_success'] = t($direction === 'out' ? 'shift.flash_out' : 'shift.flash_in', ['amount' => View::money($amount)]);
             return '/cash';
         });
@@ -74,6 +80,7 @@ class CashController
         $this->run(function (ShiftService $s) {
             $r = $s->close((int) Auth::branchId(), (int) Auth::userId(), Money::parse($_POST['counted_cash'] ?? '0'), trim((string) ($_POST['note'] ?? '')));
             Activity::log('shift.close', 'cash_shift', $r['shift_id'], "expected={$r['expected']} counted={$r['counted']} diff={$r['difference']}");
+            AdminBotService::notifyShiftClosed((int) Auth::branchId(), $r['shift_id']);
             $_SESSION['flash_success'] = t('shift.flash_closed');
             return '/cash/shifts/' . $r['shift_id'];
         });
@@ -86,6 +93,9 @@ class CashController
         $this->run(function (ShiftService $s) use ($planId) {
             $amount = $s->payOverpayment($planId, (int) Auth::branchId(), (int) Auth::userId(), (string) ($_POST['method'] ?? 'cash'));
             Activity::log('shift.payout', 'installment_plan', $planId, "amount={$amount}");
+            AdminBotService::notifyOwner((int) Auth::branchId(), 'cash_out', [
+                'amount' => number_format((float) ($amount), 0, '.', ' '), 'note' => '#' . $planId, 'user' => (string) Auth::fullName(),
+            ], ['reason' => 'shift.overpaid']);
             $_SESSION['flash_success'] = t('shift.flash_payout', ['amount' => View::money($amount)]);
             return '/cash';
         });

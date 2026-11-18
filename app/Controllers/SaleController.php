@@ -93,11 +93,22 @@ class SaleController
 
         $saleId = $result['sale_id'];
         Activity::log('create', 'sale', $saleId, "total={$result['total']}, type={$result['type']}, credit={$result['credit']}");
+        $branchId = (int) Auth::branchId();
+        $who = (string) Auth::fullName();
         foreach ($result['price_changes'] as $change) {
             Activity::log('price_change', 'sale', $saleId, "product={$change['product_id']} ({$change['model']}): {$change['from']} → {$change['to']}");
+            AdminBotService::notifyOwner($branchId, 'price_change', [
+                'model' => $change['model'], 'from' => number_format((float) ($change['from']), 0, '.', ' '), 'to' => number_format((float) ($change['to']), 0, '.', ' '),
+                'receipt' => $result['receipt'], 'user' => $who,
+            ]);
         }
         if ($result['over_limit']) {
             Activity::log('sale.over_limit', 'sale', $saleId, "limit={$result['over_limit']['limit']} debt_after={$result['over_limit']['debt_after']}");
+            $clientName = (string) Database::connection()->query('SELECT full_name FROM clients WHERE id = ' . (int) ($_POST['client_id'] ?? 0))->fetchColumn();
+            AdminBotService::notifyOwner($branchId, 'over_limit', [
+                'client' => $clientName, 'debt' => number_format((float) ($result['over_limit']['debt_after']), 0, '.', ' '),
+                'limit' => number_format((float) ($result['over_limit']['limit']), 0, '.', ' '), 'receipt' => $result['receipt'], 'user' => $who,
+            ]);
         }
 
         header('Location: /sales/' . $saleId . '/receipt');

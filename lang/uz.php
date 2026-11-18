@@ -965,4 +965,56 @@ Qoldiq: {remaining} {cur} / {total} {cur}",
     'settings.shop_legal_name' => "Sotuvchi (YaTT yoki firma, hujjatlardagidek)",
     'settings.shop_inn' => "STIR (INN)",
     'settings.shop_director' => "Shartnomani kim imzolaydi (F.I.Sh.)",
+    'tg.staff.no_access' => "Bu ma'lumotlarni faqat egasi va menejer ko'radi.",
+    'tg.staff.menu_owner' => "Pastdagi tugmalar: «Bugun» — kun yakuni, «Kassa» — smena va qutida qancha, «Qarzdorlar», «Bugun to'laydi», «Qoldiq». Mijozni topish uchun ismini yoki ID raqamini yozing.",
+    'tg.staff.menu_cashier' => "Pastdagi tugmalar: «Bugun to'laydi» va «Qoldiq». Mijozni topish uchun ismini yoki ID raqamini yozing.",
+    'tg.staff.btn_today' => "📊 Bugun",
+    'tg.staff.btn_cash' => "💵 Kassa",
+    'tg.staff.btn_debtors' => "⏰ Qarzdorlar",
+    'tg.staff.btn_due' => "📅 Bugun to'laydi",
+    'tg.staff.btn_stock' => "📦 Qoldiq",
+    'tg.staff.stock_help' => "Yozing: qoldiq <nomi yoki shtrix-kodi>. Masalan: qoldiq ko'ylak",
+    'tg.staff.stock_line' => "📦 {model}: {qty} dona, {price} {cur}",
+    'tg.staff.today' => "📊 Kun yakuni {date}
+Sotuvlar: {count} chek, {sales} {cur}
+Kassaga: naqd {cash} {cur}, karta {card} {cur}
+Kassadan berildi: {out} {cur}
+Yangi qarzlar: {credit} {cur}
+Qarz to'lovlari: {payments} {cur}
+Hozir muddati o'tgan: {overdue} {cur}, {clients} ta mijozda",
+    'tg.staff.shift_still_open' => "⚠️ Smena hali yopilmagan — kassani sanashni unutmang.",
+    'tg.staff.cash_closed' => "Smena ochilmagan.",
+    'tg.staff.cash_open' => "💵 Smena №{n} ochilgan {time} ({user})
+Qutida bo'lishi kerak: {expected} {cur}
+Smenada karta: {card} {cur}
+Pul harakatlari: {moves}",
+    'tg.staff.debtors_none' => "Muddati o'tgan to'lovlar yo'q.",
+    'tg.staff.debtors_head' => "⏰ Muddati o'tganlar: {n}",
+    'tg.staff.debtor_line' => "• {name}, {phone} — {amount} {cur} ({days} kun)",
+    'tg.staff.due_today_none' => "Bugun jadval bo'yicha hech kim to'lamaydi, muddati o'tganlar yo'q.",
+    'tg.staff.due_head' => "📅 Bugun to'lashi kerak: {n} ta, {sum} {cur}",
+    'tg.staff.due_line' => "• {name}, {phone} — {amount} {cur}",
+    'tg.staff.due_overdue' => "Yana muddati o'tganlar: {n} ta mijoz, {sum} {cur} — ro'yxat: «Qarzdorlar» yoki dasturdagi «Qarzlar».",
+    'tg.staff.z_report' => "🧾 Z-hisobot: smena №{n} yopildi ({user})
+{from} — {to}
+Naqd: kirdi {cin} {cur}, berildi {cout} {cur}
+Karta: {card} {cur}
+Boshida: {opening} {cur}
+Qutida bo'lishi kerak: {expected} {cur}
+Sanaldi: {counted} {cur}
+Farq: {diff} {cur}",
+    'tg.staff.z_alarm' => "⚠️ Kassa to'g'ri kelmadi: {diff} {cur}",
+    'tg.staff.event_cash_out' => "💸 Kassadan berildi: {amount} {cur}
+Sabab: {reason} {note}
+Kim: {user}",
+    'tg.staff.event_price_change' => "🏷 Sotuvda narx o'zgartirildi: {model} — {from} → {to} {cur}
+Chek {receipt}, sotgan {user}",
+    'tg.staff.event_over_limit' => "⚠️ Limitdan ortiq sotuv: {client}
+Qarz {debt} {cur} bo'ldi, limit {limit} {cur}
+Chek {receipt}, sotgan {user}",
+    'tg.staff.event_big_return' => "↩️ Katta qaytarish: chek {receipt}, {amount} {cur}, mijozga berildi {refund} {cur}
+Rasmiylashtirgan {user}",
+    'tg.staff.event_backup_failed' => "❗ Zaxira nusxa saqlanmadi: {error}
+Sozlamalar → Zaxira nusxalar bo'limida papkani tekshiring.",
+    'tg.staff.stock_word' => "qoldiq",
 ];

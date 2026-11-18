@@ -90,7 +90,12 @@ class CloudBackup
             return;
         }
 
-        self::runNow();
+        $result = self::runNow();
+        // Автокопия не сохранилась — владельцу в Telegram, но не чаще раза в сутки (иначе — при каждом открытии главной).
+        if (!$result['ok'] && time() - (int) Settings::get('backup_fail_notified_at', '0') > 86400) {
+            Settings::set('backup_fail_notified_at', (string) time());
+            AdminBotService::notifyBackupFailed($result['message']);
+        }
     }
 
     /** Не даём папке расти бесконечно — оставляем только последние N копий. */

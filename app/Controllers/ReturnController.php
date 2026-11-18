@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Core\Activity;
+use App\Core\AdminBotService;
 use App\Core\AppLog;
 use App\Core\Auth;
 use App\Core\Csrf;
@@ -97,6 +98,13 @@ class ReturnController
             return;
         }
 
+        if ($result['amount'] >= AdminBotService::BIG_RETURN) {
+            $receipt = (string) Database::connection()->query('SELECT receipt_number FROM sales WHERE id = ' . (int) $result['sale_id'])->fetchColumn();
+            AdminBotService::notifyOwner((int) Auth::branchId(), 'big_return', [
+                'receipt' => $receipt, 'amount' => number_format((float) ($result['amount']), 0, '.', ' '), 'refund' => number_format((float) ($result['refund_amount']), 0, '.', ' '),
+                'user' => (string) Auth::fullName(),
+            ]);
+        }
         Activity::log('return', 'sale_item', $saleItemId,
             "qty={$qty}, amount={$result['amount']}, debt_credit={$result['debt_credit']}, refund={$result['refund_amount']} {$result['refund_method']}, reason={$reason}");
 
