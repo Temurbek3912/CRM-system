@@ -10,6 +10,7 @@ use App\Core\View;
 /** @var array $paymentsByPlan */
 /** @var array $summary */
 /** @var array $events */
+/** @var array $openPlans */
 /** @var bool $telegramReady */
 /** @var string|null $telegramLink */
 
@@ -24,27 +25,6 @@ $phone = trim((string)$client['phone1']);
 $tel = preg_replace('/[^\d+]/', '', $phone);
 $today = date('Y-m-d');
 
-// Открытые планы — для окна «Принять платёж» (выбор плана, если их несколько).
-$openPlans = [];
-foreach ($plans as $p) {
-    if (in_array($p['status'], ['active', 'overdue'], true) && (float)$p['remaining'] > 0) {
-        $due = (float)$p['overdue']['amount'];
-        if ($due <= 0) {
-            foreach ($schedules[$p['id']] ?? [] as $row) {
-                if ((float)$row['amount_paid'] + 0.005 < (float)$row['amount_due']) {
-                    $due = (float)$row['amount_due'] - (float)$row['amount_paid'];
-                    break;
-                }
-            }
-        }
-        $openPlans[] = [
-            'id' => (int)$p['id'],
-            'label' => t('clients.plan_label', ['date' => date('d.m.Y', strtotime($p['start_date'])), 'amount' => View::money($p['remaining'])]),
-            'remaining' => (float)$p['remaining'],
-            'due' => $due,
-        ];
-    }
-}
 $hasTelegram = $telegramReady && !empty($client['telegram_chat_id']);
 ?>
 <div class="client-head">

@@ -20,6 +20,7 @@ use App\Core\View;
 /** @var string|null $healthDataSize */
 /** @var string $healthPhpVersion */
 /** @var bool $healthCurl */
+/** @var string $staffBotLang */
 
 $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cashier' => t('role.cashier')];
 ?>

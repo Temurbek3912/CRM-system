@@ -250,6 +250,30 @@ class ClientController
             }
         }
 
+        // Открытые планы — для окна «Принять платёж» (выбор плана, если их несколько): сумма «по графику» —
+        // просрочка, а если её нет — ближайший неоплаченный платёж.
+        $openPlans = [];
+        foreach ($plansData as $p) {
+            if (!in_array($p['status'], ['active', 'overdue'], true) || (float) $p['remaining'] <= 0) {
+                continue;
+            }
+            $due = (float) $p['overdue']['amount'];
+            if ($due <= 0) {
+                foreach ($schedules[$p['id']] ?? [] as $row) {
+                    if ((float) $row['amount_paid'] + 0.005 < (float) $row['amount_due']) {
+                        $due = (float) $row['amount_due'] - (float) $row['amount_paid'];
+                        break;
+                    }
+                }
+            }
+            $openPlans[] = [
+                'id'        => (int) $p['id'],
+                'label'     => t('clients.plan_label', ['date' => date('d.m.Y', strtotime($p['start_date'])), 'amount' => View::money($p['remaining'])]),
+                'remaining' => (float) $p['remaining'],
+                'due'       => $due,
+            ];
+        }
+
         // Лента событий: покупки, платежи (взнос, платёж, зачёт возврата) и возвраты — по времени, новые сверху.
         $events = [];
         foreach ($salesData as $s) {
@@ -283,6 +307,7 @@ class ClientController
             'paymentsByPlan' => $paymentsByPlan,
             'summary'        => $summary,
             'events'         => $events,
+            'openPlans'      => $openPlans,
             'telegramReady'  => TelegramNotifier::isConfigured(TelegramNotifier::CLIENT),
             'telegramLink'   => TelegramNotifier::linkUrl(TelegramNotifier::CLIENT, $id),
         ]);

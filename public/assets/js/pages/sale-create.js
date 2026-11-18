@@ -122,7 +122,7 @@
                 ? '<img src="' + esc(p.photo) + '" alt="" style="width:28px;height:28px;border-radius:4px;object-fit:cover;flex-shrink:0;">'
                 : '<div style="width:28px;height:28px;border-radius:4px;background:var(--paper);flex-shrink:0;"></div>';
             div.innerHTML = thumb + '<div><div>' + esc(p.model) + '</div><div class="muted">' + Number(p.sale_price).toLocaleString('ru-RU') + ' ' + CURRENCY + ' · ' + MSG.stockWord + ' ' + Number(p.qty_in_stock) + '</div></div>';
-            div.addEventListener('click', function () { onProductInput.cancel(); addToCart(p); productResults.style.display = 'none'; productSearch.value = ''; });
+            div.addEventListener('click', function () { onProductInput.cancel(); searchGen++; addToCart(p); productResults.style.display = 'none'; productSearch.value = ''; });
             productResults.appendChild(div);
         });
         productResults.style.display = 'block';
@@ -140,12 +140,20 @@
         box.style.display = 'block';
     }
 
+    // Поколение поиска: выбор товара или закрытие списка увеличивает его, и ответы на запросы, отправленные раньше,
+    // отбрасываются. Иначе запоздалый ответ (клик в поле шлёт запрос и на focus, и на click) снова открывал список
+    // поверх корзины уже после выбора товара.
+    var searchGen = 0;
     function runProductSearch(q, onDone) {
+        var gen = searchGen;
         fetch('/products/search?q=' + encodeURIComponent(q))
             .then(function (r) { if (!r.ok) { throw new Error('http ' + r.status); } return r.json(); })
-            .then(function (items) { onDone(items); })
-            .catch(function () { showSearchError(productResults); });
+            .then(function (items) { if (gen === searchGen) onDone(items); })
+            .catch(function () { if (gen === searchGen) showSearchError(productResults); });
     }
+    // Вернуть фокус в поиск (сканер готов к следующему товару), не открывая список поверх корзины.
+    var quietFocus = false;
+    function focusSearchQuietly() { quietFocus = true; productSearch.focus(); quietFocus = false; }
 
     var onProductInput = debounce(function () {
         runProductSearch(productSearch.value.trim(), renderProductDropdown);
@@ -155,6 +163,7 @@
     // Клик в пустое поле — сразу показываем список товаров (по алфавиту),
     // не нужно сперва что-то напечатать, чтобы увидеть, что вообще есть.
     productSearch.addEventListener('focus', function () {
+        if (quietFocus) return;
         runProductSearch(productSearch.value.trim(), renderProductDropdown);
     });
     // Клик по полю, которое уже в фокусе (список закрыли Escape или выбором товара), — открыть список снова.
@@ -175,6 +184,7 @@
         var q = productSearch.value.trim();
         if (!q) return;
 
+        searchGen++; // ответы на прежние запросы (набор, фокус) больше не нужны
         runProductSearch(q, function (items) {
             var exact = items.find(function (p) { return p.barcode === q; });
             if (items.length === 1 || exact) {
@@ -271,7 +281,7 @@
                 cart.splice(Number(el.dataset.idx), 1);
                 lastTouchedIdx = null;
                 renderCart();
-                productSearch.focus();
+                focusSearchQuietly();
             });
         });
 
@@ -454,7 +464,7 @@
     });
 
     document.addEventListener('click', function (e) {
-        if (!e.target.closest('#productSearch') && !e.target.closest('#productResults')) productResults.style.display = 'none';
+        if (!e.target.closest('#productSearch') && !e.target.closest('#productResults')) { searchGen++; productResults.style.display = 'none'; }
         if (!e.target.closest('#clientSearch') && !e.target.closest('#clientResults')) clientResults.style.display = 'none';
     });
 

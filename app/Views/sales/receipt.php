@@ -6,6 +6,7 @@ use App\Core\View;
 /** @var array $sale */
 /** @var array $items */
 /** @var array|null $plan */
+/** @var array $schedule */
 ?>
 <!doctype html>
 <html lang="<?= I18n::lang() ?>">

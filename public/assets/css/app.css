@@ -1078,7 +1078,6 @@ a.tel-link:hover { color: var(--brand-plum); }
 .field-hint.danger { color: var(--danger); font-weight: 600; }
 /* В таблице-«карточках» действия — во всю ширину, меню не прячется под соседней карточкой. */
 table.data.stack-sm.is-stacked td.row-actions { text-align: left; }
-table.data.stack-sm.is-stacked td.row-actions .action-menu .menu { left: 0; right: auto; }
 
 /* ---- Окно с формой (приём платежа) ---- */
 .modal-box.modal-box-form { max-width: 440px; text-align: left; }
@@ -1334,4 +1333,34 @@ table.data tr.row-total td { border-top: 2px solid var(--border-strong); font-we
 .chart-box { position: relative; height: 260px; }
 @media print {
   .sidebar, .menu-toggle, .toast-stack, .topbar-actions, .no-print, #searchPalette { display: none !important; }
+}
+
+/* ---- Аудит превью (этап 3): контраст ≥ 4.5:1 и цели нажатия 32 px мышью / 40 px пальцем ---- */
+.muted, table.data tr.row-muted td, .mini-list .r .sub, .schedule-strip .sch-n, .sp-group,
+.search-dropdown .item.muted, .toolbar .search-field svg { color: var(--ink-secondary); }
+.plan-schedule > summary, .cash-moves > summary { min-height: 32px; display: flex; align-items: center; }
+.mini-list li > a:first-child, .client-chip > a { display: inline-flex; align-items: center; min-height: 32px; }
+.client-chip > a { padding: 0 4px; }
+@media (max-width: 900px), (pointer: coarse) {
+  .segmented a, .segmented button, .segmented label { min-height: 40px; }
+  .view-toggle a { min-width: 40px; justify-content: center; }
+  .action-menu > summary { width: 40px; height: 40px; }
+  .action-menu .menu a, .action-menu .menu button { min-height: 42px; }
+  .sp-input input { min-height: 44px; }
+  .plan-schedule > summary, .cash-moves > summary { min-height: 40px; }
+  .mini-list li > a:first-child, .client-chip > a { min-height: 40px; }
+}
+
+/* ---- Аудит превью, второй проход ---- */
+.pill-toggle { flex-wrap: wrap; max-width: 100%; }
+th .sort-btn { min-height: 32px; }
+/* В режиме карточек «⋯» стоит справа — меню открывается влево, как в таблице. */
+table.data.stack-sm.is-stacked td.row-actions .action-menu .menu { left: auto; right: 0; }
+/* «td a { inline-flex }» карточек сильнее правила меню — пункты вставали в ряд и уезжали за край экрана. */
+table.data.stack-sm.is-stacked td .action-menu .menu a { display: flex; }
+@media (max-width: 900px), (pointer: coarse) {
+  th .sort-btn { min-height: 40px; }
+  .table-sort-bar select, .cash-day-form input[type=date] { min-height: 40px; }
+  .btn-sm { min-height: 40px; }
+  table.data td a { display: inline-flex; align-items: center; min-height: 40px; min-width: 40px; }
 }
