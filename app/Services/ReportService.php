@@ -97,6 +97,63 @@ final class ReportService
     }
 
     /**
+     * Касса за день: все движения денег (время, вид, способ, сумма, чек, клиент, сотрудник), по времени.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public function cashMovements(int $branchId, string $day, int $limit = 300): array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT cm.occurred_at, cm.kind, cm.method, cm.amount, cm.note, cm.sale_id,
+                    s.receipt_number, c.id AS client_id, c.full_name AS client_name, u.full_name AS user_name
+             FROM cash_movements cm
+             LEFT JOIN sales s ON s.id = cm.sale_id
+             LEFT JOIN installment_plans ip ON ip.id = cm.plan_id
+             LEFT JOIN clients c ON c.id = COALESCE(s.client_id, ip.client_id)
+             LEFT JOIN users u ON u.id = cm.user_id
+             WHERE cm.branch_id = :b AND cm.occurred_at BETWEEN :from AND :to
+             ORDER BY cm.occurred_at DESC, cm.id DESC
+             LIMIT ' . max(1, $limit)
+        );
+        $stmt->execute(['b' => $branchId, 'from' => $day . ' 00:00:00', 'to' => $day . ' 23:59:59']);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /**
+     * Деньги по дням периода для графика: приход наличными, приход картой, выдано (положительным числом).
+     * Дни без движений — нули, чтобы на графике не было «дыр».
+     *
+     * @return array{labels: list<string>, cash: list<float>, card: list<float>, out: list<float>}
+     */
+    public function cashByDay(int $branchId, string $from, string $to): array
+    {
+        $stmt = $this->db->prepare(
+            "SELECT DATE(occurred_at) AS d,
+                    COALESCE(SUM(CASE WHEN method = 'cash' AND amount > 0 THEN amount END), 0) AS cash_in,
+                    COALESCE(SUM(CASE WHEN method = 'card' AND amount > 0 THEN amount END), 0) AS card_in,
+                    COALESCE(SUM(CASE WHEN amount < 0 THEN -amount END), 0) AS paid_out
+             FROM cash_movements WHERE branch_id = :b AND occurred_at BETWEEN :from AND :to
+             GROUP BY DATE(occurred_at)"
+        );
+        $stmt->execute(['b' => $branchId, 'from' => $from . ' 00:00:00', 'to' => $to . ' 23:59:59']);
+        $rows = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $rows[$r['d']] = $r;
+        }
+        $out = ['labels' => [], 'cash' => [], 'card' => [], 'out' => []];
+        $day = new \DateTimeImmutable($from);
+        $end = new \DateTimeImmutable($to);
+        for ($i = 0; $day <= $end && $i < 400; $i++, $day = $day->modify('+1 day')) {
+            $k = $day->format('Y-m-d');
+            $out['labels'][] = $day->format('d.m');
+            $out['cash'][] = Amount::round((float) ($rows[$k]['cash_in'] ?? 0));
+            $out['card'][] = Amount::round((float) ($rows[$k]['card_in'] ?? 0));
+            $out['out'][] = Amount::round((float) ($rows[$k]['paid_out'] ?? 0));
+        }
+        return $out;
+    }
+
+    /**
      * Прибыль по корзинам периода (для графика): прибыль продаж − прибыль возвратов, каждая по своей дате.
      * $bucketSql — выражение группировки с плейсхолдером {col}, уже проверенное вызывающим кодом.
      *

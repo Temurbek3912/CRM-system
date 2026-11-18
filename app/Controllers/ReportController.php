@@ -25,7 +25,18 @@ class ReportController
         [$prevFrom, $prevTo] = $this->previousPeriod($from, $to);
         $prevSummary = $this->loadSummary($db, $branchId, $prevFrom, $prevTo);
 
+        // Касса за день (этап 3): по умолчанию сегодня, ?day=ГГГГ-ММ-ДД — другой день.
+        $day = (string) ($_GET['day'] ?? date('Y-m-d'));
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) || strtotime($day) === false) {
+            $day = date('Y-m-d');
+        }
+        $reports = new ReportService($db);
+
         View::render('reports/index', [
+            'day'          => $day,
+            'dayCash'      => $reports->cashBreakdown($branchId, $day, $day),
+            'dayMoves'     => $reports->cashMovements($branchId, $day),
+            'cashChart'    => $reports->cashByDay($branchId, $from, $to),
             'from'         => $from,
             'to'           => $to,
             'summary'      => $summary,

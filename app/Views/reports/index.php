@@ -10,6 +10,10 @@ use App\Core\View;
 /** @var array $paymentSplit */
 /** @var array $topProducts */
 /** @var array $topClients */
+/** @var string $day */
+/** @var array $dayCash */
+/** @var array $dayMoves */
+/** @var array $cashChart */
 ?>
 <div class="topbar">
     <div>
@@ -20,6 +24,89 @@ use App\Core\View;
         <a href="/dashboard/overview" class="btn btn-ghost"><?= Icon::svg('chevron-left') ?> <?= t('reports.back_to_short') ?></a>
     </div>
 </div>
+
+<?php
+$kindLabels = [
+    'sale'         => t('cashday.kind_sale'),
+    'down_payment' => t('cashday.kind_down_payment'),
+    'payment'      => t('cashday.kind_payment'),
+    'refund'       => t('cashday.kind_refund'),
+    'adjustment'   => t('cashday.kind_adjustment'),
+];
+$dayTotal = $dayCash['cash']['net'] + $dayCash['card']['net'];
+?>
+<section class="card" id="cash-day">
+    <div class="card-head cash-day-head">
+        <h2 class="h3"><?= Icon::svg('cash') ?> <?= t('cashday.title') ?></h2>
+        <form method="get" action="/reports#cash-day" class="cash-day-form">
+            <input type="hidden" name="from" value="<?= View::e($from) ?>">
+            <input type="hidden" name="to" value="<?= View::e($to) ?>">
+            <label for="cashDay" class="sr-only"><?= t('cashday.date') ?></label>
+            <input type="date" id="cashDay" name="day" value="<?= View::e($day) ?>" max="<?= date('Y-m-d') ?>" data-autosubmit>
+            <button type="button" class="btn btn-ghost btn-sm no-print" data-print><?= Icon::svg('printer') ?> <?= t('common.print') ?></button>
+        </form>
+    </div>
+    <div class="metric-grid metric-grid-compact cash-day-metrics">
+        <div class="metric-card"><div class="label"><?= t('common.cash') ?></div><div class="value"><?= View::money($dayCash['cash']['net']) ?></div>
+            <div class="metric-sub"><?= t('reports.cash_in') ?> <?= View::money($dayCash['cash']['in']) ?><?php if ($dayCash['cash']['out'] > 0): ?> · <?= t('reports.cash_out') ?> <?= View::money($dayCash['cash']['out']) ?><?php endif; ?></div></div>
+        <div class="metric-card"><div class="label"><?= t('common.card') ?></div><div class="value"><?= View::money($dayCash['card']['net']) ?></div>
+            <div class="metric-sub"><?= t('reports.cash_in') ?> <?= View::money($dayCash['card']['in']) ?><?php if ($dayCash['card']['out'] > 0): ?> · <?= t('reports.cash_out') ?> <?= View::money($dayCash['card']['out']) ?><?php endif; ?></div></div>
+        <div class="metric-card"><div class="label"><?= t('cashday.total') ?></div><div class="value accent"><?= View::money($dayTotal) ?></div>
+            <div class="metric-sub"><?= t('cashday.moves_count', ['count' => count($dayMoves)]) ?></div></div>
+    </div>
+
+    <div class="table-scroll">
+    <table class="data dense stack-sm cash-kinds">
+        <thead><tr><th><?= t('cashday.operation') ?></th><th class="num"><?= t('common.cash') ?></th><th class="num"><?= t('common.card') ?></th><th class="num"><?= t('cashday.total') ?></th></tr></thead>
+        <tbody>
+        <?php foreach ($kindLabels as $kind => $label): ?>
+            <?php $row = $dayCash['by_kind'][$kind] ?? ['cash' => 0, 'card' => 0]; ?>
+            <tr class="<?= ((float)$row['cash'] == 0.0 && (float)$row['card'] == 0.0) ? 'row-muted' : '' ?>">
+                <td><?= $label ?></td>
+                <td class="num"><?= View::money($row['cash']) ?></td>
+                <td class="num"><?= View::money($row['card']) ?></td>
+                <td class="num"><strong><?= View::money((float)$row['cash'] + (float)$row['card']) ?></strong></td>
+            </tr>
+        <?php endforeach; ?>
+        <tr class="row-total">
+            <td><?= t('cashday.in_till') ?></td>
+            <td class="num"><?= View::money($dayCash['cash']['net']) ?></td>
+            <td class="num"><?= View::money($dayCash['card']['net']) ?></td>
+            <td class="num"><strong><?= View::money($dayTotal) ?></strong></td>
+        </tr>
+        </tbody>
+    </table>
+    </div>
+
+    <details class="cash-moves"<?= $dayMoves && count($dayMoves) <= 15 ? ' open' : '' ?>>
+        <summary><?= t('cashday.moves') ?> (<?= count($dayMoves) ?>)</summary>
+        <?php if (!$dayMoves): ?>
+            <p class="muted"><?= t('cashday.no_moves') ?></p>
+        <?php else: ?>
+            <div class="table-scroll">
+            <table class="data dense stack-sm">
+                <thead><tr><th><?= t('cashday.time') ?></th><th><?= t('cashday.operation') ?></th><th><?= t('cashday.method') ?></th><th class="num"><?= t('common.amount') ?></th><th><?= t('cashday.receipt_client') ?></th><th><?= t('cashday.staff') ?></th></tr></thead>
+                <tbody>
+                <?php foreach ($dayMoves as $m): ?>
+                    <tr>
+                        <td><?= View::e(date('H:i', strtotime($m['occurred_at']))) ?></td>
+                        <td><?= $kindLabels[$m['kind']] ?? View::e($m['kind']) ?></td>
+                        <td><?= $m['method'] === 'card' ? t('common.card') : t('common.cash') ?></td>
+                        <td class="num"><strong class="<?= (float)$m['amount'] < 0 ? 'text-danger' : '' ?>"><?= View::money($m['amount']) ?></strong></td>
+                        <td>
+                            <?php if (!empty($m['receipt_number'])): ?><a href="/sales/<?= (int)$m['sale_id'] ?>/receipt"><?= View::e($m['receipt_number']) ?></a><?php endif; ?>
+                            <?php if (!empty($m['client_name'])): ?><span class="sub"><a href="/clients/<?= (int)$m['client_id'] ?>"><?= View::e($m['client_name']) ?></a></span><?php endif; ?>
+                            <?php if (empty($m['receipt_number']) && empty($m['client_name'])): ?><span class="muted">—</span><?php endif; ?>
+                        </td>
+                        <td><?= View::e($m['user_name'] ?? '—') ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+            </div>
+        <?php endif; ?>
+    </details>
+</section>
 
 <div class="card">
     <div class="pill-toggle" id="rangePresets" style="margin-bottom:14px;">
@@ -43,6 +130,23 @@ use App\Core\View;
         </a>
     </form>
 </div>
+<section class="card">
+    <div class="card-head"><h2 class="h3"><?= t('cashday.chart_title') ?></h2></div>
+    <div class="chart-legend">
+        <span><i style="background:#6d2c5e"></i><?= t('common.cash') ?></span>
+        <span><i style="background:#c17a3a"></i><?= t('common.card') ?></span>
+    </div>
+    <div class="chart-box">
+        <canvas id="cashChart" role="img" aria-label="<?= t('cashday.chart_title') ?>"></canvas>
+    </div>
+    <p class="field-hint"><?= t('cashday.chart_hint') ?></p>
+</section>
+<script src="/assets/js/chart-render.js"></script>
+<?= View::data('reports-data', [
+    'chart'       => ['labels' => $cashChart['labels'], 'profit' => $cashChart['cash'], 'debt' => $cashChart['card']],
+    'seriesNames' => [t('common.cash'), t('common.card')],
+    'currency'    => t('common.currency'),
+]) ?>
 <script src="/assets/js/pages/reports.js"></script>
 
 <div class="metric-grid">

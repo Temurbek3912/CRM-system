@@ -1317,3 +1317,21 @@ legend.pos-h strong { color: var(--ink); text-transform: none; letter-spacing: 0
   color: #fff; font: 800 13px/1 var(--font-display);
 }
 .product-cell > span { min-width: 0; overflow-wrap: anywhere; }
+
+/* ---- Отчёты: касса за день, график денег ---- */
+.cash-day-head { flex-wrap: wrap; align-items: center; }
+.cash-day-head h2 { display: flex; align-items: center; gap: 8px; }
+.cash-day-head h2 svg { width: 19px; height: 19px; color: var(--accent-dark); }
+.cash-day-form { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.cash-day-form input[type=date] { width: auto; padding: 8px 10px; }
+.cash-day-metrics { margin-top: 6px; }
+table.data tr.row-muted td { color: var(--ink-muted); }
+table.data tr.row-total td { border-top: 2px solid var(--border-strong); font-weight: 700; background: var(--surface-2); }
+.cash-moves { margin-top: 12px; }
+.cash-moves > summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 6px 0; }
+.chart-legend { display: flex; gap: 16px; font-size: 13px; color: var(--ink-secondary); margin-bottom: 8px; }
+.chart-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.chart-box { position: relative; height: 260px; }
+@media print {
+  .sidebar, .menu-toggle, .toast-stack, .topbar-actions, .no-print, #searchPalette { display: none !important; }
+}
