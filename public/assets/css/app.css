@@ -1058,3 +1058,52 @@ kbd, .kbd {
 }
 .btn-primary kbd, .btn-accent kbd { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.35); color: #fff; }
 @media (pointer: coarse) { .btn kbd { display: none; } }
+
+/* ---- Мелкие утилиты рабочих экранов ---- */
+.sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.muted { color: var(--ink-muted); }
+.money-strong { font-family: var(--font-display); font-weight: 800; }
+.btn-sm { padding: 7px 13px; font-size: 13.5px; box-shadow: none; }
+.card-flush { padding: 0; overflow: visible; }
+.card-flush > .table-scroll { padding: 4px 6px; }
+.card-flush > .empty-state { padding: 3rem 1.5rem; }
+.metric-grid-compact { margin-bottom: 1.2rem; gap: 12px; }
+.metric-grid-compact .metric-card { padding: .9rem 1.1rem; }
+.metric-grid-compact .metric-card .value { font-size: 22px; }
+.row-actions { white-space: nowrap; text-align: right; }
+.row-actions > * { vertical-align: middle; }
+.row-actions .btn + .action-menu { margin-left: 4px; }
+a.tel-link { color: var(--ink-secondary); }
+a.tel-link:hover { color: var(--brand-plum); }
+.field-hint.danger { color: var(--danger); font-weight: 600; }
+/* В таблице-«карточках» действия — во всю ширину, меню не прячется под соседней карточкой. */
+table.data.stack-sm.is-stacked td.row-actions { text-align: left; }
+table.data.stack-sm.is-stacked td.row-actions .action-menu .menu { left: 0; right: auto; }
+
+/* ---- Окно с формой (приём платежа) ---- */
+.modal-box.modal-box-form { max-width: 440px; text-align: left; }
+.modal-box.modal-box-form h3 { padding-left: 0; margin-bottom: .2rem; }
+.modal-sub { margin: 0 0 1.1rem; color: var(--ink-secondary); font-weight: 600; overflow-wrap: anywhere; padding-right: 30px; }
+input.input-lg { font-family: var(--font-display); font-size: 22px; font-weight: 700; padding: 12px 14px; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 5px 11px; border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink); font: 600 13px/1.2 var(--font-body); cursor: pointer;
+}
+.chip span { color: var(--ink-secondary); font-weight: 500; }
+.chip:hover { background: var(--paper); }
+@media (pointer: coarse) { .chip { min-height: 40px; } }
+fieldset.segmented-field { border: 0; padding: 0; margin: 0 0 1.1rem; min-width: 0; }
+fieldset.segmented-field legend { font-size: 13px; color: var(--ink-secondary); margin-bottom: 5px; font-weight: 500; padding: 0; }
+.segmented label { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; margin: 0; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 600; color: var(--ink-secondary); }
+.segmented label svg { width: 17px; height: 17px; }
+.segmented label input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.segmented label.active { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-xs); }
+.segmented label:has(input:focus-visible) { outline: 2px solid var(--brand-plum-mid); outline-offset: 1px; }
+fieldset.segmented-field .segmented { display: flex; }
+fieldset.segmented-field .segmented label { flex: 1; justify-content: center; }
+/* Выбор сортировки — только когда таблица показана карточками (шапки не видно). */
+.table-sort-bar { display: none; align-items: center; gap: 10px; margin: 10px 12px 4px; font-size: 13px; color: var(--ink-secondary); }
+.table-sort-bar select { width: auto; flex: 1; max-width: 280px; padding: 8px 10px; }
+.table-sort-bar:has(+ .table-scroll > table.is-stacked), .table-sort-bar:has(+ table.is-stacked) { display: flex; }
+.text-danger { color: var(--danger); font-weight: 600; }

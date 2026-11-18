@@ -132,6 +132,7 @@ $documentTitle = $pageHeading !== '' ? $pageHeading . ' — Made in Moda' : 'Mad
     'ui' => [
         'close'    => t('common.close'),
         'sortHint' => t('ui.sort_hint'),
+        'sortBy'   => t('ui.sort_by'),
         'moneyMin' => t('ui.money_min'),
     ],
     'idle' => [

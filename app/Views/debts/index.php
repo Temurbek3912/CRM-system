@@ -4,6 +4,17 @@ use App\Core\Icon;
 use App\Core\View;
 /** @var array $plans */
 /** @var string $filter */
+/** @var string $q */
+/** @var array $totals */
+
+$tabs = [
+    'active_overdue' => t('debts.filter_active'),
+    'overdue'        => t('debts.filter_overdue'),
+    'week'           => t('debts.filter_week'),
+    'paid'           => t('debts.filter_paid'),
+];
+$selfUrl = '/debts?status=' . rawurlencode($filter) . ($q !== '' ? '&q=' . rawurlencode($q) : '');
+$open = in_array($filter, ['active_overdue', 'overdue', 'week'], true);
 ?>
 <div class="topbar">
     <div>
@@ -12,61 +23,121 @@ use App\Core\View;
     </div>
 </div>
 
-<div class="pill-toggle" style="margin-bottom:18px;">
-    <a href="/debts?status=active_overdue" class="<?= $filter === 'active_overdue' ? 'active' : '' ?>"><?= t('debts.filter_active') ?></a>
-    <a href="/debts?status=overdue" class="<?= $filter === 'overdue' ? 'active' : '' ?>"><?= t('status.overdue') ?></a>
-    <a href="/debts?status=paid" class="<?= $filter === 'paid' ? 'active' : '' ?>"><?= t('debts.filter_paid') ?></a>
+<div class="metric-grid metric-grid-compact">
+    <div class="metric-card">
+        <div class="label"><?= Icon::svg('wallet') ?> <?= t('debts.metric_remaining') ?></div>
+        <div class="value"><?= View::money($totals['sum_remaining'] ?? 0) ?></div>
+    </div>
+    <div class="metric-card">
+        <div class="label"><?= Icon::svg('alert') ?> <?= t('debts.metric_overdue') ?></div>
+        <div class="value<?= (float)($totals['sum_overdue'] ?? 0) > 0 ? ' danger' : '' ?>"><?= View::money($totals['sum_overdue'] ?? 0) ?></div>
+    </div>
+    <div class="metric-card">
+        <div class="label"><?= Icon::svg('calendar') ?> <?= t('debts.metric_week') ?></div>
+        <div class="value accent"><?= View::money($totals['sum_week'] ?? 0) ?></div>
+    </div>
 </div>
 
-<div class="card">
+<div class="toolbar">
+    <nav class="segmented" aria-label="<?= t('debts.status') ?>">
+        <?php foreach ($tabs as $key => $label): ?>
+            <?php $cnt = (int)($totals['cnt_' . $key] ?? 0); ?>
+            <a href="/debts?status=<?= $key ?><?= $q !== '' ? '&amp;q=' . View::e(rawurlencode($q)) : '' ?>"<?= $filter === $key ? ' class="active" aria-current="page"' : '' ?>>
+                <?= $label ?> <span class="count<?= $key === 'overdue' && $cnt > 0 ? ' danger' : '' ?>"><?= $cnt ?></span>
+            </a>
+        <?php endforeach; ?>
+    </nav>
+    <form method="get" action="/debts" class="search-field" role="search">
+        <input type="hidden" name="status" value="<?= View::e($filter) ?>">
+        <?= Icon::svg('search') ?>
+        <input type="search" name="q" value="<?= View::e($q) ?>" placeholder="<?= t('debts.search_placeholder') ?>" aria-label="<?= t('debts.search_placeholder') ?>">
+    </form>
+</div>
+
+<div class="card card-flush">
     <?php if (!$plans): ?>
-        <div class="empty-state">
-            <div class="empty-icon"><?= Icon::svg('wallet') ?></div>
-            <p><?= t('debts.nothing_found') ?></p>
-        </div>
+        <?= $q !== ''
+            ? View::emptyState('search', t('debts.nothing_found'), '/debts?status=' . rawurlencode($filter), null)
+            : View::emptyState('wallet', $filter === 'paid' ? t('debts.empty_paid') : t('debts.empty_open'), null, null, $filter === 'paid' ? null : t('debts.empty_open_hint')) ?>
     <?php else: ?>
         <div class="table-scroll">
-        <table class="data stack-sm">
+        <table class="data dense stack-sm" data-sortable>
             <thead>
-                <tr><th><?= t('common.client') ?></th><th><?= t('debts.status') ?></th><th><?= t('debts.start') ?></th><th><?= t('debts.next_payment') ?></th><th><?= t('common.amount') ?></th><th><?= t('overview.remaining') ?></th><th></th></tr>
+                <tr>
+                    <th data-sort="text"><?= t('common.client') ?></th>
+                    <th data-sort="num" class="num"><?= t('debts.col_monthly') ?></th>
+                    <th data-sort="date"><?= t('debts.next_payment') ?></th>
+                    <th data-sort="num" class="num"<?= $open ? ' data-sort-default="desc"' : '' ?>><?= t('debts.col_overdue') ?></th>
+                    <th data-sort="num" class="num"><?= t('overview.remaining') ?></th>
+                    <th><span class="sr-only"><?= t('common.actions') ?></span></th>
+                </tr>
             </thead>
             <tbody>
             <?php foreach ($plans as $p): ?>
-                <tr>
-                    <td><a href="/clients/<?= (int)$p['client_id'] ?>"><?= View::e($p['full_name']) ?></a></td>
-                    <td>
-                        <?php if ($p['status'] === 'overdue'): ?>
-                            <span class="badge danger"><?= t('status.overdue') ?></span>
+                <?php
+                $isOpen = in_array($p['status'], ['active', 'overdue'], true);
+                $late = $isOpen && (int)$p['overdue_count'] > 0;
+                $phone = trim((string)($p['phone1'] ?? ''));
+                $tel = preg_replace('/[^\d+]/', '', $phone);
+                $nextDue = $isOpen ? ($p['next_due_date'] ?? null) : null;
+                $dueSoon = $nextDue && !$late && $nextDue <= date('Y-m-d', strtotime('+3 days'));
+                ?>
+                <tr class="<?= $late ? 'row-danger' : ($dueSoon ? 'row-warning' : '') ?>">
+                    <td data-sort-value="<?= View::e($p['full_name']) ?>">
+                        <a href="/clients/<?= (int)$p['client_id'] ?>"><strong><?= View::e($p['full_name']) ?></strong></a>
+                        <?php if ($phone !== ''): ?><a class="sub tel-link" href="tel:<?= View::e($tel) ?>"><?= View::e($phone) ?></a><?php endif; ?>
+                    </td>
+                    <td class="num" data-sort-value="<?= (float)$p['monthly_amount'] ?>">
+                        <?= View::money($p['monthly_amount']) ?>
+                        <span class="sub"><?= (int)$p['months'] ?> <?= t('common.months_short') ?></span>
+                    </td>
+                    <td data-sort-value="<?= View::e($nextDue ?? '9999-12-31') ?>">
+                        <?php if ($nextDue): ?>
+                            <span<?= $nextDue < date('Y-m-d') ? ' class="text-danger"' : '' ?>><?= View::e(date('d.m.Y', strtotime($nextDue))) ?></span>
+                            <span class="sub"><?= View::money($p['next_due_amount']) ?></span>
                         <?php elseif ($p['status'] === 'paid'): ?>
                             <span class="badge success"><?= t('status.paid') ?></span>
-                        <?php else: ?>
-                            <span class="badge warning"><?= t('status.active') ?></span>
-                        <?php endif; ?>
-                    </td>
-                    <td><?= View::e($p['start_date']) ?></td>
-                    <td>
-                        <?php if (!empty($p['next_due_date']) && in_array($p['status'], ['active', 'overdue'], true)): ?>
-                            <?= View::e(date('d.m.Y', strtotime($p['next_due_date']))) ?> · <?= View::money($p['next_due_amount']) ?>
-                            <?php if ((int)$p['overdue_count'] > 0): ?>
-                                <div class="sub" style="color:var(--danger);font-size:12.5px;"><?= t('debts.overdue_info', ['count' => (int)$p['overdue_count'], 'days' => (int)$p['days_overdue']]) ?></div>
-                            <?php endif; ?>
+                        <?php elseif ($p['status'] === 'cancelled'): ?>
+                            <span class="badge neutral"><?= t('status.cancelled') ?></span>
                         <?php else: ?>—<?php endif; ?>
                     </td>
-                    <td><?= View::money($p['total_amount']) ?></td>
-                    <td><strong style="font-family:var(--font-display);"><?= View::money($p['remaining']) ?></strong></td>
-                    <td>
-                        <?php if (in_array($p['status'], ['active', 'overdue'], true) && (float)$p['remaining'] > 0): ?>
-                            <form method="post" action="/debts/<?= (int)$p['id'] ?>/pay" class="pay-form">
-                                <?= Csrf::field() ?>
-                                <input type="hidden" name="redirect" value="/debts?status=<?= View::e($filter) ?>">
-                                <input type="text" inputmode="decimal" data-money data-money-min="1" name="amount" placeholder="<?= t('debts.amount_placeholder') ?>" aria-label="<?= t('debts.amount_placeholder') ?>" required>
-                                <select name="payment_method" aria-label="<?= t('sales.payment_method_label') ?>">
-                                    <option value="cash"><?= t('common.cash_short') ?></option>
-                                    <option value="card"><?= t('common.card') ?></option>
-                                </select>
-                                <button type="submit" class="btn btn-accent"><?= t('debts.accept') ?></button>
-                            </form>
+                    <td class="num" data-sort-value="<?= $late ? (int)$p['days_overdue'] : 0 ?>">
+                        <?php if ($late): ?>
+                            <span class="badge danger"><?= t('debts.days', ['days' => (int)$p['days_overdue']]) ?></span>
+                            <span class="sub danger"><?= t('debts.overdue_payments', ['count' => (int)$p['overdue_count'], 'amount' => View::money($p['overdue_amount'])]) ?></span>
+                        <?php else: ?>
+                            <span class="muted">—</span>
                         <?php endif; ?>
+                    </td>
+                    <td class="num" data-sort-value="<?= (float)$p['remaining'] ?>">
+                        <strong class="money-strong"><?= View::money($p['remaining']) ?></strong>
+                        <span class="sub"><?= t('debts.of_total', ['amount' => View::money($p['total_amount'])]) ?></span>
+                    </td>
+                    <td class="row-actions">
+                        <?php if ($isOpen && (float)$p['remaining'] > 0): ?>
+                            <a class="btn btn-accent btn-sm" href="/clients/<?= (int)$p['client_id'] ?>"
+                               data-pay-plan="<?= (int)$p['id'] ?>"
+                               data-pay-client="<?= View::e($p['full_name']) ?>"
+                               data-pay-remaining="<?= (float)$p['remaining'] ?>"
+                               data-pay-due="<?= (float)($late ? $p['overdue_amount'] : ($p['next_due_amount'] ?? 0)) ?>"
+                               data-pay-redirect="<?= View::e($selfUrl) ?>"><?= t('debts.accept') ?></a>
+                        <?php endif; ?>
+                        <details class="action-menu">
+                            <summary aria-label="<?= t('common.actions') ?>: <?= View::e($p['full_name']) ?>"><?= Icon::svg('more') ?></summary>
+                            <div class="menu">
+                                <a href="/clients/<?= (int)$p['client_id'] ?>"><?= Icon::svg('users') ?> <?= t('debts.open_client') ?></a>
+                                <?php if ($tel !== ''): ?>
+                                    <a href="tel:<?= View::e($tel) ?>"><?= Icon::svg('phone') ?> <?= t('debts.call') ?></a>
+                                <?php endif; ?>
+                                <?php if ($isOpen && !empty($p['telegram_chat_id'])): ?>
+                                    <form method="post" action="/clients/<?= (int)$p['client_id'] ?>/remind">
+                                        <?= Csrf::field() ?>
+                                        <input type="hidden" name="redirect" value="<?= View::e($selfUrl) ?>">
+                                        <button type="submit"><?= Icon::svg('bell') ?> <?= t('clients.remind_debt') ?></button>
+                                    </form>
+                                <?php endif; ?>
+                            </div>
+                        </details>
                     </td>
                 </tr>
             <?php endforeach; ?>
@@ -76,6 +147,9 @@ use App\Core\View;
     <?php endif; ?>
 </div>
 
+<?php require __DIR__ . '/../partials/pay_modal.php'; ?>
+
 <?php if (!empty($_GET['paid_plan']) && ctype_digit((string) $_GET['paid_plan'])): ?>
 <div hidden data-beacon="/debts/<?= (int) $_GET['paid_plan'] ?>/notify-payment"></div>
 <?php endif; ?>
+<script src="/assets/js/pay-modal.js"></script>

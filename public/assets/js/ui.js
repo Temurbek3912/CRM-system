@@ -146,6 +146,36 @@
             var def = th.getAttribute('data-sort-default');
             if (def === 'asc' || def === 'desc') { th.setAttribute('aria-sort', def === 'asc' ? 'ascending' : 'descending'); }
         });
+        // Узкий экран: таблица показана карточками, шапки не видно — сортировка выбирается списком над таблицей
+        // (CSS показывает его только при table.is-stacked).
+        var heads = table.querySelectorAll('thead th[data-sort]');
+        var anchor = table.closest('.table-scroll') || table;
+        if (!heads.length || !anchor.parentNode) { return; }
+        var bar = document.createElement('label');
+        bar.className = 'table-sort-bar';
+        var caption = document.createElement('span');
+        caption.textContent = UI.sortBy || '';
+        var sel = document.createElement('select');
+        var blank = document.createElement('option');
+        blank.value = '';
+        blank.textContent = '—';
+        sel.appendChild(blank);
+        heads.forEach(function (th, i) {
+            var name = (th.textContent || '').replace(/\s+/g, ' ').trim();
+            ['desc', 'asc'].forEach(function (dir) {
+                var o = document.createElement('option');
+                o.value = i + ':' + dir;
+                o.textContent = name + ' ' + (dir === 'asc' ? '↑' : '↓');
+                sel.appendChild(o);
+            });
+        });
+        sel.addEventListener('change', function () {
+            var parts = sel.value.split(':');
+            if (parts.length === 2) { sortTable(table, heads[Number(parts[0])], parts[1]); }
+        });
+        bar.appendChild(caption);
+        bar.appendChild(sel);
+        anchor.parentNode.insertBefore(bar, anchor);
     });
     QP.sortTable = sortTable;
 

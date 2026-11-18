@@ -245,9 +245,12 @@ class ClientController
         $stmt->execute(['id' => $id, 'b' => Auth::branchId()]);
         $client = $stmt->fetch();
 
+        // Кнопка есть и в списке долгов — вернёмся туда, откуда нажали (только адрес внутри сайта).
+        $back = DebtController::safeRedirect($_POST['redirect'] ?? '', '/clients/' . $id);
+
         if (!$client || empty($client['telegram_chat_id'])) {
             $_SESSION['flash_error'] = t('flash.client_no_telegram');
-            header('Location: /clients/' . $id);
+            header('Location: ' . $back);
             exit;
         }
 
@@ -260,7 +263,7 @@ class ClientController
             ? t('flash.msg_sent')
             : t('flash.msg_failed');
 
-        header('Location: /clients/' . $id);
+        header('Location: ' . $back);
         exit;
     }
 
