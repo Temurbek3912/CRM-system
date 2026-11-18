@@ -15,6 +15,8 @@ namespace App\Core;
  *   clients.delete           ✓         ✓        —
  *   sales.exceed_limit       ✓         ✓        —     продажа в долг сверх лимита клиента (пишется в журнал)
  *   clients.credit_limit     ✓         ✓        —     задать клиенту лимит долга
+ *   debts.mass_remind        ✓         ✓        —     массовое напоминание должникам в Telegram
+ *   clients.broadcast        ✓         ✓        —     рассылка «новое поступление» / «акция»
  *   cash.pay_out             ✓         ✓        —     выдача из кассы (расход, инкассация, переплата)
  *   cash.history             ✓         ✓        —     история смен и чужие Z-отчёты
  *   clients.telegram_reset   ✓         —        —     перевыпустить ссылку клиента на бот (старый QR перестаёт работать)
@@ -36,6 +38,8 @@ final class Permissions
         'reports.view'       => ['owner', 'manager'],
         'clients.delete'     => ['owner', 'manager'],
         'cash.pay_out'       => ['owner', 'manager'],
+        'debts.mass_remind'  => ['owner', 'manager'],
+        'clients.broadcast'  => ['owner', 'manager'],
         'sales.exceed_limit' => ['owner', 'manager'],
         'clients.credit_limit' => ['owner', 'manager'],
         'cash.history'       => ['owner', 'manager'],

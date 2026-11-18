@@ -22,6 +22,11 @@ $open = in_array($filter, ['active_overdue', 'overdue', 'week'], true);
         <h1><?= t('nav.debts') ?></h1>
         <p class="topbar-sub"><?= t('debts.subtitle') ?></p>
     </div>
+    <?php if (\App\Core\Auth::can('debts.mass_remind')): ?>
+    <div class="topbar-actions">
+        <a href="/debts/mass?group=<?= $filter === 'week' ? 'week' : 'overdue' ?>" class="btn btn-ghost"><?= Icon::svg('bell') ?> <?= t('remind.button') ?></a>
+    </div>
+    <?php endif; ?>
 </div>
 
 <div class="metric-grid metric-grid-compact">

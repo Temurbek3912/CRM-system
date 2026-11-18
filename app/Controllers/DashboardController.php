@@ -236,7 +236,8 @@ class DashboardController
 
         if ($clientOn) {
             $result['linked_clients'] = ClientBotService::pollAndLink();
-            $result['reminders_sent'] = ReminderService::sendDueReminders(Auth::branchId());
+            $result['reminders_sent'] = ReminderService::sendDueReminders(Auth::branchId())
+                + \App\Core\NotificationQueue::drain();
         }
         if ($staffOn) {
             $result['linked_staff']   = AdminBotService::pollAndHandle();

@@ -23,6 +23,7 @@ use App\Core\View;
 /** @var string $staffBotLang */
 /** @var float $creditLimitDefault */
 /** @var bool $botWorkerAlive */
+/** @var array $shopInfo */
 
 $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cashier' => t('role.cashier')];
 ?>
@@ -388,7 +389,19 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
 <div data-tab-panel="shop" style="display:none;">
     <form method="post" action="/settings/shop" class="card settings-shop">
         <?= Csrf::field() ?>
-        <div class="section-title"><?= t('settings.shop_credit') ?></div>
+        <div class="section-title"><?= t('settings.shop_contacts') ?></div>
+        <p class="field-hint"><?= t('settings.shop_contacts_hint') ?></p>
+        <?php foreach (\App\Core\ShopInfo::FIELDS as $key => $labelKey): ?>
+            <?php if ($key === 'shop_legal_name'): ?>
+                <div class="section-title" style="margin-top:1rem;"><?= t('settings.shop_requisites') ?></div>
+                <p class="field-hint"><?= t('settings.shop_requisites_hint') ?></p>
+            <?php endif; ?>
+            <div class="field">
+                <label for="<?= $key ?>"><?= t($labelKey) ?></label>
+                <input type="text" id="<?= $key ?>" name="<?= $key ?>" maxlength="255" value="<?= View::e($key === 'shop_name' ? (string) \App\Core\Settings::get('shop_name', '') : $shopInfo[$key]) ?>"<?= $key === 'shop_name' ? ' placeholder="' . View::e($shopInfo['shop_name']) . '"' : '' ?>>
+            </div>
+        <?php endforeach; ?>
+        <div class="section-title" style="margin-top:1rem;"><?= t('settings.shop_credit') ?></div>
         <div class="field">
             <label for="creditLimitDefault"><?= t('rating.default_limit') ?></label>
             <input type="text" inputmode="decimal" data-money id="creditLimitDefault" name="credit_limit_default" value="<?= View::e(View::moneyInput($creditLimitDefault, true)) ?>">

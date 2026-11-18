@@ -44,17 +44,22 @@ class TelegramNotifier
         return 'https://t.me/' . ltrim($username, '@') . '?start=' . $payload;
     }
 
-    public static function sendMessage(string $bot, string $chatId, string $text): bool
+    /** @param array<string,mixed>|null $replyMarkup клавиатура бота (keyboard / remove_keyboard), см. Bot API */
+    public static function sendMessage(string $bot, string $chatId, string $text, ?array $replyMarkup = null): bool
     {
         $token = Settings::get("telegram_{$bot}_bot_token");
         if (!$token) {
             return false;
         }
 
-        $response = self::request($token, 'sendMessage', [
+        $params = [
             'chat_id' => $chatId,
-            'text'    => $text,
-        ]);
+            'text'    => mb_substr($text, 0, 4000), // предел Telegram — 4096 символов
+        ];
+        if ($replyMarkup !== null) {
+            $params['reply_markup'] = json_encode($replyMarkup, JSON_UNESCAPED_UNICODE);
+        }
+        $response = self::request($token, 'sendMessage', $params);
 
         return $response !== null && !empty($response['ok']);
     }

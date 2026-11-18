@@ -71,6 +71,7 @@ class SettingsController
             'healthCurl'         => function_exists('curl_init'),
             'errors'             => [],
             'creditLimitDefault' => (float) (Settings::get('credit_limit_default') ?? 0),
+            'shopInfo'           => \App\Core\ShopInfo::all(),
             'botWorkerAlive'     => TelegramNotifier::workerAlive(),
         ]);
     }
@@ -80,6 +81,22 @@ class SettingsController
     {
         Auth::requirePermission('settings.manage');
         Csrf::requireValid();
+
+        // Контакты и реквизиты магазина: кнопка «Магазин» в клиентском боте, шапка договора и печатных форм.
+        $changed = [];
+        foreach (array_keys(\App\Core\ShopInfo::FIELDS) as $key) {
+            if (!array_key_exists($key, $_POST)) {
+                continue;
+            }
+            $value = mb_substr(trim((string) $_POST[$key]), 0, 255);
+            if ($value !== (string) Settings::get($key, '')) {
+                Settings::set($key, $value !== '' ? $value : null);
+                $changed[] = $key;
+            }
+        }
+        if ($changed) {
+            Activity::log('update', 'settings', null, implode(',', $changed));
+        }
 
         $limit = max(0.0, \App\Core\Money::parse($_POST['credit_limit_default'] ?? '0'));
         $old = (float) (Settings::get('credit_limit_default') ?? 0);

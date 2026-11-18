@@ -25,10 +25,13 @@ use App\Core\Auth;
 use App\Core\AdminBotService;
 use App\Core\BackupGenerator;
 use App\Core\BotLinks;
+use App\Core\Broadcasts;
 use App\Core\ClientBotService;
 use App\Core\Database;
 use App\Core\Migrator;
+use App\Core\NotificationQueue;
 use App\Core\Permissions;
+use App\Core\ReminderService;
 use App\Core\View;
 use App\Services\ActivityLogService;
 use App\Services\BackupService;
@@ -104,10 +107,10 @@ function diffTables(array $a, array $b): array
 
 // =====================================================================================================
 echo "== Матрица прав\n";
-foreach (['returns.manage', 'categories.manage', 'sales.change_price', 'activity.view', 'backup.restore', 'backup.download', 'staff.manage', 'cash.pay_out', 'cash.history', 'sales.exceed_limit', 'clients.credit_limit', 'clients.telegram_reset'] as $ab) {
+foreach (['returns.manage', 'categories.manage', 'sales.change_price', 'activity.view', 'backup.restore', 'backup.download', 'staff.manage', 'cash.pay_out', 'cash.history', 'sales.exceed_limit', 'clients.credit_limit', 'clients.telegram_reset', 'debts.mass_remind', 'clients.broadcast'] as $ab) {
     check("кассир: нет «{$ab}»", !Permissions::allows('cashier', $ab));
 }
-foreach (['returns.manage', 'categories.manage', 'sales.change_price', 'cash.pay_out', 'cash.history', 'sales.exceed_limit', 'clients.credit_limit'] as $ab) {
+foreach (['returns.manage', 'categories.manage', 'sales.change_price', 'cash.pay_out', 'cash.history', 'sales.exceed_limit', 'clients.credit_limit', 'debts.mass_remind', 'clients.broadcast'] as $ab) {
     check("менеджер: есть «{$ab}»", Permissions::allows('manager', $ab));
 }
 foreach (['activity.view', 'backup.restore', 'backup.download', 'staff.manage', 'clients.telegram_reset'] as $ab) {
@@ -363,6 +366,76 @@ check('отключённый сотрудник по своему ключу н
 $backup = (new BackupService($db))->export('ключи');
 check('в копии нет ключей сотрудников', !str_contains($backup, $s2) && !preg_match('/^INSERT INTO `users` \([^)]*telegram_key/m', $backup));
 check('ключи клиентов в копии есть (QR у клиентов после восстановления работают)', str_contains($backup, BotLinks::clientKey(1)));
+
+// =====================================================================================================
+echo "== Клиентский бот: кнопки, долг, график, история, язык, новости, отключение (этап 4.4)\n";
+$db->exec("UPDATE clients SET telegram_chat_id = '700', language = 'ru', news_opt_out = 0 WHERE id IN (1, 2)");
+check('кнопки понимаются на обоих языках и /командами', ClientBotService::command('💰 Мой долг') === 'debt'
+    && ClientBotService::command('💰 Mening qarzim') === 'debt' && ClientBotService::command('/schedule@shop_bot') === 'schedule'
+    && ClientBotService::command('🌐 Русский') === 'lang' && ClientBotService::command('что-то') === 'unknown');
+$chat = ClientBotService::clientsOfChat('700');
+check('один чат — две карточки (семья)', count($chat) === 2);
+$receipt = (string) val($db, 'SELECT receipt_number FROM sales WHERE id = ?', [$s['sale_id']]);
+$remaining = (new DebtService($db))->remaining((int) $s['plan_id']);
+[$debtText] = ClientBotService::reply('debt', '700', $chat);
+check('«Мой долг»: чек, остаток, итог; по имени — раз карточек несколько', str_contains($debtText, $receipt)
+    && str_contains($debtText, number_format($remaining, 0, '.', ' ')) && str_contains($debtText, 'Клиент Один') && str_contains($debtText, 'Всего к оплате'), $debtText);
+check('паспортных данных и примечаний в ответе нет', !str_contains($debtText, 'DELETE FROM'));
+[$sched] = ClientBotService::reply('schedule', '700', $chat);
+check('«График»: 3 строки по чеку', substr_count($sched, "\n") >= 3 && str_contains($sched, $receipt), $sched);
+[$hist] = ClientBotService::reply('history', '700', $chat);
+check('«История»: платёж 20 000 картой и покупка', str_contains($hist, '20 000') && str_contains($hist, 'Карта') && str_contains($hist, $receipt), $hist);
+[$txt, $lang] = ClientBotService::reply('lang', '700', $chat);
+check('язык переключён на узбекский для всех карточек чата', $lang === 'uz' && (int) val($db, "SELECT COUNT(*) FROM clients WHERE telegram_chat_id = '700' AND language = 'uz'") === 2);
+[$debtUz] = ClientBotService::reply('debt', '700', ClientBotService::clientsOfChat('700'));
+check('ответ на узбекском', str_contains($debtUz, 'Jami'), $debtUz);
+ClientBotService::reply('lang', '700', ClientBotService::clientsOfChat('700'));
+$kb = ClientBotService::keyboard('ru', '700');
+check('клавиатура: 4 ряда, кнопка «Не присылать новости»', count($kb['keyboard']) === 4 && $kb['keyboard'][2][0]['text'] === '🔕 Не присылать новости');
+ClientBotService::reply('news_off', '700', $chat);
+check('отписка от новостей — на обе карточки, кнопка меняется', (int) val($db, "SELECT SUM(news_opt_out) FROM clients WHERE telegram_chat_id = '700'") === 2
+    && ClientBotService::keyboard('ru', '700')['keyboard'][2][0]['text'] === '🔔 Присылать новости');
+ClientBotService::reply('news_on', '700', $chat);
+$db->exec("INSERT INTO app_settings (setting_key, setting_value) VALUES ('shop_name', 'Тест-Мода'), ('shop_address', 'ул. Навои 1')");
+check('«Магазин»: название и адрес из настроек', str_contains(ClientBotService::shopText('ru'), 'Тест-Мода') && str_contains(ClientBotService::shopText('ru'), 'ул. Навои 1'));
+check('неподключённый чат не видит ничего', ClientBotService::clientsOfChat('999') === []);
+
+echo "== Напоминания по графику и массовое напоминание\n";
+$db->prepare('UPDATE installment_plans SET start_date = ? WHERE id = ?')->execute([date('Y-m-d', strtotime('-40 days')), $s['plan_id']]);
+(new DebtService($db))->rebuildSchedule((int) $s['plan_id']);
+$cand = ReminderService::reminderCandidates(1);
+check('клиент с просрочкой попал в напоминания', count($cand) === 1 && $cand[0]['overdue_amount'] > 0 && !$cand[0]['reminded_today'], $cand);
+check('ночью автонапоминания не пишутся', ReminderService::sendDueReminders(1, 23) === 0);
+$text = ReminderService::reminderText($cand[0], 'overdue');
+check('текст напоминания: имя, сумма, магазин', str_contains($text, 'Тест-Мода') && str_contains($text, number_format($cand[0]['overdue_amount'], 0, '.', ' ')), $text);
+$r = ReminderService::queueMass(1, 'overdue');
+check('массовое: 1 в очередь', $r['queued'] === 1 && $r['skipped'] === 0 && $r['no_telegram'] === [], $r);
+$r = ReminderService::queueMass(1, 'overdue');
+check('повтор в тот же день — пропуск (не чаще раза в день)', $r['queued'] === 0 && $r['skipped'] === 1, $r);
+$db->exec("UPDATE clients SET telegram_chat_id = NULL WHERE id = 1");
+check('без Telegram — в список «позвонить»', count(ReminderService::queueMass(1, 'overdue')['no_telegram']) === 1);
+$db->exec("UPDATE clients SET telegram_chat_id = '700' WHERE id = 1");
+check('в группе «платят сегодня» — никого', ReminderService::massGroup(1, 'today') === []);
+check('очередь: 1 сообщение ждёт, без токена бота не отправляется', NotificationQueue::pending() === 1 && NotificationQueue::drain() === 0 && NotificationQueue::pending() === 1);
+
+echo "== Рассылка «поступление / акция»\n";
+check('получатели: один чат — одно сообщение', count(Broadcasts::recipients(1)) === 1);
+$bcErr = function (string $kind, string $ru, string $uz): string {
+    try { Broadcasts::create(1, 1, $kind, $ru, $uz); return 'нет ошибки'; } catch (\DomainException $e) { return $e->getMessage(); }
+};
+check('пустой текст — нельзя', $bcErr('arrival', ' ', '') === 'err.broadcast_empty');
+check('неизвестный повод — нельзя', $bcErr('sale', 'x', '') === 'err.broadcast_kind');
+check('слишком длинный — нельзя', $bcErr('promo', str_repeat('а', Broadcasts::MAX_LENGTH + 1), '') === 'err.broadcast_too_long');
+$bc = Broadcasts::create(1, 1, 'arrival', 'Новое поступление!', '');
+$msg = (string) val($db, 'SELECT message FROM notifications_log WHERE broadcast_id = ?', [$bc['id']]);
+check('рассылка в очереди: текст, подпись магазина, как отписаться', $bc['recipients'] === 1 && str_contains($msg, 'Новое поступление!') && str_contains($msg, 'Тест-Мода') && str_contains($msg, 'Не присылать новости'), $msg);
+check('узбекский текст пустой — берётся русский', (string) val($db, 'SELECT text_uz FROM broadcasts WHERE id = ?', [$bc['id']]) === 'Новое поступление!');
+check('вторая рассылка раньше чем через 3 дня — нельзя', $bcErr('promo', 'Акция', '') === 'err.broadcast_too_often' && Broadcasts::nextAllowedAt(1) !== null);
+$db->exec('UPDATE broadcasts SET created_at = NOW() - INTERVAL 4 DAY');
+$db->exec("UPDATE clients SET news_opt_out = 1 WHERE telegram_chat_id = '700'");
+check('отписавшиеся не получают', Broadcasts::recipients(1) === [] && $bcErr('promo', 'Акция', '') === 'err.broadcast_no_recipients');
+[$stopTxt] = ClientBotService::reply('stop_yes', '700', ClientBotService::clientsOfChat('700'));
+check('«Да, отключить» отвязывает все карточки чата', ClientBotService::clientsOfChat('700') === []);
 
 // =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {

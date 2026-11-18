@@ -8,6 +8,8 @@ use App\Core\Auth;
 use App\Core\Csrf;
 use App\Core\Database;
 use App\Core\Money;
+use App\Core\NotificationQueue;
+use App\Core\TelegramNotifier;
 use App\Core\DebtMaintenance;
 use App\Core\ReminderService;
 use App\Core\View;
@@ -84,6 +86,48 @@ class DebtController
         $plans = $stmt->fetchAll();
         $ratings = (new \App\Services\ClientRisk($db))->ratings(array_column($plans, 'client_id'));
         View::render('debts/index', ['plans' => $plans, 'filter' => $filter, 'q' => $q, 'totals' => $totals, 'ratings' => $ratings]);
+    }
+
+    /**
+     * Массовое напоминание (этап 4.4): GET — предпросмотр группы (кому уйдёт, у кого нет Telegram, кому сегодня
+     * уже напоминали), POST — поставить в очередь. Владелец и менеджер (debts.mass_remind).
+     */
+    public function remindForm(): void
+    {
+        Auth::requirePermission('debts.mass_remind');
+        $group = in_array($_GET['group'] ?? '', ReminderService::MASS_GROUPS, true) ? $_GET['group'] : 'overdue';
+        $result = $_SESSION['mass_remind_result'] ?? null;
+        unset($_SESSION['mass_remind_result']);
+        View::render('debts/remind', [
+            'group'      => $group,
+            'rows'       => ReminderService::massGroup((int) Auth::branchId(), $group),
+            'botReady'   => TelegramNotifier::isConfigured(TelegramNotifier::CLIENT),
+            'workerOn'   => TelegramNotifier::workerAlive(),
+            'pending'    => NotificationQueue::pending(),
+            'result'     => $result,
+        ]);
+    }
+
+    public function remindSend(): void
+    {
+        Auth::requirePermission('debts.mass_remind');
+        Csrf::requireValid();
+        $group = in_array($_POST['group'] ?? '', ReminderService::MASS_GROUPS, true) ? $_POST['group'] : 'overdue';
+        if (!TelegramNotifier::isConfigured(TelegramNotifier::CLIENT)) {
+            $_SESSION['flash_error'] = t('remind.err_no_bot');
+            header('Location: /debts/mass?group=' . $group);
+            exit;
+        }
+        $r = ReminderService::queueMass((int) Auth::branchId(), $group);
+        Activity::log('debts.mass_remind', 'client', null, "group={$group} queued={$r['queued']} skipped={$r['skipped']} no_telegram=" . count($r['no_telegram']));
+        // Фонового бота нет — отправляем сами, сколько успеем; остальное уйдёт при следующем открытии главной.
+        if (!TelegramNotifier::workerAlive()) {
+            @set_time_limit(120);
+            NotificationQueue::drain(60);
+        }
+        $_SESSION['mass_remind_result'] = ['queued' => $r['queued'], 'skipped' => $r['skipped'], 'no_telegram' => count($r['no_telegram'])];
+        header('Location: /debts/mass?group=' . $group);
+        exit;
     }
 
     /** Приём оплаты по конкретному плану рассрочки. */

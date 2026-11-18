@@ -28,6 +28,7 @@ use App\Core\AppLog;
 use App\Core\BotScheduler;
 use App\Core\ClientBotService;
 use App\Core\Database;
+use App\Core\NotificationQueue;
 use App\Core\Settings;
 use App\Core\TelegramNotifier;
 
@@ -65,6 +66,10 @@ do {
         $linkedClients = TelegramNotifier::isConfigured(TelegramNotifier::CLIENT) ? ClientBotService::pollAndLink() : 0;
         $linkedStaff = TelegramNotifier::isConfigured(TelegramNotifier::STAFF) ? AdminBotService::pollAndHandle() : 0;
         $jobs = BotScheduler::tick();
+        // Очередь массовых напоминаний и рассылок — понемногу на каждом проходе (лимиты Telegram).
+        if (($queued = NotificationQueue::drain()) > 0) {
+            $jobs['queue'] = $queued;
+        }
         if ($linkedClients || $linkedStaff || $jobs || $once) {
             echo date('Y-m-d H:i:s') . " клиентов привязано: {$linkedClients}, сотрудников: {$linkedStaff}, задачи: "
                 . json_encode($jobs, JSON_UNESCAPED_UNICODE) . "\n";

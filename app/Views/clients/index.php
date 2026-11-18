@@ -10,6 +10,9 @@ use App\Core\View;
         <p class="topbar-sub"><?= count($clients) ?> <?= $q ? t('clients.found') : t('clients.total') ?></p>
     </div>
     <div class="topbar-actions">
+        <?php if (\App\Core\Auth::can('clients.broadcast')): ?>
+            <a href="/broadcast" class="btn btn-ghost"><?= Icon::svg('bell') ?> <?= t('broadcast.button') ?></a>
+        <?php endif; ?>
         <a href="/clients/create" class="btn btn-primary"><?= Icon::svg('user-plus') ?> <?= t('clients.new') ?></a>
     </div>
 </div>

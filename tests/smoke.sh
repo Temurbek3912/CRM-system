@@ -26,7 +26,7 @@ for p in /dashboard /dashboard/overview "/dashboard/chart-data?period=month" /cl
          /products /products/create /products/1/edit /products/1/receive /products/1/barcode "/products/search?q=a" \
          /categories /sales /sales/create /sales/1/receipt /sales/1/return /returns /debts "/debts?status=overdue" \
          "/debts?status=paid" /reports "/reports/export.csv" /settings "/clients/search?q=a" /settings/activity \
-         "/settings/activity?action=login&page=2" "/settings?tab=backup" /cash "/settings?tab=shop"; do
+         "/settings/activity?action=login&page=2" "/settings?tab=backup" /cash "/settings?tab=shop" /debts/mass "/debts/mass?group=week" /broadcast; do
   body="$(curl -s -b "$JAR" -c "$JAR" -w '\n%{http_code}' "$BASE$p")"
   code="${body##*$'\n'}"
   if [ "$code" != "200" ]; then bad "$p → $code"; continue; fi
@@ -57,7 +57,7 @@ CTOKEN="$(curl -s -b "$CJAR" -c "$CJAR" "$BASE/login" | grep -o 'name="_csrf" va
 code=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$CJAR" -c "$CJAR" \
   --data-urlencode "_csrf=$CTOKEN" --data-urlencode "username=$CASH_LOGIN" --data-urlencode "password=$CASH_PASS" "$BASE/login")
 case "$code" in *dashboard*) ok "кассир вошёл";; *) bad "вход кассира: $code";; esac
-for p in /returns /sales/1/return /categories /settings/activity /settings/backup.sql; do
+for p in /returns /sales/1/return /categories /settings/activity /settings/backup.sql /debts/mass /broadcast; do
   code=$(curl -s -o /dev/null -w '%{http_code}' -b "$CJAR" "$BASE$p")
   [ "$code" = "403" ] && ok "кассир GET $p → 403" || bad "кассир GET $p → $code (ожидалось 403)"
 done

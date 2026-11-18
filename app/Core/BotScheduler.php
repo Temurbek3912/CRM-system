@@ -11,7 +11,7 @@ final class BotScheduler
 {
     /** Задача => как часто, в секундах. */
     private const JOBS = [
-        'overdue_reminders' => 600,
+        'client_reminders' => 600,
     ];
 
     /** @return array<string,int> что выполнено в этот раз: задача => результат (сколько отправлено) */
@@ -39,7 +39,7 @@ final class BotScheduler
         $n = 0;
         foreach (self::branchIds() as $branchId) {
             switch ($job) {
-                case 'overdue_reminders':
+                case 'client_reminders':
                     if (TelegramNotifier::isConfigured(TelegramNotifier::CLIENT)) {
                         $n += ReminderService::sendDueReminders($branchId);
                     }

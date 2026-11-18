@@ -1,6 +1,7 @@
 <?php
 
 use App\Controllers\AuthController;
+use App\Controllers\BroadcastController;
 use App\Controllers\CashController;
 use App\Controllers\CategoryController;
 use App\Controllers\ClientController;
@@ -194,12 +195,19 @@ $router->post('/sales/{id}/return', function (string $id) use ($returns) {
 // -- Долги ---------------------------------------------------------------
 $debts = new DebtController();
 $router->get('/debts', [$debts, 'index']);
+$router->get('/debts/mass', [$debts, 'remindForm']);
+$router->post('/debts/mass', [$debts, 'remindSend']);
 $router->post('/debts/{id}/pay', function (string $id) use ($debts) {
     $debts->pay((int) $id);
 });
 $router->post('/debts/{id}/notify-payment', function (string $id) use ($debts) {
     $debts->notifyPayment((int) $id);
 });
+
+// -- Рассылка клиентам «новое поступление» / «акция» (этап 4.4) ------------------
+$broadcast = new BroadcastController();
+$router->get('/broadcast', [$broadcast, 'index']);
+$router->post('/broadcast', [$broadcast, 'send']);
 
 // -- Касса: смены и Z-отчёт (этап 4) ----------------------------------------
 $cash = new CashController();
