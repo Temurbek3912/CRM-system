@@ -26,7 +26,7 @@ for p in /dashboard /dashboard/overview "/dashboard/chart-data?period=month" /cl
          /products /products/create /products/1/edit /products/1/receive /products/1/barcode "/products/search?q=a" \
          /categories /sales /sales/create /sales/1/receipt /sales/1/return /returns /debts "/debts?status=overdue" \
          "/debts?status=paid" /reports "/reports/export.csv" /settings "/clients/search?q=a" /settings/activity \
-         "/settings/activity?action=login&page=2" "/settings?tab=backup"; do
+         "/settings/activity?action=login&page=2" "/settings?tab=backup" /cash; do
   body="$(curl -s -b "$JAR" -c "$JAR" -w '\n%{http_code}' "$BASE$p")"
   code="${body##*$'\n'}"
   if [ "$code" != "200" ]; then bad "$p → $code"; continue; fi
@@ -66,6 +66,10 @@ for p in /sales/1/return /categories /settings/restore /settings/restore/rollbac
   code=$(curl -s -o /dev/null -w '%{http_code}' -b "$CJAR" --data-urlencode "_csrf=$CTOKEN" --data-urlencode "name=x" "$BASE$p")
   [ "$code" = "403" ] && ok "кассир POST $p → 403" || bad "кассир POST $p → $code (ожидалось 403)"
 done
+code=$(curl -s -o /dev/null -w '%{http_code}' -b "$CJAR" --data-urlencode "_csrf=$CTOKEN" --data-urlencode "direction=out" --data-urlencode "amount=1000" --data-urlencode "reason=expense" --data-urlencode "note=x" "$BASE/cash/move")
+[ "$code" = "403" ] && ok "кассир не может выдать деньги из кассы (403)" || bad "кассир POST /cash/move out → $code (ожидалось 403)"
+page="$(curl -s -b "$CJAR" "$BASE/cash")"
+grep -q 'shift.history\|История смен' <<<"$page" && bad "кассиру видна история смен" || ok "кассиру не видна история смен"
 page="$(curl -s -b "$CJAR" "$BASE/sales/create")"
 grep -q '"canChangePrice":false' <<<"$page" && ok "«Новая продажа»: цена для кассира только для чтения" || bad "у кассира canChangePrice не false"
 page="$(curl -s -b "$CJAR" "$BASE/dashboard")"
@@ -112,6 +116,35 @@ if [ -n "$SALE_ID" ]; then
   [ "$total" = "${PRICE%.*}" ] && ok "исходная продажа не переписана ($total)" || bad "sales.total_amount после возврата: $total (ожидалось ${PRICE%.*})"
   rows="$(sql "SELECT COUNT(*) FROM installment_schedule WHERE plan_id=$PLAN_ID")"
   [ "$rows" = "3" ] && ok "у плана был график из 3 платежей" || bad "строк графика: $rows"
+fi
+
+echo "== Касса: смена, внесение, X- и Z-отчёт"
+sql() { docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "$1" 2>/dev/null | tr -d ''; }
+OPEN_SHIFT="$(sql "SELECT id FROM cash_shifts WHERE branch_id=1 AND closed_at IS NULL LIMIT 1")"
+if [ -n "$OPEN_SHIFT" ]; then
+  ok "смена №$OPEN_SHIFT уже открыта — её не трогаем"
+  code=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/cash/shifts/$OPEN_SHIFT")
+  [ "$code" = "200" ] && ok "X-отчёт открытой смены" || bad "X-отчёт → $code"
+else
+  TOKEN="$(csrf /cash)"
+  curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$TOKEN" --data-urlencode "opening_cash=50 000" "$BASE/cash/open"
+  SHIFT="$(sql "SELECT id FROM cash_shifts WHERE branch_id=1 AND closed_at IS NULL LIMIT 1")"
+  [ -n "$SHIFT" ] && ok "смена №$SHIFT открыта" || bad "смена не открылась"
+  TOKEN="$(csrf /cash)"
+  curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$TOKEN" --data-urlencode "direction=in" --data-urlencode "amount=1 000" --data-urlencode "reason=change" "$BASE/cash/move"
+  TOKEN="$(csrf /cash)"
+  curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$TOKEN" --data-urlencode "direction=out" --data-urlencode "amount=500" --data-urlencode "reason=expense" --data-urlencode "note=smoke" "$BASE/cash/move"
+  moved="$(sql "SELECT FLOOR(SUM(amount)) FROM cash_movements WHERE shift_id=$SHIFT")"
+  [ "$moved" = "500" ] && ok "в смене: +1 000 внесено, −500 выдано" || bad "движения смены: $moved"
+  code=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/cash/shifts/$SHIFT")
+  [ "$code" = "200" ] && ok "X-отчёт открытой смены" || bad "X-отчёт → $code"
+  TOKEN="$(csrf /cash)"
+  loc=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$TOKEN" --data-urlencode "counted_cash=50 500" "$BASE/cash/close")
+  case "$loc" in *cash/shifts/$SHIFT*) ok "смена закрыта → Z-отчёт";; *) bad "закрытие смены: $loc";; esac
+  diff="$(sql "SELECT FLOOR(difference) FROM cash_shifts WHERE id=$SHIFT")"
+  [ "$diff" = "0" ] && ok "Z: ожидалось 50 500, насчитано 50 500, разница 0" || bad "разница смены: $diff"
+  body="$(curl -s -b "$JAR" "$BASE/cash/shifts/$SHIFT")"
+  grep -q 'Z-' <<<"$body" && ok "Z-отчёт открывается" || bad "Z-отчёт не открылся"
 fi
 
 echo "== Лог PHP"

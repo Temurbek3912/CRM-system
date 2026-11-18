@@ -68,6 +68,7 @@ $documentTitle = $pageHeading !== '' ? $pageHeading . ' — Made in Moda' : 'Mad
             <a href="/products" class="<?= $isActive('/products') ?>"><?= Icon::svg('box') ?> <?= t('nav.products') ?></a>
             <a href="/sales" class="<?= $isActive('/sales') ?>"><?= Icon::svg('receipt') ?> <?= t('nav.sales') ?></a>
             <a href="/debts" class="<?= $isActive('/debts') ?>"><?= Icon::svg('wallet') ?> <?= t('nav.debts') ?></a>
+            <a href="/cash" class="<?= $isActive('/cash') ?>"><?= Icon::svg('cash') ?> <?= t('nav.cash') ?></a>
             <div class="nav-divider"></div>
             <?php if (Auth::role() !== 'cashier'): ?>
             <a href="/dashboard/overview" class="<?= $isActive('/dashboard/overview') ?>"><?= Icon::svg('chart') ?> <?= t('nav.income') ?></a>
@@ -106,6 +107,22 @@ $documentTitle = $pageHeading !== '' ? $pageHeading . ' — Made in Moda' : 'Mad
                 <?= Icon::svg('alert') ?>
                 <span><?= t('security.weak_password') ?> <a href="/settings" style="font-weight:700; text-decoration:underline;"><?= t('security.weak_password_action') ?></a></span>
             </div>
+        <?php endif; ?>
+        <?php
+        // Смена «мягкая» (этап 4): на главной и в «Новой продаже» просим открыть её, но продавать не мешаем.
+        $shiftMissing = in_array($path, ['/dashboard', '/sales/create'], true) && Auth::check()
+            && (new \App\Services\ShiftService(\App\Core\Database::connection()))->current((int) Auth::branchId()) === null;
+        ?>
+        <?php if ($shiftMissing): ?>
+            <form method="post" action="/cash/open" class="alert alert-warning shift-banner no-print">
+                <?= Icon::svg('cash') ?>
+                <span><?= t('shift.banner') ?></span>
+                <?= Csrf::field() ?>
+                <input type="hidden" name="redirect" value="<?= htmlspecialchars($path, ENT_QUOTES, 'UTF-8') ?>">
+                <label class="sr-only" for="bannerOpening"><?= t('shift.opening_cash') ?></label>
+                <input type="text" inputmode="decimal" data-money id="bannerOpening" name="opening_cash" required placeholder="<?= t('shift.opening_short') ?>" class="shift-banner-input">
+                <button type="submit" class="btn btn-sm btn-accent"><?= t('shift.banner_btn') ?></button>
+            </form>
         <?php endif; ?>
         <?= $content ?>
     </main>

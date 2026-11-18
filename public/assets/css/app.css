@@ -1364,3 +1364,23 @@ table.data.stack-sm.is-stacked td .action-menu .menu a { display: flex; }
   .btn-sm { min-height: 40px; }
   table.data td a { display: inline-flex; align-items: center; min-height: 40px; min-width: 40px; }
 }
+
+/* ---------- Касса: смена и Z-отчёт (этап 4) ---------- */
+.cash-forms { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-bottom: 16px; }
+.cash-forms .card { margin-bottom: 0; }
+.cash-form { display: grid; gap: 4px; max-width: 420px; }
+.cash-form .btn { justify-self: start; }
+.inline-form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.z-meta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0 0 12px; }
+.z-meta dt { color: var(--ink-muted); }
+.z-meta dd { margin: 0; }
+.z-balance { margin-top: 12px; max-width: 480px; }
+.print-only { display: none; }
+@media print {
+  .print-only { display: block; }
+  .z-report { box-shadow: none; border: 0; padding: 0; }
+  .z-report details { display: block; }
+}
+.shift-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.shift-banner > span { flex: 1 1 240px; }
+.shift-banner-input { width: 140px; }

@@ -28,6 +28,7 @@ use App\Services\PaymentService;
 use App\Services\ReportService;
 use App\Services\ReturnService;
 use App\Services\SaleService;
+use App\Services\ShiftService;
 
 $host = getenv('QARZ_TEST_DB_HOST') ?: 'db';
 $user = getenv('QARZ_TEST_DB_USER') ?: 'root';
@@ -282,6 +283,43 @@ $buckets = $reports->profitByBucket(1, $yesterday . ' 00:00:00', "DATE_FORMAT({c
 check('график прибыли: вчера +30 000 от этой продажи, сегодня −30 000 от возврата', same($buckets[$yesterday] ?? 0, 30000), $buckets);
 
 // =====================================================================================================
+echo "== Кассовая смена и Z-отчёт (этап 4)\n";
+$shifts = new ShiftService($db);
+$db->exec("INSERT INTO products (id, branch_id, model, purchase_price, sale_price, qty_in_stock) VALUES (10, 1, 'Ремень', 10000, 50000, 50)");
+check('смены нет — current() = null', $shifts->current(1) === null);
+$outside = $shifts->outsideShift(1, $today);
+check('движения без смены видны отдельно', $outside['count'] > 0, $outside);
+expectError('остаток на начало < 0', 'err.shift_opening_negative', fn() => $shifts->open(1, 1, -1));
+expectError('выдача без смены запрещена', 'err.shift_not_open', fn() => $shifts->move(1, 1, 'out', 1000, 'expense', 'обед'));
+$shiftId = $shifts->open(1, 1, 100000);
+check('смена открыта', ($shifts->current(1)['id'] ?? 0) == $shiftId);
+expectError('вторая смена в том же филиале', 'err.shift_already_open', fn() => $shifts->open(1, 1, 0));
+check('в другом филиале своя смена', $shifts->open(2, 1, 0) > 0 && $shifts->current(1)['id'] == $shiftId);
+$z1 = $sale([['product_id' => 10, 'quantity' => 1, 'payment_method' => 'cash']], ['client_id' => null]);
+$z2 = $sale([['product_id' => 10, 'quantity' => 1, 'payment_method' => 'cash']], ['client_id' => null, 'cash_method' => 'card']);
+check('продажа попала в смену', (int) val($db, 'SELECT shift_id FROM cash_movements WHERE sale_id = ?', [$z1['sale_id']]) === $shiftId);
+$shifts->move(1, 1, 'in', 20000, 'change', '');
+$shifts->move(1, 1, 'out', 30000, 'expense', 'пакеты');
+expectError('выдача без причины-текста', 'err.shift_note_required', fn() => $shifts->move(1, 1, 'out', 1000, 'expense', ' '));
+expectError('неизвестная причина', 'err.shift_reason', fn() => $shifts->move(1, 1, 'in', 1000, 'expense', ''));
+expectError('сумма 0', 'err.shift_amount_positive', fn() => $shifts->move(1, 1, 'in', 0, 'change', ''));
+expectError('выдать больше, чем в ящике', 'err.shift_not_enough_cash', fn() => $shifts->move(1, 1, 'out', 140001, 'collection', 'банк'));
+check('ожидается в ящике 100 000 + 50 000 + 20 000 − 30 000 = 140 000', same($shifts->expectedCash(1), 140000), $shifts->expectedCash(1));
+$t = $shifts->totals($shiftId);
+check('итоги смены: нал пришло 70 000, выдано 30 000; карта 50 000', same($t['cash']['in'], 70000) && same($t['cash']['out'], 30000) && same($t['card']['net'], 50000), $t);
+$closed = $shifts->close(1, 1, 139000, 'недостача');
+check('закрытие: ожидалось 140 000, насчитали 139 000, разница −1 000', same($closed['expected'], 140000) && same($closed['difference'], -1000), $closed);
+$zr = $shifts->report($shiftId, 1);
+check('Z-отчёт: смена закрыта, карта 50 000, 4 движения', $zr['shift']['closed_at'] !== null && same((float) $zr['shift']['card_total'], 50000) && count($zr['moves']) === 4, $zr['shift']);
+check('Z-отчёт по видам: продажи наличными 50 000, выдача −30 000', same($zr['totals']['by_kind']['sale']['cash'], 50000) && same($zr['totals']['by_kind']['cash_out']['cash'], -30000));
+check('чужой филиал не видит Z-отчёт', $shifts->report($shiftId, 2) === null);
+expectError('повторное закрытие', 'err.shift_not_open', fn() => $shifts->close(1, 1, 0));
+$z3 = $sale([['product_id' => 10, 'quantity' => 1, 'payment_method' => 'cash']], ['client_id' => null]);
+check('после закрытия движения идут без смены', val($db, 'SELECT shift_id FROM cash_movements WHERE sale_id = ?', [$z3['sale_id']]) === null);
+check('закрытая смена не меняется после новых продаж', $shifts->report($shiftId, 1)['totals'] == $zr['totals']);
+check('история смен: последняя — закрытая', (int) ($shifts->history(1)[0]['id'] ?? 0) === $shiftId);
+
+// =====================================================================================================
 echo "== Миграция 009 на старой базе (данные в том виде, в каком их оставлял прежний код)\n";
 $db = freshDb($host, $user, $pass, $name);
 $m = new Migrator($db, $dir);
@@ -314,7 +352,7 @@ $db->exec("INSERT INTO installment_plans (id, sale_id, client_id, total_amount, 
 $db->exec("INSERT INTO installment_payments (id, plan_id, amount, payment_method, paid_at, received_by) VALUES (2, 2, 40000, 'cash', NOW(), 1)");
 
 $applied = $m->run();
-check('на старой базе выполнена только 009 (001–008 узнаны по признакам)', $applied === ['009_finance_core'], $applied);
+check('на старой базе выполнены только 009+ (001–008 узнаны по признакам)', ($applied[0] ?? '') === '009_finance_core' && !array_filter($applied, fn($n) => (int) substr($n, 0, 3) < 9), $applied);
 check('повторный запуск ничего не делает', (new Migrator($db, $dir))->run() === []);
 $debts = new DebtService($db, $today);
 check('построены графики только для открытых планов (1 шт.)', $debts->ensureSchedules() === 1);
@@ -349,6 +387,17 @@ check('старый план: график 30 000 × 3, уплаченное г�
 $debts->refreshStatuses();
 check('старый план с неоплаченным вторым платежом — «просрочен»', val($db, 'SELECT status FROM installment_plans WHERE id = 2') === 'overdue');
 check('отменённый план остаётся отменённым', val($db, 'SELECT status FROM installment_plans WHERE id = 1') === 'cancelled');
+
+echo "== Выдача старой переплаты (план 1: уплачено 80 000 сверх суммы плана)\n";
+$shifts = new ShiftService($db);
+$over = $shifts->overpaidPlans(1);
+check('переплата найдена: план 1, 80 000', count($over) === 1 && $over[0]['plan_id'] === 1 && same($over[0]['overpaid'], 80000), $over);
+expectError('чужой филиал', 'err.plan_not_found', fn() => $shifts->payOverpayment(1, 2, 1, 'cash'));
+check('выдано 80 000', same($shifts->payOverpayment(1, 1, 1, 'cash'), 80000));
+check('книга плана сошлась с суммой плана', same((float) val($db, 'SELECT SUM(amount) FROM installment_payments WHERE plan_id = 1'), 200000));
+check('в журнале денег — выдача −80 000 наличными', same((float) val($db, "SELECT amount FROM cash_movements WHERE plan_id = 1 AND kind = 'refund' ORDER BY id DESC LIMIT 1"), -80000));
+check('переплат больше нет', $shifts->overpaidPlans(1) === []);
+expectError('повторная выдача (двойной клик)', 'err.shift_no_overpayment', fn() => $shifts->payOverpayment(1, 1, 1, 'cash'));
 
 $root = new PDO("mysql:host={$host};charset=utf8mb4", $user, $pass);
 $root->exec("DROP DATABASE IF EXISTS `{$name}`");

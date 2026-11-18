@@ -1,6 +1,7 @@
 <?php
 
 use App\Controllers\AuthController;
+use App\Controllers\CashController;
 use App\Controllers\CategoryController;
 use App\Controllers\ClientController;
 use App\Controllers\DashboardController;
@@ -195,6 +196,19 @@ $router->post('/debts/{id}/pay', function (string $id) use ($debts) {
 });
 $router->post('/debts/{id}/notify-payment', function (string $id) use ($debts) {
     $debts->notifyPayment((int) $id);
+});
+
+// -- Касса: смены и Z-отчёт (этап 4) ----------------------------------------
+$cash = new CashController();
+$router->get('/cash', [$cash, 'index']);
+$router->post('/cash/open', [$cash, 'open']);
+$router->post('/cash/move', [$cash, 'move']);
+$router->post('/cash/close', [$cash, 'close']);
+$router->post('/cash/payout/{id}', function (string $id) use ($cash) {
+    $cash->payout((int) $id);
+});
+$router->get('/cash/shifts/{id}', function (string $id) use ($cash) {
+    $cash->show((int) $id);
 });
 
 // -- Отчёты ---------------------------------------------------------------

@@ -13,13 +13,15 @@ namespace App\Core;
  *   products.manage          ✓         ✓        —     создание/правка/приход товара
  *   reports.view             ✓         ✓        —     «Доходы» и «Отчёты»
  *   clients.delete           ✓         ✓        —
+ *   cash.pay_out             ✓         ✓        —     выдача из кассы (расход, инкассация, переплата)
+ *   cash.history             ✓         ✓        —     история смен и чужие Z-отчёты
  *   activity.view            ✓         —        —     журнал действий (решение владельца)
  *   staff.manage             ✓         —        —     сотрудники и их пароли
  *   settings.manage          ✓         —        —     Telegram, облачная папка
  *   backup.download          ✓         —        —
  *   backup.restore           ✓         —        —     восстановление из файла (с паролем и страховочной копией)
  *
- * Продажа, клиенты, приём платежей, поиск — всем вошедшим.
+ * Продажа, клиенты, приём платежей, поиск, открыть/закрыть смену, внести в кассу — всем вошедшим.
  */
 final class Permissions
 {
@@ -30,6 +32,8 @@ final class Permissions
         'products.manage'    => ['owner', 'manager'],
         'reports.view'       => ['owner', 'manager'],
         'clients.delete'     => ['owner', 'manager'],
+        'cash.pay_out'       => ['owner', 'manager'],
+        'cash.history'       => ['owner', 'manager'],
         'activity.view'      => ['owner'],
         'staff.manage'       => ['owner'],
         'settings.manage'    => ['owner'],

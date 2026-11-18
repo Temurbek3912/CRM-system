@@ -31,6 +31,8 @@ $kindLabels = [
     'down_payment' => t('cashday.kind_down_payment'),
     'payment'      => t('cashday.kind_payment'),
     'refund'       => t('cashday.kind_refund'),
+    'cash_in'      => t('cashday.kind_cash_in'),
+    'cash_out'     => t('cashday.kind_cash_out'),
     'adjustment'   => t('cashday.kind_adjustment'),
 ];
 $dayTotal = $dayCash['cash']['net'] + $dayCash['card']['net'];

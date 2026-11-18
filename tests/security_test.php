@@ -101,10 +101,10 @@ function diffTables(array $a, array $b): array
 
 // =====================================================================================================
 echo "== Матрица прав\n";
-foreach (['returns.manage', 'categories.manage', 'sales.change_price', 'activity.view', 'backup.restore', 'backup.download', 'staff.manage'] as $ab) {
+foreach (['returns.manage', 'categories.manage', 'sales.change_price', 'activity.view', 'backup.restore', 'backup.download', 'staff.manage', 'cash.pay_out', 'cash.history'] as $ab) {
     check("кассир: нет «{$ab}»", !Permissions::allows('cashier', $ab));
 }
-foreach (['returns.manage', 'categories.manage', 'sales.change_price'] as $ab) {
+foreach (['returns.manage', 'categories.manage', 'sales.change_price', 'cash.pay_out', 'cash.history'] as $ab) {
     check("менеджер: есть «{$ab}»", Permissions::allows('manager', $ab));
 }
 foreach (['activity.view', 'backup.restore', 'backup.download', 'staff.manage'] as $ab) {
