@@ -106,16 +106,19 @@ $documentTitle = $pageHeading !== '' ? $pageHeading . ' — Made in Moda' : 'Mad
                 <span><?= t('security.weak_password') ?> <a href="/settings" style="font-weight:700; text-decoration:underline;"><?= t('security.weak_password_action') ?></a></span>
             </div>
         <?php endif; ?>
-        <?php if (!empty($_SESSION['flash_success'])): ?>
-            <div class="alert alert-success" role="status"><?= Icon::svg('check') ?> <?= htmlspecialchars($_SESSION['flash_success'], ENT_QUOTES, 'UTF-8') ?></div>
-            <?php unset($_SESSION['flash_success']); ?>
-        <?php endif; ?>
-        <?php if (!empty($_SESSION['flash_error'])): ?>
-            <div class="alert alert-danger" role="alert"><?= Icon::svg('alert') ?> <?= htmlspecialchars($_SESSION['flash_error'], ENT_QUOTES, 'UTF-8') ?></div>
-            <?php unset($_SESSION['flash_error']); ?>
-        <?php endif; ?>
         <?= $content ?>
     </main>
+</div>
+<?php // Сообщения сервера — уведомлениями в углу (assets/js/ui.js: успех исчезает сам, ошибка — по «×»). ?>
+<div class="toast-stack">
+    <?php if (!empty($_SESSION['flash_success'])): ?>
+        <div class="alert alert-success" role="status"><?= Icon::svg('check') ?> <span><?= htmlspecialchars($_SESSION['flash_success'], ENT_QUOTES, 'UTF-8') ?></span></div>
+        <?php unset($_SESSION['flash_success']); ?>
+    <?php endif; ?>
+    <?php if (!empty($_SESSION['flash_error'])): ?>
+        <div class="alert alert-danger" role="alert"><?= Icon::svg('alert') ?> <span><?= htmlspecialchars($_SESSION['flash_error'], ENT_QUOTES, 'UTF-8') ?></span></div>
+        <?php unset($_SESSION['flash_error']); ?>
+    <?php endif; ?>
 </div>
 <?= \App\Core\View::data('app-data', [
     // Тексты оверлея веб-камеры (assets/js/webcam-capture.js — статический файл, переводов сам не знает).
@@ -126,6 +129,11 @@ $documentTitle = $pageHeading !== '' ? $pageHeading . ' — Made in Moda' : 'Mad
         'unavailable' => t('camera.unavailable'),
         'denied'      => t('camera.denied'),
     ],
+    'ui' => [
+        'close'    => t('common.close'),
+        'sortHint' => t('ui.sort_hint'),
+        'moneyMin' => t('ui.money_min'),
+    ],
     'idle' => [
         'timeout' => Auth::idleTimeoutSeconds(),
         'warn'    => t('auth.session_warning'),
@@ -133,6 +141,7 @@ $documentTitle = $pageHeading !== '' ? $pageHeading . ' — Made in Moda' : 'Mad
     ],
 ]) ?>
 <script src="/assets/js/app.js"></script>
+<script src="/assets/js/ui.js"></script>
 <script src="/assets/js/dialog.js"></script>
 </body>
 </html>

@@ -34,7 +34,7 @@ use App\Core\View;
 
         <div class="field">
             <label for="purchase_price"><?= t('products.new_purchase_price') ?></label>
-            <input type="number" id="purchase_price" name="purchase_price" min="0" step="any" placeholder="<?= (float)$product['purchase_price'] ?>">
+            <input type="text" inputmode="decimal" data-money id="purchase_price" name="purchase_price" placeholder="<?= \App\Core\View::moneyInput($product['purchase_price']) ?>">
             <p class="field-hint"><?= t('products.purchase_price_hint') ?></p>
         </div>
 

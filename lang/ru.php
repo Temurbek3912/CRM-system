@@ -628,4 +628,6 @@ return [
     'activity.prev' => 'Назад',
     'activity.next' => 'Дальше',
     'activity.page_of' => 'Страница {page} из {pages}',
+    'ui.sort_hint' => 'Нажмите, чтобы отсортировать',
+    'ui.money_min' => 'Введите сумму больше нуля',
 ];

@@ -46,6 +46,9 @@ class Icon
         'package-down' => '<path d="M3.3 7.4 12 3l8.7 4.4L12 11.8 3.3 7.4Z"/><path d="M3.3 7.4v9.2L12 21l8.7-4.4V7.4"/><path d="M12 11.8V21"/><path d="M12 6.5v3M10.3 8l1.7 1.7L13.7 8" stroke="var(--accent, #b9783a)"/>',
         'swap' => '<path d="M4 8h13.5M14 4.5 17.5 8 14 11.5"/><path d="M20 16H6.5M10 12.5 6.5 16l3.5 3.5"/>',
         'x' => '<path d="M5.5 5.5 18.5 18.5M18.5 5.5 5.5 18.5"/>',
+        'more' => '<circle cx="5.5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18.5" cy="12" r="1.3" fill="currentColor"/>',
+        'clock' => '<circle cx="12" cy="12" r="8.3"/><path d="M12 7.5V12l3 2"/>',
+        'cash' => '<rect x="2.8" y="6.2" width="18.4" height="11.6" rx="1.8"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/>',
     ];
 
     public static function svg(string $name, string $class = '', float $strokeWidth = 0): string

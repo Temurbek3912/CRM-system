@@ -138,7 +138,7 @@ $statusLabels = [
                             <form method="post" action="/debts/<?= (int)$p['id'] ?>/pay" style="display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap; align-items:center;">
                                 <?= Csrf::field() ?>
                                 <input type="hidden" name="redirect" value="/clients/<?= (int)$client['id'] ?>">
-                                <input type="number" name="amount" placeholder="<?= t('debts.amount_placeholder') ?>" aria-label="<?= t('debts.amount_placeholder') ?>" min="1" step="any" style="flex:1; min-width:120px;" required>
+                                <input type="text" inputmode="decimal" data-money data-money-min="1" name="amount" placeholder="<?= t('debts.amount_placeholder') ?>" aria-label="<?= t('debts.amount_placeholder') ?>" style="flex:1; min-width:120px;" required>
                                 <select name="payment_method" aria-label="<?= t('sales.payment_method_label') ?>" style="width:auto;">
                                     <option value="cash"><?= t('common.cash') ?></option>
                                     <option value="card"><?= t('common.card') ?></option>

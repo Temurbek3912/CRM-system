@@ -797,7 +797,7 @@ table.data td input, table.data td select { min-width: 96px; }
 
 /* ---------- Форма приёма платежа в списке долгов (раньше — инлайн-стили) ---------- */
 .pay-form { display: flex; gap: 6px; align-items: center; }
-.pay-form input[type=number] { width: 110px; }
+.pay-form input[type=number], .pay-form input[data-money] { width: 120px; }
 .pay-form select { width: auto; padding: 8px; }
 .pay-form .btn { padding: 8px 14px; flex: 0 0 auto; white-space: nowrap; }   /* кнопка не ужимается до «При-ня-ть» */
 .pay-form select { flex: 0 0 auto; }
@@ -846,7 +846,7 @@ table.data.stack-sm.is-stacked .pay-form > * { min-height: 44px; }
 /* Форма платежа на телефоне: сумма — на всю ширину первой строкой (в неё должно помещаться «1 250 000» даже на
    экране 320px), под ней «Нал./Карта» и «Принять». В одну строку сумма сжималась до ~50px. */
 table.data.stack-sm.is-stacked .pay-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-table.data.stack-sm.is-stacked .pay-form input[type=number] { grid-column: 1 / -1; width: 100%; min-width: 0; }
+table.data.stack-sm.is-stacked .pay-form input[type=number], table.data.stack-sm.is-stacked .pay-form input[data-money] { grid-column: 1 / -1; width: 100%; min-width: 0; }
 table.data.stack-sm.is-stacked .pay-form select { width: 100%; min-width: 0; }
 /* Если список — единственное содержимое карточки-обёртки, обёртка на телефоне не нужна: у каждой строки своя рамка.
    (:has есть в современных браузерах; в старых останется двойная рамка — некрасиво, но работает.) */
@@ -954,3 +954,107 @@ input[type=file]:focus-visible { outline: none; border-color: var(--brand-plum);
 
 /* Предупреждение «сеанс скоро закончится» (assets/js/app.js) */
 .session-warning { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 1000; display: flex; gap: 12px; align-items: center; max-width: calc(100% - 32px); box-shadow: 0 6px 24px rgba(0,0,0,.18); }
+
+/* =====================================================================
+   Компоненты рабочего интерфейса (этап 3)
+   ===================================================================== */
+
+/* ---- Сегментированный фильтр со счётчиками: <nav class="segmented"><a class="active">Просрочены <span class="count">7</span></a> ---- */
+.segmented { display: inline-flex; flex-wrap: wrap; background: var(--paper); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 3px; gap: 2px; }
+.segmented a, .segmented button {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 6px 13px; border-radius: 6px;
+  font-size: 13.5px; font-weight: 600; color: var(--ink-secondary); background: none; border: 0; cursor: pointer; font-family: inherit;
+}
+.segmented a:hover, .segmented button:hover { color: var(--ink); text-decoration: none; }
+.segmented a.active, .segmented button.active, .segmented [aria-current="page"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-xs); }
+.segmented .count {
+  min-width: 22px; padding: 1px 7px; border-radius: var(--radius-pill); background: var(--surface-2); border: 1px solid var(--border);
+  font-size: 12px; font-weight: 700; text-align: center; color: var(--ink-secondary);
+}
+.segmented .active .count, .segmented a.active .count { background: var(--brand-plum-light); border-color: transparent; color: var(--brand-plum); }
+.segmented .count.danger { background: var(--danger-bg); color: var(--danger); border-color: transparent; }
+
+/* ---- Панель над таблицей: фильтр, поиск, действия в одну строку ---- */
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-bottom: 14px; }
+.toolbar .grow { flex: 1 1 220px; }
+.toolbar .search-field { position: relative; min-width: 200px; flex: 1 1 240px; max-width: 360px; }
+.toolbar .search-field svg { position: absolute; left: 11px; top: 50%; width: 17px; height: 17px; transform: translateY(-50%); color: var(--ink-muted); pointer-events: none; }
+.toolbar .search-field input { padding-left: 36px; }
+.toolbar select { width: auto; min-width: 160px; }
+
+/* ---- Сортировка по столбцу: <table data-sortable><th data-sort="num"> (кнопку внутри добавляет app.js) ---- */
+th .sort-btn {
+  all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; font: inherit; color: inherit; border-radius: 4px;
+}
+th .sort-btn:focus-visible { outline: 2px solid var(--brand-plum-mid); outline-offset: 2px; }
+th .sort-btn::after { content: '↕'; font-size: 11px; opacity: .35; }
+th[aria-sort="ascending"] .sort-btn::after { content: '↑'; opacity: .9; }
+th[aria-sort="descending"] .sort-btn::after { content: '↓'; opacity: .9; }
+th[aria-sort] { color: var(--ink); }
+table.data td.num, table.data th.num { text-align: right; white-space: nowrap; }
+table.data th.num .sort-btn { flex-direction: row-reverse; }
+table.data.dense td { padding: 8px 11px; }
+table.data td .sub { display: block; font-size: 12.5px; color: var(--ink-secondary); }
+table.data td .sub.danger { color: var(--danger); font-weight: 600; }
+table.data tr.row-danger td:first-child { box-shadow: inset 3px 0 0 var(--danger); }
+table.data tr.row-warning td:first-child { box-shadow: inset 3px 0 0 var(--warning); }
+
+/* ---- Меню действий «⋯»: <details class="action-menu"><summary>…</summary><div class="menu">…</div></details> ---- */
+.action-menu { position: relative; display: inline-block; }
+.action-menu > summary {
+  list-style: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; border-radius: var(--radius-sm); color: var(--ink-secondary); border: 1px solid transparent;
+}
+.action-menu > summary::-webkit-details-marker { display: none; }
+.action-menu > summary:hover, .action-menu[open] > summary { background: var(--paper); border-color: var(--border); color: var(--ink); }
+.action-menu > summary svg { width: 20px; height: 20px; }
+.action-menu .menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 50; min-width: 200px; padding: 5px;
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow-md);
+}
+.action-menu.up .menu { top: auto; bottom: calc(100% + 4px); }
+.action-menu .menu a, .action-menu .menu button {
+  display: flex; align-items: center; gap: 9px; width: 100%; min-height: 38px; padding: 7px 11px; border: 0; background: none;
+  border-radius: 6px; color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; white-space: nowrap;
+}
+.action-menu .menu a:hover, .action-menu .menu button:hover, .action-menu .menu a:focus-visible, .action-menu .menu button:focus-visible { background: var(--paper); text-decoration: none; }
+.action-menu .menu svg { width: 17px; height: 17px; color: var(--ink-secondary); flex: none; }
+.action-menu .menu .danger, .action-menu .menu .danger svg { color: var(--danger); }
+.action-menu .menu form { margin: 0; }
+.action-menu .menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+
+/* ---- Уведомления (toast): флеши сервера и window.QP.toast(); успех исчезает сам, ошибка — по кнопке ---- */
+.toast-stack {
+  position: fixed; right: 20px; bottom: 20px; z-index: 1100; display: flex; flex-direction: column; gap: 10px;
+  width: min(420px, calc(100vw - 32px)); pointer-events: none;
+}
+.toast-stack > .alert {
+  pointer-events: auto; margin: 0; align-items: center; box-shadow: var(--shadow-lg); border: 1px solid var(--border);
+  animation: popIn 0.18s cubic-bezier(.2,.7,.3,1) both;
+}
+.toast-stack > .alert > span { flex: 1; }
+.toast-stack > .alert.leaving { opacity: 0; transform: translateY(6px); transition: opacity .2s ease, transform .2s ease; }
+.toast-close {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin: -6px -6px -6px 0;
+  border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer;
+}
+.toast-close:hover { background: rgba(0,0,0,.06); }
+.toast-close svg { width: 16px; height: 16px; }
+@media (max-width: 600px) { .toast-stack { right: 16px; left: 16px; bottom: 16px; width: auto; } }
+@media (pointer: coarse) { .toast-close { width: 40px; height: 40px; } }
+
+/* ---- Пустое состояние с действием (View::emptyState) ---- */
+.empty-state .empty-title { font-weight: 600; color: var(--ink); }
+.empty-state .empty-hint { margin-top: 6px; font-size: 13.5px; }
+.empty-state .btn { margin-top: 16px; }
+
+/* ---- Маска денег: <input type="text" inputmode="decimal" data-money> — «1 250 000» ---- */
+input[data-money] { font-variant-numeric: tabular-nums; }
+
+/* ---- Подсказка горячей клавиши на кнопке: <kbd>F9</kbd> ---- */
+kbd, .kbd {
+  display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--border-strong); border-bottom-width: 2px;
+  background: var(--surface-2); color: var(--ink-secondary); font: 600 11px/1.5 var(--font-body); text-align: center;
+}
+.btn-primary kbd, .btn-accent kbd { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.35); color: #fff; }
+@media (pointer: coarse) { .btn kbd { display: none; } }

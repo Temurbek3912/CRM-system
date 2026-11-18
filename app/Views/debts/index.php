@@ -59,7 +59,7 @@ use App\Core\View;
                             <form method="post" action="/debts/<?= (int)$p['id'] ?>/pay" class="pay-form">
                                 <?= Csrf::field() ?>
                                 <input type="hidden" name="redirect" value="/debts?status=<?= View::e($filter) ?>">
-                                <input type="number" name="amount" placeholder="<?= t('debts.amount_placeholder') ?>" aria-label="<?= t('debts.amount_placeholder') ?>" min="1" step="any" required>
+                                <input type="text" inputmode="decimal" data-money data-money-min="1" name="amount" placeholder="<?= t('debts.amount_placeholder') ?>" aria-label="<?= t('debts.amount_placeholder') ?>" required>
                                 <select name="payment_method" aria-label="<?= t('sales.payment_method_label') ?>">
                                     <option value="cash"><?= t('common.cash_short') ?></option>
                                     <option value="card"><?= t('common.card') ?></option>

@@ -632,4 +632,6 @@ return [
     'activity.prev' => 'Orqaga',
     'activity.next' => 'Keyingi',
     'activity.page_of' => '{page}-sahifa, jami {pages}',
+    'ui.sort_hint' => 'Saralash uchun bosing',
+    'ui.money_min' => 'Noldan katta summani kiriting',
 ];

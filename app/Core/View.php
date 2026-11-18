@@ -48,6 +48,34 @@ class View
         return '<script type="application/json" id="' . self::e($id) . '">' . $json . '</script>';
     }
 
+    /**
+     * Пустое состояние списка: значок, текст и (необязательно) главное действие — «Добавьте первый товар».
+     * $text и $actionLabel — уже переведённые строки (t()), экранируются здесь.
+     */
+    public static function emptyState(string $icon, string $text, ?string $actionHref = null, ?string $actionLabel = null, ?string $hint = null): string
+    {
+        $html = '<div class="empty-state"><div class="empty-icon">' . Icon::svg($icon) . '</div>'
+            . '<p class="empty-title">' . self::e($text) . '</p>';
+        if ($hint !== null && $hint !== '') {
+            $html .= '<p class="empty-hint">' . self::e($hint) . '</p>';
+        }
+        if ($actionHref !== null && $actionLabel !== null) {
+            $html .= '<a class="btn btn-primary" href="' . self::e($actionHref) . '">' . Icon::svg('plus') . ' ' . self::e($actionLabel) . '</a>';
+        }
+        return $html . '</div>';
+    }
+
+    /** Сумма для поля с маской денег (data-money): «1 250 000», пусто для нуля, если $blankZero. */
+    public static function moneyInput($value, bool $blankZero = false): string
+    {
+        $v = (float) $value;
+        if ($blankZero && abs($v) < 0.005) {
+            return '';
+        }
+        $dec = abs($v - round($v)) >= 0.005 ? 2 : 0;
+        return number_format($v, $dec, ',', ' ');
+    }
+
     /** Форматирование денежной суммы: 1234567 -> "1 234 567 сум" (или "so'm" на узбекском) */
     public static function money($value): string
     {

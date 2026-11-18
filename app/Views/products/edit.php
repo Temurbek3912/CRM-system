@@ -45,11 +45,11 @@ use App\Core\View;
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
                 <div class="field">
                     <label for="purchase_price"><?= t('products.purchase_price') ?></label>
-                    <input type="number" id="purchase_price" name="purchase_price" min="0" step="any" value="<?= (float)$product['purchase_price'] ?>">
+                    <input type="text" inputmode="decimal" data-money id="purchase_price" name="purchase_price" value="<?= \App\Core\View::moneyInput($product['purchase_price']) ?>">
                 </div>
                 <div class="field">
                     <label for="sale_price"><?= t('products.sale_price') ?></label>
-                    <input type="number" id="sale_price" name="sale_price" min="0" step="any" required value="<?= (float)$product['sale_price'] ?>">
+                    <input type="text" inputmode="decimal" data-money data-money-min="0.01" id="sale_price" name="sale_price" required value="<?= \App\Core\View::moneyInput($product['sale_price']) ?>">
                 </div>
             </div>
 
