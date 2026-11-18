@@ -10,6 +10,7 @@ use App\Core\View;
 <head>
     <meta charset="utf-8">
     <title><?= t('products.label_title') ?> — <?= View::e($product['model']) ?></title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png">
     <link rel="stylesheet" href="/assets/css/app.css">
     <style>
         body { padding:24px; background:#f0f0f0; }

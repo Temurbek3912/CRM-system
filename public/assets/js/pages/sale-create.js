@@ -12,7 +12,7 @@
     // Кассир продаёт только по цене из карточки (сервер это тоже проверяет): поле цены — только для чтения.
     var CAN_CHANGE_PRICE = !!D.canChangePrice;
 
-    var fmt = function (v) { return Math.round(v).toLocaleString('ru-RU') + ' ' + CURRENCY; };
+    var fmt = function (v) { return (window.QP && QP.formatMoney ? QP.formatMoney(Math.round(v)) : Math.round(v).toLocaleString('ru-RU')) + ' ' + CURRENCY; };
 
     // Названия товаров и клиентов приходят из базы (их вводили сотрудники) и
     // вставляются в innerHTML — экранируем на всякий случай, чтобы символы
@@ -157,6 +157,12 @@
     productSearch.addEventListener('focus', function () {
         runProductSearch(productSearch.value.trim(), renderProductDropdown);
     });
+    // Клик по полю, которое уже в фокусе (список закрыли Escape или выбором товара), — открыть список снова.
+    productSearch.addEventListener('click', function () {
+        if (document.activeElement === productSearch && productResults.style.display !== 'block') {
+            runProductSearch(productSearch.value.trim(), renderProductDropdown);
+        }
+    });
 
     // Сканер штрихкодов работает как быстрая клавиатура: печатает код и сразу
     // жмёт Enter. Ловим это и добавляем товар в корзину мгновенно — кассиру
@@ -196,27 +202,35 @@
         renderCart();
     }
 
+    function parseMoney(v) { return window.QP && QP.parseMoney ? QP.parseMoney(v) : (Number(String(v).replace(/\s/g, '').replace(',', '.')) || 0); }
+    function tpl(s, vars) { return String(s || '').replace(/\{(\w+)\}/g, function (m, k) { return vars[k] != null ? vars[k] : m; }); }
+
     function renderCart() {
         var body = document.getElementById('cartBody');
         body.innerHTML = '';
         if (!cart.length) {
-            body.innerHTML = '<tr id="cartEmptyRow" class="stack-note"><td colspan="6" style="color:var(--ink-secondary);">' + MSG.emptyCart + '</td></tr>';
+            body.innerHTML = '<tr id="cartEmptyRow" class="stack-note"><td colspan="6">' + esc(MSG.emptyCart) + '</td></tr>';
         }
-        var total = 0, cashTotal = 0, creditTotal = 0;
+        var total = 0, cashTotal = 0, creditTotal = 0, pieces = 0;
         cart.forEach(function (item, idx) {
             var lineTotal = item.quantity * item.unit_price;
             total += lineTotal;
+            pieces += item.quantity;
             if (item.payment_method === 'installment') { creditTotal += lineTotal; } else { cashTotal += lineTotal; }
 
             var tr = document.createElement('tr');
             if (idx === lastTouchedIdx) { tr.className = 'just-added'; }
             tr.innerHTML =
-                '<td>' + esc(item.model) + '</td>' +
-                '<td><input type="number" min="1" max="' + item.stock + '" value="' + item.quantity + '" data-idx="' + idx + '" class="qtyInput" aria-label="' + escAttr(MSG.qty + ': ' + item.model) + '" style="padding:6px;"></td>' +
-                '<td><input type="number" min="0" step="any" value="' + item.unit_price + '" data-idx="' + idx + '" class="priceInput" aria-label="' + escAttr(MSG.price + ': ' + item.model) + '"' + (CAN_CHANGE_PRICE ? '' : ' readonly tabindex="-1" title="' + escAttr(MSG.priceLocked) + '"') + ' style="padding:6px;"></td>' +
-                '<td>' + fmt(lineTotal) + '</td>' +
-                '<td style="text-align:center;"><input type="checkbox" data-idx="' + idx + '" class="creditCheck" aria-label="' + escAttr(MSG.onCredit + ': ' + item.model) + '" ' + (item.payment_method === 'installment' ? 'checked' : '') + '></td>' +
-                '<td><button type="button" class="btn btn-ghost" data-idx="' + idx + '" title="' + escAttr(MSG.remove) + '" aria-label="' + escAttr(MSG.remove + ': ' + item.model) + '" style="padding:4px 10px; color:var(--danger);">' + TRASH_ICON + '</button></td>';
+                '<td><strong>' + esc(item.model) + '</strong><span class="sub">' + esc(tpl(MSG.inStock, { count: item.stock })) + '</span></td>' +
+                '<td class="num"><input type="number" min="0" step="any" value="' + item.unit_price + '" data-idx="' + idx + '" class="priceInput" aria-label="' + escAttr(MSG.price + ': ' + item.model) + '"' + (CAN_CHANGE_PRICE ? '' : ' readonly tabindex="-1" title="' + escAttr(MSG.priceLocked) + '"') + '></td>' +
+                '<td><span class="stepper">' +
+                    '<button type="button" class="qtyStep" data-idx="' + idx + '" data-d="-1" aria-label="' + escAttr(MSG.less + ': ' + item.model) + '"' + (item.quantity <= 1 ? ' disabled' : '') + '>−</button>' +
+                    '<input type="number" min="1" max="' + item.stock + '" value="' + item.quantity + '" data-idx="' + idx + '" class="qtyInput" aria-label="' + escAttr(MSG.qty + ': ' + item.model) + '">' +
+                    '<button type="button" class="qtyStep" data-idx="' + idx + '" data-d="1" aria-label="' + escAttr(MSG.more + ': ' + item.model) + '"' + (item.quantity >= item.stock ? ' disabled' : '') + '>+</button>' +
+                '</span></td>' +
+                '<td class="num"><strong>' + fmt(lineTotal) + '</strong></td>' +
+                '<td><label class="credit-toggle"><input type="checkbox" data-idx="' + idx + '" class="creditCheck" aria-label="' + escAttr(MSG.onCredit + ': ' + item.model) + '" ' + (item.payment_method === 'installment' ? 'checked' : '') + '> <span aria-hidden="true">' + esc(MSG.onCredit) + '</span></label></td>' +
+                '<td><button type="button" class="btn btn-ghost cart-remove" data-idx="' + idx + '" title="' + escAttr(MSG.remove) + '" aria-label="' + escAttr(MSG.remove + ': ' + item.model) + '">' + TRASH_ICON + '</button></td>';
             body.appendChild(tr);
         });
 
@@ -226,6 +240,16 @@
                 var v = Math.max(1, Math.min(Number(el.value) || 1, cart[idx].stock));
                 cart[idx].quantity = v;
                 renderCart();
+            });
+        });
+        body.querySelectorAll('.qtyStep').forEach(function (el) {
+            el.addEventListener('click', function () {
+                var idx = Number(el.dataset.idx);
+                var v = cart[idx].quantity + Number(el.dataset.d);
+                cart[idx].quantity = Math.max(1, Math.min(v, cart[idx].stock));
+                renderCart();
+                var again = document.querySelector('.qtyStep[data-idx="' + idx + '"][data-d="' + el.dataset.d + '"]');
+                if (again && !again.disabled) { again.focus(); }
             });
         });
         body.querySelectorAll('.priceInput').forEach(function (el) {
@@ -242,27 +266,32 @@
                 renderCart();
             });
         });
-        body.querySelectorAll('button[data-idx]').forEach(function (el) {
+        body.querySelectorAll('button.cart-remove').forEach(function (el) {
             el.addEventListener('click', function () {
                 cart.splice(Number(el.dataset.idx), 1);
                 lastTouchedIdx = null;
                 renderCart();
+                productSearch.focus();
             });
         });
 
         lastTouchedIdx = null; // подсветка должна сработать один раз, не при каждой перерисовке
 
+        document.getElementById('itemsCount').textContent = '(' + pieces + ')';
+        document.getElementById('subtotalPreview').textContent = fmt(total);
         document.getElementById('totalPreview').textContent = fmt(total);
+        document.getElementById('saleSubmit').disabled = !cart.length;
 
         var splitBox = document.getElementById('splitPreview');
         var installmentFields = document.getElementById('installmentFields');
         var noCreditNote = document.getElementById('noCreditNote');
         var cashMethodBox = document.getElementById('cashMethodBox');
 
+        var downNow = creditTotal > 0 ? Math.min(parseMoney(document.getElementById('down_payment').value), creditTotal) : 0;
         if (creditTotal > 0) {
             splitBox.style.display = 'block';
-            document.getElementById('cashPreview').textContent = fmt(cashTotal);
-            document.getElementById('creditPreview').textContent = fmt(creditTotal);
+            document.getElementById('cashPreview').textContent = fmt(cashTotal + downNow);
+            document.getElementById('creditPreview').textContent = fmt(creditTotal - downNow);
             installmentFields.style.display = 'block';
             noCreditNote.style.display = 'none';
         } else {
@@ -271,13 +300,38 @@
             noCreditNote.style.display = 'block';
         }
 
-        // "Наличные/Карта" нужен, если хоть что-то оплачивается прямо сейчас —
-        // либо наличная часть корзины, либо первый взнос по рассрочке.
-        var downNow = creditTotal > 0 ? (Number(document.getElementById('down_payment').value) || 0) : 0;
-        cashMethodBox.style.display = (cashTotal > 0 || downNow > 0) ? 'block' : 'none';
-
+        // Блок «Оплата сейчас» нужен, если хоть что-то оплачивается прямо сейчас — наличная часть или первый взнос.
+        nowAmount = cashTotal + downNow;
+        cashMethodBox.style.display = nowAmount > 0 ? 'block' : 'none';
+        document.getElementById('nowPreview').textContent = fmt(nowAmount);
+        updateChange();
         updateMonthlyPreview(creditTotal);
     }
+
+    // ---------- Получено / сдача (только подсказка кассиру, на сервер не уходит) ----------
+    var nowAmount = 0;
+    var receivedInput = document.getElementById('receivedInput');
+    function updateChange() {
+        var box = document.getElementById('changeBox');
+        var shortEl = document.getElementById('shortPreview');
+        var method = (document.querySelector('input[name=cash_payment_method]:checked') || {}).value;
+        document.getElementById('receivedBox').hidden = method === 'card';
+        var got = parseMoney(receivedInput.value);
+        if (!receivedInput.value || method === 'card' || nowAmount <= 0) { box.hidden = true; shortEl.hidden = true; return; }
+        if (got >= nowAmount) {
+            box.hidden = false; shortEl.hidden = true;
+            document.getElementById('changePreview').textContent = fmt(got - nowAmount);
+        } else {
+            box.hidden = true; shortEl.hidden = false;
+            shortEl.textContent = tpl(MSG.short, { amount: fmt(nowAmount - got) });
+        }
+    }
+    receivedInput.addEventListener('input', updateChange);
+    document.getElementById('cashMethodBox').addEventListener('change', function (e) {
+        if (e.target.name !== 'cash_payment_method') { return; }
+        this.querySelectorAll('.segmented label').forEach(function (l) { l.classList.toggle('active', l.querySelector('input').checked); });
+        updateChange();
+    });
 
     // ---------- Поиск клиента ----------
     var clientSearch = document.getElementById('clientSearch');
@@ -287,6 +341,29 @@
     clientSearch.addEventListener('keydown', function (e) {
         if (e.key === 'Enter') e.preventDefault(); // не даём случайно отправить всю форму продажи
     });
+
+    function selectClient(c) {
+        selectedClient = c;
+        document.getElementById('clientIdInput').value = c.id;
+        var debt = Number(c.debt) || 0;
+        var badge = debt > 0 ? '<span class="badge ' + (Number(c.overdue) > 0 ? 'danger' : 'warning') + '">' + esc(MSG.debt) + ' ' + esc(fmt(debt)) + (Number(c.overdue) > 0 ? ' · ' + esc(MSG.overdue) : '') + '</span>' : '';
+        document.getElementById('selectedClient').innerHTML =
+            '<div class="client-chip"><span class="client-chip-av" aria-hidden="true">' + esc(String(c.full_name || '?').charAt(0)) + '</span>' +
+            '<div class="client-chip-main"><strong>' + esc(c.full_name) + '</strong><small>' + esc(c.phone1 || '') + '</small>' + badge + '</div>' +
+            '<a href="#" id="clearClient">' + esc(MSG.changeLink) + '</a></div>';
+        document.getElementById('clientSearchBox').hidden = true;
+        document.getElementById('clearClient').addEventListener('click', function (e) {
+            e.preventDefault();
+            clearClient();
+            clientSearch.focus();
+        });
+    }
+    function clearClient() {
+        selectedClient = null;
+        document.getElementById('clientIdInput').value = '';
+        document.getElementById('selectedClient').innerHTML = '';
+        document.getElementById('clientSearchBox').hidden = false;
+    }
 
     function runClientSearch(q) {
         fetch('/clients/search?q=' + encodeURIComponent(q))
@@ -299,19 +376,10 @@
                 items.forEach(function (c) {
                     var div = document.createElement('div');
                     div.className = 'item';
-                    div.innerHTML = '<div>' + esc(c.full_name) + '</div><div class="muted">' + esc(c.phone1) + '</div>';
+                    div.innerHTML = '<div>' + esc(c.full_name) + '</div><div class="muted">' + esc(c.phone1) + (Number(c.debt) > 0 ? ' · ' + esc(MSG.debt) + ' ' + esc(fmt(Number(c.debt))) : '') + '</div>';
                     div.addEventListener('click', function () {
                         onClientInput.cancel();
-                        selectedClient = c;
-                        document.getElementById('clientIdInput').value = c.id;
-                        document.getElementById('selectedClient').innerHTML =
-                            '<span class="badge success">' + esc(c.full_name) + '</span> <a href="#" id="clearClient">' + MSG.changeLink + '</a>';
-                        document.getElementById('clearClient').addEventListener('click', function (e) {
-                            e.preventDefault();
-                            selectedClient = null;
-                            document.getElementById('clientIdInput').value = '';
-                            document.getElementById('selectedClient').innerHTML = '';
-                        });
+                        selectClient(c);
                         clientResults.style.display = 'none';
                         clientSearch.value = '';
                     });
@@ -330,17 +398,40 @@
     clientSearch.addEventListener('focus', function () {
         runClientSearch(clientSearch.value.trim());
     });
+    clientSearch.addEventListener('click', function () {
+        if (document.activeElement === clientSearch && clientResults.style.display !== 'block') {
+            runClientSearch(clientSearch.value.trim());
+        }
+    });
 
     // ---------- Рассрочка (поля показываются/скрываются из renderCart()) ----------
-    document.getElementById('months').addEventListener('input', function () { renderCart(); });
+    var monthsInput = document.getElementById('months');
+    function syncMonthChips() {
+        document.querySelectorAll('.month-chips [data-months]').forEach(function (b) {
+            var on = String(b.dataset.months) === String(monthsInput.value);
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+    }
+    document.querySelectorAll('.month-chips [data-months]').forEach(function (b) {
+        b.addEventListener('click', function () { monthsInput.value = b.dataset.months; syncMonthChips(); renderCart(); });
+    });
+    monthsInput.addEventListener('input', function () { syncMonthChips(); renderCart(); });
     document.getElementById('down_payment').addEventListener('input', function () { renderCart(); });
+    syncMonthChips();
 
     function updateMonthlyPreview(creditTotal) {
         if (!creditTotal) { document.getElementById('monthlyPreview').textContent = '—'; return; }
-        var down = Number(document.getElementById('down_payment').value) || 0;
-        var months = Math.max(1, Number(document.getElementById('months').value) || 1);
+        var down = Math.min(parseMoney(document.getElementById('down_payment').value), creditTotal);
+        var months = Math.max(1, Number(monthsInput.value) || 1);
         var monthly = Math.max(0, Math.round((creditTotal - down) / months));
-        document.getElementById('monthlyPreview').textContent = fmt(monthly);
+        var first = new Date();
+        var day = first.getDate();
+        first.setDate(1);
+        first.setMonth(first.getMonth() + 1);
+        first.setDate(Math.min(day, new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate()));
+        var dd = ('0' + first.getDate()).slice(-2) + '.' + ('0' + (first.getMonth() + 1)).slice(-2) + '.' + first.getFullYear();
+        document.getElementById('monthlyPreview').textContent = '≈ ' + fmt(monthly) + ' · ' + tpl(MSG.firstDue, { date: dd });
     }
 
     // ---------- Отправка формы ----------
@@ -354,6 +445,7 @@
         if (creditTotal > 0 && !selectedClient) {
             e.preventDefault();
             alert(MSG.needClient);
+            clientSearch.focus();
             return;
         }
         document.getElementById('cartJsonInput').value = JSON.stringify(cart.map(function (i) {
@@ -365,4 +457,21 @@
         if (!e.target.closest('#productSearch') && !e.target.closest('#productResults')) productResults.style.display = 'none';
         if (!e.target.closest('#clientSearch') && !e.target.closest('#clientResults')) clientResults.style.display = 'none';
     });
+
+    // ---------- Горячие клавиши: F2 — товар, F4 — клиент, F9 — оформить ----------
+    document.addEventListener('keydown', function (e) {
+        if (e.ctrlKey || e.altKey || e.metaKey) { return; }
+        if (document.querySelector('.modal-backdrop[style*="flex"]')) { return; }   // открыто окно (поиск Ctrl+K и т. п.)
+        if (e.key === 'F2') { e.preventDefault(); productSearch.focus(); productSearch.select(); runProductSearch(productSearch.value.trim(), renderProductDropdown); }
+        else if (e.key === 'F4') { e.preventDefault(); if (selectedClient) { clearClient(); } clientSearch.focus(); }
+        else if (e.key === 'F9') {
+            e.preventDefault();
+            var btn = document.getElementById('saleSubmit');
+            if (!btn.disabled) { document.getElementById('saleForm').requestSubmit ? document.getElementById('saleForm').requestSubmit(btn) : btn.click(); }
+        }
+    });
+
+    // Клиент из адреса (/sales/create?client=ID — кнопка «Новая продажа» в карточке клиента).
+    if (D.initialClient) { selectClient(D.initialClient); }
+    renderCart();
 })();

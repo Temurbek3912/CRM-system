@@ -38,7 +38,17 @@ class SaleController
     public function create(): void
     {
         Auth::requireLogin();
-        View::render('sales/create', ['errors' => []]);
+        // «Новая продажа» из карточки клиента: /sales/create?client=ID — клиент сразу выбран.
+        $initialClient = null;
+        $cid = (int) ($_GET['client'] ?? 0);
+        if ($cid > 0) {
+            $stmt = Database::connection()->prepare(
+                'SELECT c.id, c.full_name, c.phone1, ' . ClientController::DEBT_COLUMNS . ' FROM clients c WHERE c.id = :id AND c.branch_id = :b'
+            );
+            $stmt->execute(['id' => $cid, 'b' => Auth::branchId()]);
+            $initialClient = $stmt->fetch(\PDO::FETCH_ASSOC) ?: null;
+        }
+        View::render('sales/create', ['errors' => [], 'initialClient' => $initialClient]);
     }
 
     public function store(): void

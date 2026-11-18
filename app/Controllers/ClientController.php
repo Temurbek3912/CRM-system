@@ -441,6 +441,15 @@ class ClientController
     }
 
     /** JSON-поиск клиента "на лету" — используется в форме оформления продажи. */
+    /** Долг клиента и просроченная часть — для поиска на кассе (чип клиента в «Новой продаже»). Алиас таблицы клиентов — c. */
+    public const DEBT_COLUMNS = "
+        COALESCE((SELECT SUM(GREATEST(ip.total_amount - COALESCE((SELECT SUM(p.amount) FROM installment_payments p WHERE p.plan_id = ip.id), 0), 0))
+                  FROM installment_plans ip WHERE ip.client_id = c.id AND ip.status IN ('active','overdue')), 0) AS debt,
+        COALESCE((SELECT SUM(sch.amount_due - sch.amount_paid) FROM installment_schedule sch
+                  JOIN installment_plans ip2 ON ip2.id = sch.plan_id
+                  WHERE ip2.client_id = c.id AND ip2.status IN ('active','overdue')
+                    AND sch.due_date < CURDATE() AND sch.amount_paid + 0.005 < sch.amount_due), 0) AS overdue";
+
     public function search(): void
     {
         Auth::requireLogin();
@@ -454,9 +463,9 @@ class ClientController
             // открыть выпадающий список и выбрать клиента, даже ничего не
             // печатая (а не только искать по буквам).
             $stmt = $db->prepare(
-                'SELECT id, full_name, phone1 FROM clients
-                 WHERE branch_id = :b
-                 ORDER BY full_name LIMIT 8'
+                'SELECT c.id, c.full_name, c.phone1, ' . self::DEBT_COLUMNS . ' FROM clients c
+                 WHERE c.branch_id = :b
+                 ORDER BY c.full_name LIMIT 8'
             );
             $stmt->execute(['b' => Auth::branchId()]);
             echo json_encode($stmt->fetchAll(), JSON_UNESCAPED_UNICODE);
@@ -464,9 +473,9 @@ class ClientController
         }
 
         $stmt = $db->prepare(
-            'SELECT id, full_name, phone1 FROM clients
-             WHERE branch_id = :b AND (full_name LIKE :q OR phone1 LIKE :q2)
-             ORDER BY full_name LIMIT 8'
+            'SELECT c.id, c.full_name, c.phone1, ' . self::DEBT_COLUMNS . ' FROM clients c
+             WHERE c.branch_id = :b AND (c.full_name LIKE :q OR c.phone1 LIKE :q2)
+             ORDER BY c.full_name LIMIT 8'
         );
         $stmt->execute(['b' => Auth::branchId(), 'q' => '%' . $q . '%', 'q2' => '%' . $q . '%']);
         echo json_encode($stmt->fetchAll(), JSON_UNESCAPED_UNICODE);

@@ -3,6 +3,7 @@
     <!doctype html><html lang="<?= I18n::lang() ?>"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= t('errors.not_found') ?> — Made in Moda</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png">
     <link rel="stylesheet" href="/assets/css/app.css"></head>
     <body style="display:flex;align-items:center;justify-content:center;min-height:100vh;background:var(--paper);">
     <div style="text-align:center;">

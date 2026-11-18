@@ -13,6 +13,7 @@ use App\Core\View;
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= t('sales.receipt') ?> <?= View::e($sale['receipt_number']) ?></title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png">
     <link rel="stylesheet" href="/assets/css/app.css">
     <style>
         body { display:flex; justify-content:center; padding:24px; background:var(--paper); }
