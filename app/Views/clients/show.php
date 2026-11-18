@@ -9,6 +9,8 @@ use App\Core\View;
 /** @var array $schedules */
 /** @var array $paymentsByPlan */
 /** @var array $summary */
+/** @var array $rating */
+/** @var float|null $creditLimit */
 /** @var array $events */
 /** @var array $openPlans */
 /** @var bool $telegramReady */
@@ -40,6 +42,7 @@ $hasTelegram = $telegramReady && !empty($client['telegram_chat_id']);
             <?php if ($client['phone2']): ?><a href="tel:<?= View::e(preg_replace('/[^\d+]/', '', $client['phone2'])) ?>" class="tel-link"><?= View::e($client['phone2']) ?></a><?php endif; ?>
             <span class="muted">#<?= $cid ?></span>
             <?php if ($summary['overdue'] > 0): ?><span class="badge danger"><?= t('status.overdue') ?></span><?php endif; ?>
+            <?= View::gradeBadge($rating) ?>
             <?php if ($hasTelegram): ?><span class="badge plum">Telegram</span><?php endif; ?>
         </div>
     </div>
@@ -81,6 +84,9 @@ $hasTelegram = $telegramReady && !empty($client['telegram_chat_id']);
     <div class="metric-card">
         <div class="label"><?= Icon::svg('wallet') ?> <?= t('clients.sum_remaining') ?></div>
         <div class="value"><?= View::money($summary['remaining']) ?></div>
+        <?php if ($creditLimit !== null): ?>
+            <div class="metric-sub<?= $summary['remaining'] > $creditLimit ? ' danger' : '' ?>"><?= t('rating.limit_of', ['limit' => View::money($creditLimit)]) ?></div>
+        <?php endif; ?>
     </div>
     <div class="metric-card">
         <div class="label"><?= Icon::svg('alert') ?> <?= t('debts.metric_overdue') ?></div>

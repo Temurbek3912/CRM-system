@@ -1382,5 +1382,15 @@ table.data.stack-sm.is-stacked td .action-menu .menu a { display: flex; }
   .z-report details { display: block; }
 }
 .shift-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.shift-banner > svg { flex: 0 0 auto; }
 .shift-banner > span { flex: 1 1 240px; }
-.shift-banner-input { width: 140px; }
+.shift-banner .shift-banner-input { width: 150px; flex: 0 0 150px; padding-top: 6px; padding-bottom: 6px; }
+
+/* ---------- Надёжность клиента и лимит долга (этап 4.2) ---------- */
+.badge.grade { font-weight: 800; min-width: 1.6em; text-align: center; cursor: help; }
+.badge.grade-a { background: var(--success-bg); color: var(--success); }
+.badge.grade-b { background: var(--warning-bg); color: var(--warning); }
+.badge.grade-c { background: var(--danger-bg); color: var(--danger); }
+.badge.grade-d { background: var(--danger); color: #fff; }
+.pos-limit-warn { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--danger-bg); color: var(--danger); font-size: 13px; font-weight: 600; }
+.settings-shop { max-width: 560px; }

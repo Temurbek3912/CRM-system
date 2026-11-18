@@ -17,13 +17,15 @@ final class SaleService
     /**
      * @param array{
      *   branch_id:int, user_id:int, client_id:?int, cart:array, months:int, down_payment:float,
-     *   cash_method:string, can_change_price:bool
+     *   cash_method:string, can_change_price:bool, can_exceed_limit?:bool, default_credit_limit?:?float
      * } $in
      *   cart — строки из формы: product_id, quantity, unit_price (необязательно), payment_method ('cash'|'installment').
      *   can_change_price — можно ли продать не по цене из карточки товара (кассиру нельзя — решение владельца).
+     *   can_exceed_limit — можно ли продать в долг сверх лимита клиента (кассиру нельзя); default_credit_limit — общий лимит.
      *
      * @return array{sale_id:int, receipt:string, total:float, profit:float, type:string, credit:float, plan_id:?int,
-     *               price_changes: array<int, array{product_id:int, model:string, from:float, to:float}>}
+     *               price_changes: array<int, array{product_id:int, model:string, from:float, to:float}>,
+     *               over_limit: ?array{limit:float, debt_after:float}}
      * @throws FinanceException
      */
     public function create(array $in): array
@@ -110,6 +112,26 @@ final class SaleService
             $downPayment = 0.0;
         }
 
+        // Лимит долга (этап 4.2): кассиру сверх лимита нельзя, менеджеру и владельцу можно — продажа помечается.
+        $overLimit = null;
+        if ($creditTotal > 0 && $clientId) {
+            $risk = new ClientRisk($this->db);
+            $default = isset($in['default_credit_limit']) && $in['default_credit_limit'] !== null ? (float) $in['default_credit_limit'] : null;
+            $limit = $risk->limitFor($clientId, $default);
+            if ($limit !== null) {
+                $debtAfter = Amount::round($risk->debt($clientId) + $creditTotal - $downPayment);
+                if ($debtAfter > $limit + Amount::EPS) {
+                    if (empty($in['can_exceed_limit'])) {
+                        throw new FinanceException('err.sale_over_limit', [
+                            'limit' => number_format($limit, 0, '.', ' '),
+                            'debt'  => number_format($debtAfter, 0, '.', ' '),
+                        ]);
+                    }
+                    $overLimit = ['limit' => $limit, 'debt_after' => $debtAfter];
+                }
+            }
+        }
+
         $saleType = $creditTotal > 0 ? ($cashTotal > 0 ? 'mixed' : 'installment') : 'cash';
         $cash = new CashLedger($this->db);
 
@@ -180,7 +202,7 @@ final class SaleService
 
         return [
             'sale_id' => $saleId, 'receipt' => $receipt, 'total' => $total, 'profit' => $profit, 'type' => $saleType,
-            'credit' => $creditTotal, 'plan_id' => $planId, 'price_changes' => $priceChanges,
+            'credit' => $creditTotal, 'plan_id' => $planId, 'price_changes' => $priceChanges, 'over_limit' => $overLimit,
         ];
     }
 }

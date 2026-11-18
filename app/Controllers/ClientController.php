@@ -8,10 +8,12 @@ use App\Core\Csrf;
 use App\Core\Database;
 use App\Core\DebtMaintenance;
 use App\Core\I18n;
+use App\Core\Money;
 use App\Core\ReminderService;
 use App\Core\TelegramNotifier;
 use App\Core\Upload;
 use App\Core\View;
+use App\Services\ClientRisk;
 use App\Services\DebtService;
 
 class ClientController
@@ -306,6 +308,10 @@ class ClientController
             'plans'          => $plansData,
             'paymentsByPlan' => $paymentsByPlan,
             'summary'        => $summary,
+            // Надёжность и лимит долга (этап 4.2): считаются на лету.
+            'rating'         => (new ClientRisk($db))->rating($id),
+            'creditLimit'    => ClientRisk::effectiveLimit($client['credit_limit'] ?? null, SaleController::defaultCreditLimit()),
+            'ownLimit'       => $client['credit_limit'] ?? null,
             'events'         => $events,
             'openPlans'      => $openPlans,
             'telegramReady'  => TelegramNotifier::isConfigured(TelegramNotifier::CLIENT),
@@ -423,6 +429,17 @@ class ClientController
 
         Activity::log('update', 'client', $id);
 
+        // Лимит долга (этап 4.2) — только владелец и менеджер; пусто — общий лимит, 0 — без лимита.
+        if (Auth::can('clients.credit_limit') && array_key_exists('credit_limit', $_POST)) {
+            $raw = trim((string) $_POST['credit_limit']);
+            $limit = $raw === '' ? null : max(0.0, Money::parse($raw));
+            $old = $client['credit_limit'] ?? null;
+            if (($old === null) !== ($limit === null) || ($limit !== null && abs((float) $old - $limit) >= 0.005)) {
+                $db->prepare('UPDATE clients SET credit_limit = :l WHERE id = :id')->execute(['l' => $limit, 'id' => $id]);
+                Activity::log('client.credit_limit', 'client', $id, 'limit=' . ($limit === null ? 'default' : $limit));
+            }
+        }
+
         header('Location: /clients/' . $id);
         exit;
     }
@@ -473,7 +490,30 @@ class ClientController
         COALESCE((SELECT SUM(sch.amount_due - sch.amount_paid) FROM installment_schedule sch
                   JOIN installment_plans ip2 ON ip2.id = sch.plan_id
                   WHERE ip2.client_id = c.id AND ip2.status IN ('active','overdue')
-                    AND sch.due_date < CURDATE() AND sch.amount_paid + 0.005 < sch.amount_due), 0) AS overdue";
+                    AND sch.due_date < CURDATE() AND sch.amount_paid + 0.005 < sch.amount_due), 0) AS overdue,
+        c.credit_limit";
+
+    /**
+     * Добавить к строкам клиентов (с DEBT_COLUMNS) надёжность и действующий лимит долга — для кассы (этап 4.2).
+     * Своё поле credit_limit заменяется действующим лимитом (свой или общий; null — без лимита).
+     *
+     * @param list<array<string,mixed>> $rows
+     * @return list<array<string,mixed>>
+     */
+    public static function withRisk(array $rows): array
+    {
+        if (!$rows) {
+            return $rows;
+        }
+        $ratings = (new ClientRisk(Database::connection()))->ratings(array_column($rows, 'id'));
+        $default = SaleController::defaultCreditLimit();
+        foreach ($rows as &$r) {
+            $r['grade'] = $ratings[(int) $r['id']]['grade'] ?? null;
+            $r['credit_limit'] = ClientRisk::effectiveLimit($r['credit_limit'] ?? null, $default);
+        }
+        unset($r);
+        return $rows;
+    }
 
     public function search(): void
     {
@@ -493,7 +533,7 @@ class ClientController
                  ORDER BY c.full_name LIMIT 8'
             );
             $stmt->execute(['b' => Auth::branchId()]);
-            echo json_encode($stmt->fetchAll(), JSON_UNESCAPED_UNICODE);
+            echo json_encode(self::withRisk($stmt->fetchAll()), JSON_UNESCAPED_UNICODE);
             return;
         }
 
@@ -503,6 +543,6 @@ class ClientController
              ORDER BY c.full_name LIMIT 8'
         );
         $stmt->execute(['b' => Auth::branchId(), 'q' => '%' . $q . '%', 'q2' => '%' . $q . '%']);
-        echo json_encode($stmt->fetchAll(), JSON_UNESCAPED_UNICODE);
+        echo json_encode(self::withRisk($stmt->fetchAll()), JSON_UNESCAPED_UNICODE);
     }
 }

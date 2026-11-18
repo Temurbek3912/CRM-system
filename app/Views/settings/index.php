@@ -21,6 +21,7 @@ use App\Core\View;
 /** @var string $healthPhpVersion */
 /** @var bool $healthCurl */
 /** @var string $staffBotLang */
+/** @var float $creditLimitDefault */
 
 $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cashier' => t('role.cashier')];
 ?>
@@ -30,6 +31,7 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
     <a href="#" data-tab="profile" class="active"><?= t('settings.tab_profile') ?></a>
     <?php if ($isOwner): ?><a href="#" data-tab="staff"><?= t('settings.tab_staff') ?></a><?php endif; ?>
     <a href="#" data-tab="notify"><?= t('settings.tab_notify') ?></a>
+    <?php if ($isOwner): ?><a href="#" data-tab="shop"><?= t('settings.tab_shop') ?></a><?php endif; ?>
     <?php if ($isOwner): ?><a href="#" data-tab="backup"><?= t('settings.tab_backup') ?></a><?php endif; ?>
     <a href="#" data-tab="system"><?= t('settings.tab_system') ?></a>
 </div>
@@ -374,6 +376,22 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
             <?php endif; ?>
         </div>
     </div>
+</div>
+<?php endif; ?>
+
+<?php if ($isOwner): ?>
+<div data-tab-panel="shop" style="display:none;">
+    <form method="post" action="/settings/shop" class="card settings-shop">
+        <?= Csrf::field() ?>
+        <div class="section-title"><?= t('settings.shop_credit') ?></div>
+        <div class="field">
+            <label for="creditLimitDefault"><?= t('rating.default_limit') ?></label>
+            <input type="text" inputmode="decimal" data-money id="creditLimitDefault" name="credit_limit_default" value="<?= View::e(View::moneyInput($creditLimitDefault, true)) ?>">
+            <p class="field-hint"><?= t('rating.default_limit_hint') ?></p>
+        </div>
+        <p class="field-hint"><?= t('rating.explain') ?></p>
+        <button type="submit" class="btn btn-primary"><?= Icon::svg('check') ?> <?= t('common.save') ?></button>
+    </form>
 </div>
 <?php endif; ?>
 

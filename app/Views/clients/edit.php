@@ -1,4 +1,5 @@
 <?php
+use App\Core\Auth;
 use App\Core\Csrf;
 use App\Core\Icon;
 use App\Core\View;
@@ -79,6 +80,15 @@ use App\Core\View;
             <label for="note"><?= t('clients.note') ?></label>
             <textarea id="note" name="note" rows="2"><?= View::e($client['note']) ?></textarea>
         </div>
+
+        <?php if (Auth::can('clients.credit_limit')): ?>
+        <div class="field">
+            <label for="creditLimit"><?= t('rating.limit_field') ?></label>
+            <input type="text" inputmode="decimal" data-money id="creditLimit" name="credit_limit"
+                   value="<?= ($client['credit_limit'] ?? null) === null || $client['credit_limit'] === '' ? '' : View::e(View::moneyInput($client['credit_limit'])) ?>">
+            <p class="field-hint"><?= t('rating.limit_field_hint') ?></p>
+        </div>
+        <?php endif; ?>
 
         <button type="submit" class="btn btn-primary btn-lg"><?= Icon::svg('check') ?> <?= t('common.save') ?></button>
         <a href="/clients/<?= (int)$client['id'] ?>" class="btn btn-ghost"><?= t('common.cancel') ?></a>

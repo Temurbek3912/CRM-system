@@ -63,6 +63,7 @@ $initialClient = $initialClient ?? null;
                 <div id="splitPreview" style="display:none;">
                     <div class="pos-line"><span><?= t('sales.pay_now') ?></span><span id="cashPreview">0 <?= t('common.currency') ?></span></div>
                     <div class="pos-line"><span><?= t('sales.on_credit_short') ?></span><span id="creditPreview">0 <?= t('common.currency') ?></span></div>
+                    <p class="pos-limit-warn" id="limitWarning" role="status" hidden></p>
                 </div>
             </section>
 
@@ -136,6 +137,11 @@ $initialClient = $initialClient ?? null;
         'overdue'     => t('status.overdue'),
         'short'       => t('sales.short', ['amount' => '{amount}']),
         'firstDue'    => t('sales.first_due', ['date' => '{date}']),
+        'limit'       => t('rating.limit_short', ['limit' => '{limit}']),
+        'overLimit'   => \App\Core\Auth::can('sales.exceed_limit')
+            ? t('rating.over_limit_manager', ['debt' => '{debt}', 'limit' => '{limit}'])
+            : t('rating.over_limit_cashier', ['debt' => '{debt}', 'limit' => '{limit}']),
+        'gradeTitle'  => t('rating.label'),
     ],
 ]) ?>
 <script src="/assets/js/pages/sale-create.js"></script>

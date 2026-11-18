@@ -46,7 +46,7 @@ class SaleController
                 'SELECT c.id, c.full_name, c.phone1, ' . ClientController::DEBT_COLUMNS . ' FROM clients c WHERE c.id = :id AND c.branch_id = :b'
             );
             $stmt->execute(['id' => $cid, 'b' => Auth::branchId()]);
-            $initialClient = $stmt->fetch(\PDO::FETCH_ASSOC) ?: null;
+            $initialClient = ClientController::withRisk(array_filter([$stmt->fetch(\PDO::FETCH_ASSOC)]))[0] ?? null;
         }
         View::render('sales/create', ['errors' => [], 'initialClient' => $initialClient]);
     }
@@ -78,6 +78,9 @@ class SaleController
                 'cash_method'      => ($_POST['cash_payment_method'] ?? 'cash') === 'card' ? 'card' : 'cash',
                 // Кассир продаёт только по цене из карточки товара (решение владельца, 17.11.2026).
                 'can_change_price' => Auth::can('sales.change_price'),
+                // Лимит долга (этап 4.2): кассиру сверх лимита нельзя, менеджеру и владельцу — можно, с записью в журнал.
+                'can_exceed_limit'     => Auth::can('sales.exceed_limit'),
+                'default_credit_limit' => self::defaultCreditLimit(),
             ]);
         } catch (FinanceException $e) {
             View::render('sales/create', ['errors' => [$e->message()]]);
@@ -93,9 +96,19 @@ class SaleController
         foreach ($result['price_changes'] as $change) {
             Activity::log('price_change', 'sale', $saleId, "product={$change['product_id']} ({$change['model']}): {$change['from']} → {$change['to']}");
         }
+        if ($result['over_limit']) {
+            Activity::log('sale.over_limit', 'sale', $saleId, "limit={$result['over_limit']['limit']} debt_after={$result['over_limit']['debt_after']}");
+        }
 
         header('Location: /sales/' . $saleId . '/receipt');
         exit;
+    }
+
+    /** Общий лимит долга из настроек (Настройки → Клиенты); пусто или 0 — без лимита. */
+    public static function defaultCreditLimit(): ?float
+    {
+        $v = (float) (\App\Core\Settings::get('credit_limit_default') ?? 0);
+        return $v > 0 ? $v : null;
     }
 
     /**

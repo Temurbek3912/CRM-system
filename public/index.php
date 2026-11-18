@@ -232,6 +232,7 @@ $router->get('/settings/backup.sql', [$settings, 'backup']);
 $router->post('/settings/restore', [$settings, 'restore']);
 $router->post('/settings/restore/rollback', [$settings, 'rollbackRestore']);
 $router->post('/settings/backup-cloud', [$settings, 'saveCloudBackup']);
+$router->post('/settings/shop', [$settings, 'saveShop']);
 $router->post('/settings/backup-cloud/run', [$settings, 'runCloudBackupNow']);
 $router->post('/settings/telegram/client', [$settings, 'saveTelegramClient']);
 $router->post('/settings/telegram/client/check', [$settings, 'checkClientBotNow']);

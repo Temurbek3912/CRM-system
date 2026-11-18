@@ -81,7 +81,9 @@ class DebtController
         );
         $stmt->execute($params);
 
-        View::render('debts/index', ['plans' => $stmt->fetchAll(), 'filter' => $filter, 'q' => $q, 'totals' => $totals]);
+        $plans = $stmt->fetchAll();
+        $ratings = (new \App\Services\ClientRisk($db))->ratings(array_column($plans, 'client_id'));
+        View::render('debts/index', ['plans' => $plans, 'filter' => $filter, 'q' => $q, 'totals' => $totals, 'ratings' => $ratings]);
     }
 
     /** Приём оплаты по конкретному плану рассрочки. */

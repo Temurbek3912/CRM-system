@@ -69,7 +69,25 @@ class SettingsController
             'healthPhpVersion'   => PHP_VERSION,
             'healthCurl'         => function_exists('curl_init'),
             'errors'             => [],
+            'creditLimitDefault' => (float) (Settings::get('credit_limit_default') ?? 0),
         ]);
+    }
+
+    /** Вкладка «Магазин» (этап 4): общий лимит долга и т. п. — только владелец. */
+    public function saveShop(): void
+    {
+        Auth::requirePermission('settings.manage');
+        Csrf::requireValid();
+
+        $limit = max(0.0, \App\Core\Money::parse($_POST['credit_limit_default'] ?? '0'));
+        $old = (float) (Settings::get('credit_limit_default') ?? 0);
+        Settings::set('credit_limit_default', $limit > 0 ? (string) round($limit, 2) : null);
+        if (abs($old - $limit) >= 0.005) {
+            Activity::log('update', 'settings', null, 'credit_limit_default=' . $limit);
+        }
+        $_SESSION['flash_success'] = t('flash.settings_saved');
+        header('Location: /settings?tab=shop');
+        exit;
     }
 
     /** Журнал действий — только владельцу (решение владельца), с фильтрами и постраничным выводом. */

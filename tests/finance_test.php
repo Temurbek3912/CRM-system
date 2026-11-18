@@ -22,6 +22,7 @@ require dirname(__DIR__) . '/app/autoload.php';
 
 use App\Core\Migrator;
 use App\Services\Amount;
+use App\Services\ClientRisk;
 use App\Services\DebtService;
 use App\Services\FinanceException;
 use App\Services\PaymentService;
@@ -318,6 +319,68 @@ $z3 = $sale([['product_id' => 10, 'quantity' => 1, 'payment_method' => 'cash']],
 check('после закрытия движения идут без смены', val($db, 'SELECT shift_id FROM cash_movements WHERE sale_id = ?', [$z3['sale_id']]) === null);
 check('закрытая смена не меняется после новых продаж', $shifts->report($shiftId, 1)['totals'] == $zr['totals']);
 check('история смен: последняя — закрытая', (int) ($shifts->history(1)[0]['id'] ?? 0) === $shiftId);
+
+// =====================================================================================================
+echo "== Лимит долга (этап 4.2)\n";
+$db->exec("INSERT INTO clients (id, branch_id, full_name) VALUES (5, 1, 'Лимитный'), (6, 1, 'Рейтинговый')");
+$risk = new ClientRisk($db, $today);
+$credit = fn(int $client, int $qty, array $extra = []) => $sale([['product_id' => 10, 'quantity' => $qty, 'payment_method' => 'installment']],
+    $extra + ['client_id' => $client, 'can_change_price' => false, 'can_exceed_limit' => false, 'default_credit_limit' => 100000]);
+check('ровно до лимита 100 000 — можно', $credit(5, 2)['over_limit'] === null);
+check('долг клиента 100 000', same($risk->debt(5), 100000));
+expectError('кассиру сверх лимита — нельзя', 'err.sale_over_limit', fn() => $credit(5, 1));
+$r = $credit(5, 1, ['down_payment' => 0, 'can_exceed_limit' => true]);
+check('менеджеру можно, продажа помечена (долг после 150 000)', ($r['over_limit']['debt_after'] ?? 0) == 150000 && same($r['over_limit']['limit'], 100000), $r['over_limit']);
+check('без общего лимита — можно', $credit(5, 1, ['default_credit_limit' => null])['over_limit'] === null);
+$db->exec('UPDATE clients SET credit_limit = 0 WHERE id = 5');
+check('свой лимит 0 = без лимита, даже если общий задан', $risk->limitFor(5, 100000) === null && $credit(5, 1)['over_limit'] === null);
+$db->exec('UPDATE clients SET credit_limit = 500000 WHERE id = 5');
+check('свой лимит важнее общего', same((float) $risk->limitFor(5, 100000), 500000));
+$cashNow = (int) val($db, 'SELECT qty_in_stock FROM products WHERE id = 10');
+expectError('первый взнос не спасает, если долг всё равно выше', 'err.sale_over_limit', fn() => $credit(5, 6, ['down_payment' => 10000]));
+check('после отказа склад не тронут', (int) val($db, 'SELECT qty_in_stock FROM products WHERE id = 10') === $cashNow);
+$r = $credit(5, 6, ['down_payment' => 50000]);
+check('с первым взносом долг укладывается в лимит (250 000 + 300 000 − 50 000 = 500 000)', $r['over_limit'] === null && same($risk->debt(5), 500000), $risk->debt(5));
+
+echo "== Рейтинг клиента\n";
+check('пороги: нет истории → нет оценки', ClientRisk::grade(0, 0, 0) === null);
+check('пороги: опоздание 3 дня → A, 4 → B, 31 → C', ClientRisk::grade(3, 3, 0) === 'A' && ClientRisk::grade(3, 4, 0) === 'B' && ClientRisk::grade(3, 31, 0) === 'C');
+check('пороги: сейчас просрочка 4 дня → C, 61 → D', ClientRisk::grade(3, 0, 4) === 'C' && ClientRisk::grade(3, 0, 61) === 'D');
+check('новый клиент без сроков — без оценки', $risk->rating(6)['grade'] === null);
+$rs = $sale([['product_id' => 10, 'quantity' => 3, 'unit_price' => 30000, 'payment_method' => 'installment']], ['client_id' => 6]);
+check('только что купил в рассрочку — ещё без оценки', $risk->rating(6)['grade'] === null);
+$start = date('Y-m-d', strtotime('-95 days'));
+$db->prepare('UPDATE installment_plans SET start_date = ? WHERE id = ?')->execute([$start, $rs['plan_id']]);
+$debts->rebuildSchedule($rs['plan_id']);
+$d1 = DebtService::dueDate($start, 1);
+$d2 = DebtService::dueDate($start, 2);
+$d3 = DebtService::dueDate($start, 3);
+$pay = function (float $amount, string $date) use ($payments, $db, $rs) {
+    $id = $payments->accept($rs['plan_id'], 1, $amount, 'cash', 1)['payment_id'];
+    $db->prepare('UPDATE installment_payments SET paid_at = ? WHERE id = ?')->execute([$date . ' 12:00:00', $id]);
+};
+$pay(30000, date('Y-m-d', strtotime($d1 . ' +2 days')));
+$pay(30000, date('Y-m-d', strtotime($d2 . ' +10 days')));
+$rt = $risk->rating(6);
+$late3 = (int) (new DateTimeImmutable($d3))->diff(new DateTimeImmutable($today))->days;
+check("опоздания 2 и 10 дней, третий платёж просрочен на {$late3} дн. → C", $rt['max_late'] === 10 && $rt['current_late'] === $late3 && $rt['grade'] === ($late3 > 3 ? 'C' : 'B'), $rt);
+$pay(30000, $today);
+$rt = $risk->rating(6);
+check('погасил сегодня → просрочки нет, худшее опоздание 10 дней → B', $rt['current_late'] === 0 && $rt['max_late'] === max(10, $late3) && $rt['grade'] === ($late3 > 30 ? 'C' : 'B'), $rt);
+$all = $risk->ratings([5, 6, 999]);
+check('пакетный расчёт для списка (несуществующий клиент — без оценки)', count($all) === 3 && $all[6]['grade'] === $rt['grade'] && $all[999]['grade'] === null);
+check('одним большим платежом закрыть несколько строк — опоздание по каждой своей', (function () use ($db, $sale, $debts, $payments, $risk, $today) {
+    $db->exec("INSERT INTO clients (id, branch_id, full_name) VALUES (7, 1, 'Разом')");
+    $s = $sale([['product_id' => 10, 'quantity' => 2, 'unit_price' => 30000, 'payment_method' => 'installment']], ['client_id' => 7, 'months' => 2]);
+    $st = date('Y-m-d', strtotime('-75 days'));
+    $db->prepare('UPDATE installment_plans SET start_date = ? WHERE id = ?')->execute([$st, $s['plan_id']]);
+    $debts->rebuildSchedule($s['plan_id']);
+    $id = $payments->accept($s['plan_id'], 1, 60000, 'cash', 1)['payment_id'];
+    $db->prepare('UPDATE installment_payments SET paid_at = ? WHERE id = ?')->execute([$today . ' 10:00:00', $id]);
+    $r = $risk->rating(7);
+    $expect = (int) (new DateTimeImmutable(DebtService::dueDate($st, 1)))->diff(new DateTimeImmutable($today))->days;
+    return $r['max_late'] === $expect && $r['current_late'] === 0 && $r['due_rows'] === 2;
+})());
 
 // =====================================================================================================
 echo "== Миграция 009 на старой базе (данные в том виде, в каком их оставлял прежний код)\n";

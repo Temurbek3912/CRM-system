@@ -76,6 +76,21 @@ class View
         return number_format($v, $dec, ',', ' ');
     }
 
+    /**
+     * Значок надёжности клиента A/B/C/D (App\Services\ClientRisk); без истории — пустая строка.
+     * @param array{grade:?string, max_late:int, current_late:int}|null $rating
+     */
+    public static function gradeBadge(?array $rating): string
+    {
+        $g = $rating['grade'] ?? null;
+        if ($g === null) {
+            return '';
+        }
+        $title = t('rating.title_' . strtolower($g), ['max' => (int) $rating['max_late'], 'now' => (int) $rating['current_late']]);
+        return '<span class="badge grade grade-' . strtolower($g) . '" title="' . self::e($title) . '">'
+            . '<span class="sr-only">' . self::e(t('rating.label')) . ' </span>' . $g . '</span>';
+    }
+
     /** Форматирование денежной суммы: 1234567 -> "1 234 567 сум" (или "so'm" на узбекском) */
     public static function money($value): string
     {

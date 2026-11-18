@@ -302,9 +302,13 @@
             splitBox.style.display = 'block';
             document.getElementById('cashPreview').textContent = fmt(cashTotal + downNow);
             document.getElementById('creditPreview').textContent = fmt(creditTotal - downNow);
+            lastNewCredit = creditTotal - downNow;
+            updateLimitWarning(lastNewCredit);
             installmentFields.style.display = 'block';
             noCreditNote.style.display = 'none';
         } else {
+            lastNewCredit = 0;
+            updateLimitWarning(0);
             splitBox.style.display = 'none';
             installmentFields.style.display = 'none';
             noCreditNote.style.display = 'block';
@@ -357,11 +361,15 @@
         document.getElementById('clientIdInput').value = c.id;
         var debt = Number(c.debt) || 0;
         var badge = debt > 0 ? '<span class="badge ' + (Number(c.overdue) > 0 ? 'danger' : 'warning') + '">' + esc(MSG.debt) + ' ' + esc(fmt(debt)) + (Number(c.overdue) > 0 ? ' · ' + esc(MSG.overdue) : '') + '</span>' : '';
+        // Надёжность A/B/C/D и лимит долга (этап 4.2); сервер всё равно проверяет лимит сам.
+        if (c.grade) { badge += ' <span class="badge grade grade-' + esc(String(c.grade).toLowerCase()) + '" title="' + escAttr(MSG.gradeTitle) + '">' + esc(c.grade) + '</span>'; }
+        if (c.credit_limit !== null && c.credit_limit !== undefined) { badge += ' <span class="badge">' + esc(MSG.limit.replace('{limit}', fmt(Number(c.credit_limit)))) + '</span>'; }
         document.getElementById('selectedClient').innerHTML =
             '<div class="client-chip"><span class="client-chip-av" aria-hidden="true">' + esc(String(c.full_name || '?').charAt(0)) + '</span>' +
             '<div class="client-chip-main"><strong>' + esc(c.full_name) + '</strong><small>' + esc(c.phone1 || '') + '</small>' + badge + '</div>' +
             '<a href="#" id="clearClient">' + esc(MSG.changeLink) + '</a></div>';
         document.getElementById('clientSearchBox').hidden = true;
+        updateLimitWarning(lastNewCredit);
         document.getElementById('clearClient').addEventListener('click', function (e) {
             e.preventDefault();
             clearClient();
@@ -373,6 +381,7 @@
         document.getElementById('clientIdInput').value = '';
         document.getElementById('selectedClient').innerHTML = '';
         document.getElementById('clientSearchBox').hidden = false;
+        updateLimitWarning(0);
     }
 
     function runClientSearch(q) {
@@ -429,6 +438,18 @@
     monthsInput.addEventListener('input', function () { syncMonthChips(); renderCart(); });
     document.getElementById('down_payment').addEventListener('input', function () { renderCart(); });
     syncMonthChips();
+
+    /** Предупреждение «сверх лимита» до отправки формы (кассиру сервер такую продажу не пропустит). */
+    var lastNewCredit = 0;
+    function updateLimitWarning(newCredit) {
+        newCredit = Number(newCredit) || 0;
+        var box = document.getElementById('limitWarning');
+        var limit = selectedClient && selectedClient.credit_limit !== null && selectedClient.credit_limit !== undefined ? Number(selectedClient.credit_limit) : null;
+        var after = (selectedClient ? Number(selectedClient.debt) || 0 : 0) + newCredit;
+        if (limit === null || newCredit <= 0 || after <= limit + 0.5) { box.hidden = true; box.textContent = ''; return; }
+        box.textContent = MSG.overLimit.replace('{debt}', fmt(after)).replace('{limit}', fmt(limit));
+        box.hidden = false;
+    }
 
     function updateMonthlyPreview(creditTotal) {
         if (!creditTotal) { document.getElementById('monthlyPreview').textContent = '—'; return; }

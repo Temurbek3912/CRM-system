@@ -13,6 +13,8 @@ namespace App\Core;
  *   products.manage          ✓         ✓        —     создание/правка/приход товара
  *   reports.view             ✓         ✓        —     «Доходы» и «Отчёты»
  *   clients.delete           ✓         ✓        —
+ *   sales.exceed_limit       ✓         ✓        —     продажа в долг сверх лимита клиента (пишется в журнал)
+ *   clients.credit_limit     ✓         ✓        —     задать клиенту лимит долга
  *   cash.pay_out             ✓         ✓        —     выдача из кассы (расход, инкассация, переплата)
  *   cash.history             ✓         ✓        —     история смен и чужие Z-отчёты
  *   activity.view            ✓         —        —     журнал действий (решение владельца)
@@ -33,6 +35,8 @@ final class Permissions
         'reports.view'       => ['owner', 'manager'],
         'clients.delete'     => ['owner', 'manager'],
         'cash.pay_out'       => ['owner', 'manager'],
+        'sales.exceed_limit' => ['owner', 'manager'],
+        'clients.credit_limit' => ['owner', 'manager'],
         'cash.history'       => ['owner', 'manager'],
         'activity.view'      => ['owner'],
         'staff.manage'       => ['owner'],

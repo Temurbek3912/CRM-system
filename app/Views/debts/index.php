@@ -6,6 +6,7 @@ use App\Core\View;
 /** @var string $filter */
 /** @var string $q */
 /** @var array $totals */
+/** @var array $ratings */
 
 $tabs = [
     'active_overdue' => t('debts.filter_active'),
@@ -84,7 +85,7 @@ $open = in_array($filter, ['active_overdue', 'overdue', 'week'], true);
                 ?>
                 <tr class="<?= $late ? 'row-danger' : ($dueSoon ? 'row-warning' : '') ?>">
                     <td data-sort-value="<?= View::e($p['full_name']) ?>">
-                        <a href="/clients/<?= (int)$p['client_id'] ?>"><strong><?= View::e($p['full_name']) ?></strong></a>
+                        <a href="/clients/<?= (int)$p['client_id'] ?>"><strong><?= View::e($p['full_name']) ?></strong></a> <?= View::gradeBadge($ratings[(int) $p['client_id']] ?? null) ?>
                         <?php if ($phone !== ''): ?><a class="sub tel-link" href="tel:<?= View::e($tel) ?>"><?= View::e($phone) ?></a><?php endif; ?>
                     </td>
                     <td class="num" data-sort-value="<?= (float)$p['monthly_amount'] ?>">
