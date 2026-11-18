@@ -37,6 +37,17 @@ class View
         return htmlspecialchars($value ?? '', ENT_QUOTES, 'UTF-8');
     }
 
+    /**
+     * Данные для скрипта страницы: <script type="application/json" id="…"> — браузер его не выполняет, поэтому
+     * строгий CSP (script-src 'self') не мешает, а сам скрипт (файл в /assets/js) читает JSON.parse(el.textContent).
+     * HEX-флаги не дают строке из базы закрыть тег </script> или сломать разметку.
+     */
+    public static function data(string $id, mixed $data): string
+    {
+        $json = json_encode($data, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        return '<script type="application/json" id="' . self::e($id) . '">' . $json . '</script>';
+    }
+
     /** Форматирование денежной суммы: 1234567 -> "1 234 567 сум" (или "so'm" на узбекском) */
     public static function money($value): string
     {

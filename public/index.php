@@ -22,13 +22,14 @@ require dirname(__DIR__) . '/app/helpers.php';
 error_reporting(E_ALL);
 ini_set('display_errors', '0'); // ошибки пишутся в лог сервера, не показываются посетителю
 
-// Заголовки безопасности. Строгий CSP на скрипты здесь НЕ включён намеренно (в страницах есть встроенные
-// скрипты); включены только безопасные ограничения: нельзя встроить программу в чужую страницу (защита
-// от кликджекинга), нельзя подменить адрес форм, браузер не «угадывает» тип файлов, камера — только у нас.
+// Заголовки безопасности. Строгий CSP: скрипты — только файлы с нашего сайта (script-src 'self'), без встроенных
+// <script> и обработчиков on*= (данные страниц — в <script type="application/json">, см. View::data), без плагинов.
+// Плюс: нельзя встроить программу в чужую страницу (кликджекинг), нельзя подменить адрес форм, браузер не «угадывает»
+// тип файлов, камера — только у нас. Стили пока не ограничены: в шаблонах много style="…" (этап 3 — редизайн).
 header('X-Frame-Options: DENY');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
-header("Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+header("Content-Security-Policy: script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
 header('Permissions-Policy: camera=(self), microphone=(), geolocation=()');
 
 Auth::start();
@@ -63,6 +64,31 @@ $router->post('/logout', [$auth, 'logout']);
 // Старая ссылка/закладка /logout: безопасно (без выхода) уводим на главную — выход теперь только POST с токеном.
 $router->get('/logout', function () {
     header('Location: /');
+    exit;
+});
+
+// -- Продление сеанса: страница зовёт, пока сотрудник работает (assets/js/app.js). Auth::start() уже отметил активность.
+$router->get('/session/ping', function () {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    if (!Auth::check()) {
+        http_response_code(401);
+        echo json_encode(['ok' => false]);
+        exit;
+    }
+    echo json_encode(['ok' => true, 'timeout' => Auth::idleTimeoutSeconds()]);
+    exit;
+});
+// -- Сколько осталось до выхода — без продления (Auth::enforceIdleTimeout пропускает этот адрес).
+$router->get('/session/status', function () {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    if (!Auth::check()) {
+        http_response_code(401);
+        echo json_encode(['ok' => false, 'remaining' => 0]);
+        exit;
+    }
+    echo json_encode(['ok' => true, 'remaining' => Auth::idleRemainingSeconds(), 'timeout' => Auth::idleTimeoutSeconds()]);
     exit;
 });
 
@@ -186,7 +212,10 @@ $router->post('/settings/users/{id}/toggle', function (string $id) use ($setting
 $router->post('/settings/users/{id}/reset-password', function (string $id) use ($settings) {
     $settings->resetUserPassword((int) $id);
 });
+$router->get('/settings/activity', [$settings, 'activity']);
 $router->get('/settings/backup.sql', [$settings, 'backup']);
+$router->post('/settings/restore', [$settings, 'restore']);
+$router->post('/settings/restore/rollback', [$settings, 'rollbackRestore']);
 $router->post('/settings/backup-cloud', [$settings, 'saveCloudBackup']);
 $router->post('/settings/backup-cloud/run', [$settings, 'runCloudBackupNow']);
 $router->post('/settings/telegram/client', [$settings, 'saveTelegramClient']);

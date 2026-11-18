@@ -36,7 +36,7 @@ use App\Core\View;
                     <td><span class="badge neutral"><?= (int)$c['product_count'] ?></span></td>
                     <td>
                         <?php if ((int)$c['product_count'] === 0): ?>
-                            <form method="post" action="/categories/<?= (int)$c['id'] ?>/delete" onsubmit="return confirm('<?= View::e(addslashes(t('categories.confirm_delete'))) ?>');">
+                            <form method="post" action="/categories/<?= (int)$c['id'] ?>/delete" data-confirm="<?= View::e(t('categories.confirm_delete')) ?>">
                                 <?= Csrf::field() ?>
                                 <button type="submit" class="btn btn-danger-ghost" style="padding:6px 10px;" title="<?= t('common.delete') ?>" aria-label="<?= t('common.delete') ?>"><?= Icon::svg('trash') ?></button>
                             </form>

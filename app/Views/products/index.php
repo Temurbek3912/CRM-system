@@ -14,7 +14,9 @@ $canManage = in_array(Auth::role(), ['owner', 'manager'], true);
     </div>
     <?php if ($canManage): ?>
     <div class="topbar-actions">
+        <?php if (\App\Core\Auth::can('categories.manage')): ?>
         <a href="/categories" class="btn btn-ghost"><?= Icon::svg('tag') ?> <?= t('products.categories') ?></a>
+        <?php endif; ?>
         <a href="/products/create" class="btn btn-primary"><?= Icon::svg('plus') ?> <?= t('products.add') ?></a>
     </div>
     <?php endif; ?>
@@ -47,7 +49,7 @@ $canManage = in_array(Auth::role(), ['owner', 'manager'], true);
                     <?= $photoInner ?>
                 <?php endif; ?>
                 <button type="button" class="photo-icon-btn" style="top:8px; left:8px;"
-                        onclick="showBarcode('<?= View::e($p['barcode'] ?? '') ?>', '<?= View::e($p['model']) ?>')"
+                        data-show-barcode="<?= View::e($p['barcode'] ?? '') ?>" data-name="<?= View::e($p['model']) ?>"
                         title="<?= t('products.show_barcode') ?>" aria-label="<?= t('products.show_barcode') ?>">
                     <?= Icon::svg('barcode') ?>
                 </button>
@@ -74,9 +76,9 @@ $canManage = in_array(Auth::role(), ['owner', 'manager'], true);
     </div>
 <?php endif; ?>
 
-<div class="modal-backdrop" id="barcodeModal" style="display:none;" onclick="if(event.target===this) closeBarcode();">
+<div class="modal-backdrop" id="barcodeModal" style="display:none;">
     <div class="modal-box">
-        <button type="button" class="modal-close" onclick="closeBarcode()" aria-label="<?= t('common.close') ?>"><?= Icon::svg('x') ?></button>
+        <button type="button" class="modal-close" aria-label="<?= t('common.close') ?>"><?= Icon::svg('x') ?></button>
         <h3 id="barcodeModalTitle"><?= t('products.barcode') ?></h3>
         <div class="barcode-box">
             <svg id="barcodeModalSvg"></svg>
@@ -86,23 +88,5 @@ $canManage = in_array(Auth::role(), ['owner', 'manager'], true);
 </div>
 
 <script src="/assets/js/barcode-render.js"></script>
-<script>
-var msgProductFallback = <?= json_encode(t('common.product')) ?>;
-var msgBarcodeFail = <?= json_encode(t('products.barcode_render_fail')) ?>;
-function showBarcode(code, name) {
-    var modal = document.getElementById('barcodeModal');
-    document.getElementById('barcodeModalTitle').textContent = name || msgProductFallback;
-    document.getElementById('barcodeModalNumber').textContent = code || '';
-    modal.style.display = 'flex';
-    if (code) {
-        try {
-            JsBarcode('#barcodeModalSvg', code, { format: 'EAN13', width: 2, height: 70, displayValue: false, margin: 6 });
-        } catch (e) {
-            document.getElementById('barcodeModalNumber').textContent = code + ' (' + msgBarcodeFail + ')';
-        }
-    }
-}
-function closeBarcode() {
-    document.getElementById('barcodeModal').style.display = 'none';
-}
-</script>
+<?= View::data('products-data', ['productFallback' => t('common.product'), 'barcodeFail' => t('products.barcode_render_fail')]) ?>
+<script src="/assets/js/pages/products-index.js"></script>

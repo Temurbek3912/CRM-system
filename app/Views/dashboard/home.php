@@ -75,6 +75,7 @@ $firstName = trim(explode(' ', Auth::fullName() ?? '')[0] ?? '');
     </a>
     <?php endif; ?>
 
+    <?php if (\App\Core\Auth::can('returns.manage')): ?>
     <a href="/returns" class="tile">
         <div class="tile-icon tone-warning"><?= Icon::svg('undo') ?></div>
         <div>
@@ -82,6 +83,7 @@ $firstName = trim(explode(' ', Auth::fullName() ?? '')[0] ?? '');
             <div class="tile-sub"><?= t('home.tile.returns_sub') ?></div>
         </div>
     </a>
+    <?php endif; ?>
 
     <a href="/settings" class="tile">
         <div class="tile-icon tone-ink"><?= Icon::svg('gear') ?></div>

@@ -109,35 +109,13 @@ use App\Core\View;
 </div>
 
 <script src="/assets/js/chart-render.js"></script>
-<script>
-(function () {
-    var initialChart = <?= json_encode($chart, JSON_UNESCAPED_UNICODE) ?>;
-    var fmt = function (v, short) {
-        var n = Number(v);
-        if (short && Math.abs(n) >= 1000) { return Math.round(n / 1000) + 'k'; }
-        return n.toLocaleString('ru-RU') + ' <?= addslashes(t('common.currency')) ?>';
-    };
-
-    var chart = renderComparisonChart('cmpChart', initialChart, {
-        colors: ['#6d2c5e', '#c17a3a'],
-        seriesNames: [<?= json_encode(t('overview.legend_profit')) ?>, <?= json_encode(t('overview.legend_debt')) ?>],
-        formatValue: fmt
-    });
-
-    document.getElementById('periodBtns').addEventListener('click', function (e) {
-        var btn = e.target.closest('button[data-period]');
-        if (!btn || !chart) return;
-        fetch('/dashboard/chart-data?period=' + btn.dataset.period)
-            .then(function (r) { if (!r.ok) { throw new Error('http ' + r.status); } return r.json(); })
-            .then(function (data) { chart.update(data); })
-            .catch(function () { /* график остаётся прежним — это не критично */ });
-    });
-})();
-
+<?= View::data('overview-data', [
+    'chart'       => $chart,
+    'currency'    => t('common.currency'),
+    'seriesNames' => [t('overview.legend_profit'), t('overview.legend_debt')],
+]) ?>
+<script src="/assets/js/pages/overview.js"></script>
 <?php if ($telegramReady): ?>
-// Тихая фоновая проверка: новые подключения клиентов + напоминания о просрочке.
-// Запускается ПОСЛЕ того, как страница уже отрисована — если интернета сейчас
-// нет, пользователь этого даже не заметит, дашборд уже полностью загружен.
-fetch('/dashboard/telegram-check', { method: 'POST', credentials: 'same-origin', body: new URLSearchParams({ _csrf: '<?= Csrf::token() ?>' }) }).catch(function () {});
+<?php /* Тихая фоновая проверка: новые подключения клиентов + напоминания о просрочке — после отрисовки страницы. */ ?>
+<div hidden data-beacon="/dashboard/telegram-check"></div>
 <?php endif; ?>
-</script>

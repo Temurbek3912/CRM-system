@@ -17,7 +17,7 @@ use App\Core\View;
 <form method="get" action="/clients" style="margin-bottom:18px; max-width:420px; position:relative;">
     <span style="position:absolute; left:13px; top:12px; color:var(--ink-muted);"><?= Icon::svg('search', '', 1.7) ?></span>
     <input type="text" name="q" placeholder="<?= t('clients.search_placeholder') ?>" aria-label="<?= t('clients.search_placeholder') ?>" value="<?= View::e($q) ?>"
-           style="padding-left:38px;" onchange="this.form.submit()">
+           style="padding-left:38px;" data-autosubmit>
 </form>
 
 <?php if (!$clients): ?>

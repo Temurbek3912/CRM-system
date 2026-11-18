@@ -24,7 +24,7 @@ use App\Core\View;
             <thead><tr><th><?= t('sales.receipt') ?></th><th><?= t('common.date') ?></th><th><?= t('common.client') ?></th><th><?= t('sales.type') ?></th><th><?= t('common.amount') ?></th><th></th></tr></thead>
             <tbody>
             <?php foreach ($sales as $s): ?>
-                <tr onclick="window.location='/sales/<?= (int)$s['id'] ?>/receipt'" style="cursor:pointer;">
+                <tr data-href="/sales/<?= (int)$s['id'] ?>/receipt" style="cursor:pointer;">
                     <td><?= View::e($s['receipt_number']) ?></td>
                     <td><?= View::e($s['created_at']) ?></td>
                     <td><?= View::e($s['client_name'] ?? t('sales.no_client')) ?></td>

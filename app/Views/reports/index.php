@@ -43,21 +43,7 @@ use App\Core\View;
         </a>
     </form>
 </div>
-<script>
-document.getElementById('rangePresets').addEventListener('click', function (e) {
-    var a = e.target.closest('a');
-    if (!a) return;
-    e.preventDefault();
-    var days = Number(a.dataset.days);
-    var to = new Date();
-    var from = new Date();
-    from.setDate(from.getDate() - days);
-    var fmt = function (d) { return d.toISOString().slice(0, 10); };
-    document.getElementById('from').value = fmt(from);
-    document.getElementById('to').value = fmt(to);
-    document.querySelector('form[action="/reports"]').submit();
-});
-</script>
+<script src="/assets/js/pages/reports.js"></script>
 
 <div class="metric-grid">
     <div class="metric-card">

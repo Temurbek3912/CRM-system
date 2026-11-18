@@ -94,7 +94,7 @@ use App\Core\View;
             <div class="section-title"><?= t('products.barcode') ?> <?= Icon::svg('barcode', '', 1.6) ?></div>
             <?php if (!empty($product['barcode'])): ?>
                 <div class="barcode-box">
-                    <svg id="barcodeSvg"></svg>
+                    <svg id="barcodeSvg" data-barcode="<?= View::e($product['barcode'] ?? '') ?>" data-barcode-opts='{"width":2.2,"height":80,"displayValue":false,"margin":8}'></svg>
                     <div class="barcode-number"><?= View::e($product['barcode']) ?></div>
                 </div>
                 <p class="field-hint" style="text-align:center;"><?= t('products.barcode_scan_hint') ?></p>
@@ -110,11 +110,4 @@ use App\Core\View;
 
 <script src="/assets/js/barcode-render.js"></script>
 <script src="/assets/js/webcam-capture.js"></script>
-<script>
-initWebcamCapture('photo', 'webcamBtn', 'webcamPreview');
-<?php if (!empty($product['barcode'])): ?>
-try {
-    JsBarcode('#barcodeSvg', '<?= View::e($product['barcode']) ?>', { format: 'EAN13', width: 2.2, height: 80, displayValue: false, margin: 8 });
-} catch (e) {}
-<?php endif; ?>
-</script>
+<script src="/assets/js/pages/product-form.js"></script>

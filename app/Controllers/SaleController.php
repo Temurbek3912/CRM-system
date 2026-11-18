@@ -67,7 +67,7 @@ class SaleController
                 'down_payment'     => Money::parse($_POST['down_payment'] ?? '0'),
                 'cash_method'      => ($_POST['cash_payment_method'] ?? 'cash') === 'card' ? 'card' : 'cash',
                 // Кассир продаёт только по цене из карточки товара (решение владельца, 17.11.2026).
-                'can_change_price' => Auth::role() !== 'cashier',
+                'can_change_price' => Auth::can('sales.change_price'),
             ]);
         } catch (FinanceException $e) {
             View::render('sales/create', ['errors' => [$e->message()]]);

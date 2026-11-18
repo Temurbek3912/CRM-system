@@ -15,6 +15,9 @@ use App\Core\I18n;
 use App\Core\Settings;
 use App\Core\TelegramNotifier;
 use App\Core\View;
+use App\Services\ActivityLogService;
+use App\Services\BackupService;
+use App\Services\FinanceException;
 
 class SettingsController
 {
@@ -26,29 +29,30 @@ class SettingsController
 
         $users = [];
         if ($isOwner) {
-            $stmt = $db->prepare('SELECT id, full_name, username, phone, role, is_active, last_login_at, telegram_chat_id FROM users WHERE branch_id = :b ORDER BY full_name');
-            $stmt->execute(['b' => Auth::branchId()]);
+            $stmt = $db->prepare(
+                'SELECT id, full_name, username, phone, role, is_active, last_login_at, telegram_chat_id,
+                        password_hash = :nopass AS needs_password
+                 FROM users WHERE branch_id = :b ORDER BY full_name'
+            );
+            $stmt->execute(['b' => Auth::branchId(), 'nopass' => BackupService::NO_PASSWORD_HASH]);
             $users = $stmt->fetchAll();
         }
-
-        $log = $db->prepare(
-            'SELECT a.*, u.full_name FROM activity_log a
-             LEFT JOIN users u ON u.id = a.user_id
-             ORDER BY a.created_at DESC LIMIT 50'
-        );
-        $log->execute();
 
         $myUser = $db->prepare('SELECT telegram_chat_id, language FROM users WHERE id = :id');
         $myUser->execute(['id' => Auth::userId()]);
         $myTelegram = $myUser->fetch();
 
+        $safety = $isOwner ? BackupGenerator::latestSafetyCopy() : null;
+        $restoreReport = $_SESSION['restore_report'] ?? null;
+        unset($_SESSION['restore_report']);
+
         View::render('settings/index', [
             'isOwner'            => $isOwner,
             'users'              => $users,
-            'log'                => $log->fetchAll(),
-            'clientBotToken'     => Settings::get('telegram_client_bot_token', ''),
+            // Токены ботов видит только владелец; остальным — лишь «бот подключён или нет».
+            'clientBotToken'     => $isOwner ? Settings::get('telegram_client_bot_token', '') : (Settings::get('telegram_client_bot_token') ? '1' : ''),
             'clientBotUser'      => Settings::get('telegram_client_bot_username', ''),
-            'staffBotToken'      => Settings::get('telegram_staff_bot_token', ''),
+            'staffBotToken'      => $isOwner ? Settings::get('telegram_staff_bot_token', '') : (Settings::get('telegram_staff_bot_token') ? '1' : ''),
             'staffBotUser'       => Settings::get('telegram_staff_bot_username', ''),
             'staffBotLang'       => I18n::normalize(Settings::get('telegram_staff_bot_lang')),
             'linkedClients'      => $this->countLinkedClients(),
@@ -57,11 +61,40 @@ class SettingsController
             'myTelegramLinkUrl'  => TelegramNotifier::linkUrl(TelegramNotifier::STAFF, Auth::userId()),
             'cloudBackupFolder'  => CloudBackup::folderPath() ?? '',
             'cloudBackupLastAt'  => CloudBackup::lastBackupAt(),
+            'safetyCopyAt'       => $safety ? date('Y-m-d H:i:s', (int) filemtime($safety)) : null,
+            'restoreReport'      => $restoreReport,
             'healthLog'          => $isOwner ? AppLog::recentLines(30) : [],
-            'healthDataSize'     => $isOwner ? $this->formatBytes(strlen(BackupGenerator::generate())) : null,
+            // Размер данных — из information_schema, а не генерацией полного дампа при каждом открытии страницы.
+            'healthDataSize'     => $isOwner ? $this->formatBytes((new BackupService($db))->databaseSize()) : null,
             'healthPhpVersion'   => PHP_VERSION,
             'healthCurl'         => function_exists('curl_init'),
             'errors'             => [],
+        ]);
+    }
+
+    /** Журнал действий — только владельцу (решение владельца), с фильтрами и постраничным выводом. */
+    public function activity(): void
+    {
+        Auth::requirePermission('activity.view');
+        $db = Database::connection();
+
+        $str = static fn(string $k): ?string => (is_string($_GET[$k] ?? null) && $_GET[$k] !== '') ? $_GET[$k] : null;
+        $filters = [
+            'branch_id' => (int) ($_GET['branch'] ?? 0) ?: null,
+            'user_id'   => (int) ($_GET['user'] ?? 0) ?: null,
+            'action'    => $str('action'),
+            'from'      => $str('from'),
+            'to'        => $str('to'),
+        ];
+        $service = new ActivityLogService($db);
+        $result = $service->search($filters, (int) ($_GET['page'] ?? 1));
+
+        View::render('settings/activity', [
+            'filters'  => $filters,
+            'result'   => $result,
+            'actions'  => $service->actions(),
+            'branches' => $db->query('SELECT id, name FROM branches ORDER BY name')->fetchAll(),
+            'staff'    => $db->query('SELECT id, full_name FROM users ORDER BY full_name')->fetchAll(),
         ]);
     }
 
@@ -384,7 +417,7 @@ class SettingsController
 
     public function backup(): void
     {
-        Auth::requireRole(['owner']);
+        Auth::requirePermission('backup.download');
 
         header('Content-Type: application/sql; charset=utf-8');
         header('Content-Disposition: attachment; filename="qarz_backup_' . date('Y-m-d_H-i') . '.sql"');
@@ -392,6 +425,99 @@ class SettingsController
         echo BackupGenerator::generate();
 
         Activity::log('backup_download', 'system');
+        exit;
+    }
+
+    /**
+     * Восстановление из файла: только владелец, с его паролем и галочкой «понимаю». Перед заменой данных
+     * текущие сохраняются в storage/backups (страховочная копия) — восстановление можно откатить.
+     */
+    public function restore(): void
+    {
+        Auth::requirePermission('backup.restore');
+        Csrf::requireValid();
+        $this->requireRestoreConfirmation();
+
+        $file = $_FILES['backup_file'] ?? null;
+        if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'])) {
+            $this->restoreFail(t('restore.no_file'));
+        }
+        if ((int) $file['size'] > 64 * 1024 * 1024) {
+            $this->restoreFail(t('restore.too_big'));
+        }
+        $this->runRestore((string) file_get_contents($file['tmp_name']), 'file=' . basename((string) $file['name']));
+    }
+
+    /** Откат: вернуть данные из последней страховочной копии (сделанной перед прошлым восстановлением). */
+    public function rollbackRestore(): void
+    {
+        Auth::requirePermission('backup.restore');
+        Csrf::requireValid();
+        $this->requireRestoreConfirmation();
+
+        $path = BackupGenerator::latestSafetyCopy();
+        if (!$path) {
+            $this->restoreFail(t('restore.no_safety_copy'));
+        }
+        $this->runRestore((string) file_get_contents($path), 'rollback=' . basename($path), $path);
+    }
+
+    private function runRestore(string $content, string $logDetails, ?string $consumedSafetyCopy = null): never
+    {
+        $service = new BackupService(Database::connection());
+        try {
+            $service->validate($content);            // до страховочной копии: битый файл ничего не трогает
+            $safety = BackupGenerator::saveSafetyCopy();
+            $report = $service->restore($content, $this->currentUsername());
+            if ($consumedSafetyCopy !== null) {
+                @unlink($consumedSafetyCopy);         // откатились к ней — следующий откат вернёт данные до отката
+            }
+        } catch (FinanceException $e) {
+            $this->restoreFail($e->message());
+        } catch (\Throwable $e) {
+            AppLog::write('Restore failed: ' . $e->getMessage());
+            $this->restoreFail(t('restore.failed', ['error' => $e->getMessage()]));
+        }
+
+        // id сотрудников могли поменяться — перечитываем свою запись.
+        session_regenerate_id(true);
+        $_SESSION['user_id']   = (int) $report['user']['id'];
+        $_SESSION['branch_id'] = (int) $report['user']['branch_id'];
+        $_SESSION['role']      = $report['user']['role'];
+        $_SESSION['full_name'] = $report['user']['full_name'];
+
+        Activity::log('backup_restore', 'system', null, $logDetails . '; safety=' . basename($safety));
+        $_SESSION['restore_report'] = ['tables' => $report['tables'], 'no_password' => $report['no_password']];
+        $_SESSION['flash_success'] = t('restore.done', ['n' => array_sum($report['tables'])]);
+        header('Location: /settings?tab=backup');
+        exit;
+    }
+
+    /** Галочка «понимаю, что данные заменятся» и пароль владельца — без них ничего не делаем. */
+    private function requireRestoreConfirmation(): void
+    {
+        if (empty($_POST['confirm_replace'])) {
+            $this->restoreFail(t('restore.need_confirm'));
+        }
+        $stmt = Database::connection()->prepare('SELECT password_hash FROM users WHERE id = :id');
+        $stmt->execute(['id' => Auth::userId()]);
+        if (!password_verify((string) ($_POST['password'] ?? ''), (string) $stmt->fetchColumn())) {
+            Activity::log('backup_restore_denied', 'system', null, 'bad_password');
+            $this->restoreFail(t('err.password_current_wrong'));
+        }
+    }
+
+    private function currentUsername(): string
+    {
+        $stmt = Database::connection()->prepare('SELECT username FROM users WHERE id = :id');
+        $stmt->execute(['id' => Auth::userId()]);
+        return (string) $stmt->fetchColumn();
+    }
+
+    private function restoreFail(string $message): never
+    {
+        $_SESSION['flash_error'] = $message;
+        header('Location: /settings?tab=backup');
         exit;
     }
 

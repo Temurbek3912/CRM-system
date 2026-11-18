@@ -104,8 +104,8 @@ use App\Core\View;
     </div>
 
     <div class="toolbar no-print">
-        <button class="btn btn-primary" onclick="window.print()"><?= Icon::svg('printer') ?> <?= t('common.print') ?></button>
-        <?php if (\App\Core\Auth::role() !== 'cashier'): ?>
+        <button type="button" class="btn btn-primary" data-print><?= Icon::svg('printer') ?> <?= t('common.print') ?></button>
+        <?php if (\App\Core\Auth::can('returns.manage')): ?>
             <a href="/sales/<?= (int)$sale['id'] ?>/return" class="btn btn-ghost"><?= Icon::svg('undo') ?> <?= t('sales.make_return') ?></a>
         <?php endif; ?>
         <a href="/sales" class="btn btn-ghost"><?= t('sales.back_to_list') ?></a>
@@ -113,12 +113,8 @@ use App\Core\View;
 </div>
 
 <?php if ($plan): ?>
-<script>
-    // Тихо, в фоне — чек уже открыт и его можно печатать, ждать ответ от
-    // Telegram не нужно (интернета может не быть вовсе — тогда просто ничего
-    // не произойдёт, без ошибки на экране).
-    fetch('/sales/<?= (int)$sale['id'] ?>/notify', { method: 'POST', credentials: 'same-origin', body: new URLSearchParams({ _csrf: '<?= Csrf::token() ?>' }) }).catch(function () {});
-</script>
+<?php /* Тихо, в фоне — чек уже открыт и его можно печатать; нет интернета — просто ничего не произойдёт. */ ?>
+<div hidden data-beacon="/sales/<?= (int)$sale['id'] ?>/notify"></div>
 <?php endif; ?>
 </body>
 </html>

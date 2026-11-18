@@ -25,12 +25,54 @@ echo "== Страницы"
 for p in /dashboard /dashboard/overview "/dashboard/chart-data?period=month" /clients /clients/1 /clients/create /clients/1/edit \
          /products /products/create /products/1/edit /products/1/receive /products/1/barcode "/products/search?q=a" \
          /categories /sales /sales/create /sales/1/receipt /sales/1/return /returns /debts "/debts?status=overdue" \
-         "/debts?status=paid" /reports "/reports/export.csv" /settings "/clients/search?q=a"; do
+         "/debts?status=paid" /reports "/reports/export.csv" /settings "/clients/search?q=a" /settings/activity \
+         "/settings/activity?action=login&page=2" "/settings?tab=backup"; do
   body="$(curl -s -b "$JAR" -c "$JAR" -w '\n%{http_code}' "$BASE$p")"
   code="${body##*$'\n'}"
   if [ "$code" != "200" ]; then bad "$p → $code"; continue; fi
-  if grep -qiE '(Fatal error|Warning:|Notice:|Deprecated:|Uncaught)' <<<"$body"; then bad "$p → PHP-ошибка в ответе"; else ok "$p"; fi
+  if grep -qiE '(Fatal error|Warning:|Notice:|Deprecated:|Uncaught)' <<<"$body"; then bad "$p → PHP-ошибка в ответе"; continue; fi
+  # Строгий CSP (script-src 'self'): встроенные <script> и обработчики on*= браузер не выполнит — их быть не должно.
+  if grep -qE '<script>|<script [^>]*>[^<]' <<<"$(grep -v 'type="application/json"' <<<"$body")" || grep -qiE '<[^>]+[[:space:]]on[a-z]+="' <<<"$body"; then
+    bad "$p → встроенный скрипт или on*= в разметке"
+  else ok "$p"; fi
 done
+
+echo "== Безопасность: заголовки и сеанс"
+hdr="$(curl -s -D - -o /dev/null -b "$JAR" "$BASE/dashboard")"
+grep -qi "content-security-policy:.*script-src 'self'.*object-src 'none'" <<<"$hdr" && ok "CSP: script-src 'self'; object-src 'none'" || bad "нет строгого CSP: $(grep -i content-security <<<"$hdr")"
+st="$(curl -s -b "$JAR" "$BASE/session/status")"
+grep -q '"ok":true' <<<"$st" && grep -q '"remaining":' <<<"$st" && ok "/session/status: $st" || bad "/session/status: $st"
+st="$(curl -s -b "$JAR" "$BASE/session/ping")"
+grep -q '"timeout":1800' <<<"$st" && ok "/session/ping: тайм-аут 30 мин" || bad "/session/ping: $st"
+code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/session/status")
+[ "$code" = "401" ] && ok "/session/status без входа → 401" || bad "/session/status без входа → $code"
+code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/assets/js/app.js")
+[ "$code" = "200" ] && ok "/assets/js/app.js отдаётся" || bad "/assets/js/app.js → $code"
+
+echo "== Кассир: без возвратов, категорий, журнала и бэкапа"
+CJAR="$(mktemp)"
+CASH_LOGIN="${QARZ_SMOKE_CASHIER:-sardor}"
+CASH_PASS="${QARZ_SMOKE_CASHIER_PASS:-demo1234}"
+CTOKEN="$(curl -s -b "$CJAR" -c "$CJAR" "$BASE/login" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')"
+code=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$CJAR" -c "$CJAR" \
+  --data-urlencode "_csrf=$CTOKEN" --data-urlencode "username=$CASH_LOGIN" --data-urlencode "password=$CASH_PASS" "$BASE/login")
+case "$code" in *dashboard*) ok "кассир вошёл";; *) bad "вход кассира: $code";; esac
+for p in /returns /sales/1/return /categories /settings/activity /settings/backup.sql; do
+  code=$(curl -s -o /dev/null -w '%{http_code}' -b "$CJAR" "$BASE$p")
+  [ "$code" = "403" ] && ok "кассир GET $p → 403" || bad "кассир GET $p → $code (ожидалось 403)"
+done
+CTOKEN="$(curl -s -b "$CJAR" -c "$CJAR" "$BASE/sales/create" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')"
+for p in /sales/1/return /categories /settings/restore /settings/restore/rollback; do
+  code=$(curl -s -o /dev/null -w '%{http_code}' -b "$CJAR" --data-urlencode "_csrf=$CTOKEN" --data-urlencode "name=x" "$BASE$p")
+  [ "$code" = "403" ] && ok "кассир POST $p → 403" || bad "кассир POST $p → $code (ожидалось 403)"
+done
+page="$(curl -s -b "$CJAR" "$BASE/sales/create")"
+grep -q '"canChangePrice":false' <<<"$page" && ok "«Новая продажа»: цена для кассира только для чтения" || bad "у кассира canChangePrice не false"
+page="$(curl -s -b "$CJAR" "$BASE/dashboard")"
+grep -q 'href="/returns"' <<<"$page" && bad "кассиру видна ссылка «Возвраты»" || ok "в меню кассира нет «Возвраты»"
+page="$(curl -s -b "$CJAR" "$BASE/settings")"
+grep -q 'SECRET\|bot_token" value="[^"]' <<<"$page" && bad "кассиру видны токены ботов" || ok "кассиру не видны токены ботов"
+rm -f "$CJAR"
 
 echo "== Продажа в долг (клиент 1, товар 1, 1 шт.)"
 TOKEN="$(csrf /sales/create)"

@@ -5,7 +5,8 @@ use App\Core\Icon;
 use App\Core\View;
 /** @var bool $isOwner */
 /** @var array $users */
-/** @var array $log */
+/** @var ?string $safetyCopyAt */
+/** @var ?array $restoreReport */
 /** @var string $clientBotToken */
 /** @var string $clientBotUser */
 /** @var string $staffBotToken */
@@ -21,17 +22,10 @@ use App\Core\View;
 /** @var bool $healthCurl */
 
 $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cashier' => t('role.cashier')];
-$actionLabels = [
-    'login' => t('log.login'), 'logout' => t('log.logout'), 'create' => t('log.create'), 'update' => t('log.update'),
-    'delete' => t('log.delete'), 'payment' => t('log.payment'), 'return' => t('log.return'),
-    'stock_receive' => t('log.stock_receive'), 'move_location' => t('log.move_location'),
-    'password_change' => t('log.password_change'), 'user_enable' => t('log.user_enable'),
-    'user_disable' => t('log.user_disable'), 'backup_download' => t('log.backup_download'),
-];
 ?>
 <div class="topbar"><h1><?= t('nav.settings') ?></h1></div>
 
-<div class="pill-toggle" id="settingsTabs" style="margin-bottom:1.5rem;">
+<div class="pill-toggle" id="settingsTabs" data-tabs style="margin-bottom:1.5rem;">
     <a href="#" data-tab="profile" class="active"><?= t('settings.tab_profile') ?></a>
     <?php if ($isOwner): ?><a href="#" data-tab="staff"><?= t('settings.tab_staff') ?></a><?php endif; ?>
     <a href="#" data-tab="notify"><?= t('settings.tab_notify') ?></a>
@@ -80,6 +74,9 @@ $actionLabels = [
                         <?php else: ?>
                             <span class="badge danger"><?= t('settings.status_disabled') ?></span>
                         <?php endif; ?>
+                        <?php if (!empty($u['needs_password'])): ?>
+                            <span class="badge danger" title="<?= View::e(t('restore.no_password_hint')) ?>"><?= t('restore.no_password_badge') ?></span>
+                        <?php endif; ?>
                     </td>
                     <td>
                         <?php if (!empty($u['telegram_chat_id'])): ?>
@@ -96,7 +93,7 @@ $actionLabels = [
                             </button>
                         </form>
                         <button type="button" class="btn btn-ghost" style="padding:4px 10px; font-size:12px;"
-                                onclick="openResetPassword(<?= (int)$u['id'] ?>, '<?= View::e(addslashes($u['full_name'])) ?>')">
+                                data-reset-password="<?= (int)$u['id'] ?>" data-name="<?= View::e($u['full_name']) ?>">
                             <?= t('settings.reset_password') ?>
                         </button>
                     </td>
@@ -230,15 +227,12 @@ $actionLabels = [
                 <p style="font-size:13px; color:var(--ink-secondary); margin-bottom:8px;">
                     <?= t('settings.scan_or_follow_link') ?>
                 </p>
-                <div id="staffQrBox" style="margin-bottom:8px;"></div>
+                <div id="staffQrBox" data-qr="<?= View::e($myTelegramLinkUrl) ?>" data-qr-size="140" style="margin-bottom:8px;"></div>
                 <a href="<?= View::e($myTelegramLinkUrl) ?>" target="_blank" style="font-size:12px; word-break:break-all;">
                     <?= View::e($myTelegramLinkUrl) ?>
                 </a>
                 <script src="/assets/js/qr-render.js"></script>
-                <script>
-                    // Локальный QR (без интернета). Если не получится — останется текстовая ссылка выше.
-                    QrRender.render('#staffQrBox', <?= json_encode($myTelegramLinkUrl) ?>, { size: 140 });
-                </script>
+                <?php /* QR рисует assets/js/app.js по data-qr. */ ?>
                 <form method="post" action="/settings/telegram/staff/check" style="margin-top:10px;">
                     <?= Csrf::field() ?>
                     <button type="submit" class="btn btn-ghost"><?= t('settings.i_followed_link') ?></button>
@@ -279,6 +273,69 @@ $actionLabels = [
                 <?= t('settings.db_backup_desc') ?>
             </p>
             <a href="/settings/backup.sql" class="btn btn-ghost"><?= Icon::svg('cloud') ?> <?= t('settings.download_backup') ?></a>
+        </div>
+
+        <div class="card" style="grid-column:1 / -1;">
+            <div class="section-title"><?= t('restore.title') ?></div>
+            <p style="font-size:13px; color:var(--ink-secondary);"><?= t('restore.desc') ?></p>
+
+            <?php if (!empty($restoreReport)): ?>
+                <div class="alert alert-success" role="status" style="display:block;">
+                    <strong><?= t('restore.report_title') ?></strong>
+                    <div style="font-size:13px; margin-top:6px;">
+                        <?php foreach ($restoreReport['tables'] as $table => $n): ?>
+                            <span style="display:inline-block; margin-right:12px;"><code><?= View::e((string) $table) ?></code>: <?= (int) $n ?></span>
+                        <?php endforeach; ?>
+                    </div>
+                    <?php if (!empty($restoreReport['no_password'])): ?>
+                        <p style="margin-top:8px;"><?= t('restore.report_no_password', ['list' => implode(', ', array_map('strval', $restoreReport['no_password']))]) ?></p>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
+
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:1.5rem;">
+                <form method="post" action="/settings/restore" enctype="multipart/form-data" data-confirm="<?= View::e(t('restore.confirm_js')) ?>">
+                    <?= Csrf::field() ?>
+                    <div class="field">
+                        <label for="backup_file"><?= t('restore.file') ?></label>
+                        <input type="file" id="backup_file" name="backup_file" accept=".sql,text/plain" required>
+                    </div>
+                    <div class="field">
+                        <label for="restore_password"><?= t('restore.password') ?></label>
+                        <input type="password" id="restore_password" name="password" required autocomplete="current-password">
+                    </div>
+                    <div class="field">
+                        <label style="display:flex; gap:8px; align-items:flex-start; font-weight:400;">
+                            <input type="checkbox" name="confirm_replace" value="1" required>
+                            <span><?= t('restore.confirm_label') ?></span>
+                        </label>
+                    </div>
+                    <button type="submit" class="btn btn-danger-ghost"><?= t('restore.submit') ?></button>
+                </form>
+
+                <div>
+                    <p style="font-size:13px; color:var(--ink-secondary);"><?= t('restore.rollback_desc') ?></p>
+                    <?php if ($safetyCopyAt): ?>
+                        <p style="font-size:14px;"><?= t('restore.safety_copy_at', ['date' => View::e($safetyCopyAt)]) ?></p>
+                        <form method="post" action="/settings/restore/rollback" data-confirm="<?= View::e(t('restore.rollback_confirm_js')) ?>">
+                            <?= Csrf::field() ?>
+                            <div class="field">
+                                <label for="rollback_password"><?= t('restore.password') ?></label>
+                                <input type="password" id="rollback_password" name="password" required autocomplete="current-password">
+                            </div>
+                            <div class="field">
+                                <label style="display:flex; gap:8px; align-items:flex-start; font-weight:400;">
+                                    <input type="checkbox" name="confirm_replace" value="1" required>
+                                    <span><?= t('restore.confirm_label') ?></span>
+                                </label>
+                            </div>
+                            <button type="submit" class="btn btn-ghost"><?= Icon::svg('undo') ?> <?= t('restore.rollback_submit') ?></button>
+                        </form>
+                    <?php else: ?>
+                        <p style="font-size:13px; color:var(--ink-secondary);"><?= t('restore.no_safety_copy') ?></p>
+                    <?php endif; ?>
+                </div>
+            </div>
         </div>
 
         <div class="card">
@@ -355,33 +412,19 @@ $actionLabels = [
             <?php endif; ?>
         </div>
 
+        <?php if (Auth::can('activity.view')): ?>
         <div class="card">
             <div class="section-title"><?= t('settings.activity_log') ?></div>
-            <?php if (!$log): ?>
-                <p style="color:var(--ink-secondary); font-size:14px;"><?= t('settings.empty_log') ?></p>
-            <?php else: ?>
-                <div class="table-scroll">
-                <table class="data">
-                    <thead><tr><th><?= t('settings.who') ?></th><th><?= t('settings.action') ?></th><th><?= t('settings.when') ?></th></tr></thead>
-                    <tbody>
-                    <?php foreach ($log as $l): ?>
-                        <tr>
-                            <td><?= View::e($l['full_name'] ?? t('settings.system')) ?></td>
-                            <td><?= $actionLabels[$l['action']] ?? View::e($l['action']) ?></td>
-                            <td style="color:var(--ink-secondary); font-size:13px;"><?= View::e($l['created_at']) ?></td>
-                        </tr>
-                    <?php endforeach; ?>
-                    </tbody>
-                </table>
-                </div>
-            <?php endif; ?>
+            <p style="font-size:13px; color:var(--ink-secondary);"><?= t('activity.card_desc') ?></p>
+            <a href="/settings/activity" class="btn btn-ghost"><?= Icon::svg('receipt') ?> <?= t('activity.open') ?></a>
         </div>
+        <?php endif; ?>
     </div>
 </div>
 
-<div class="modal-backdrop" id="resetPwdModal" style="display:none;" onclick="if(event.target===this) closeResetPassword();">
+<div class="modal-backdrop" id="resetPwdModal" style="display:none;">
     <div class="modal-box">
-        <button type="button" class="modal-close" onclick="closeResetPassword()" aria-label="<?= t('common.close') ?>"><?= Icon::svg('x') ?></button>
+        <button type="button" class="modal-close" aria-label="<?= t('common.close') ?>"><?= Icon::svg('x') ?></button>
         <h3 id="resetPwdTitle"><?= t('settings.new_password_title') ?></h3>
         <form method="post" id="resetPwdForm" style="text-align:left;">
             <?= Csrf::field() ?>
@@ -398,31 +441,5 @@ $actionLabels = [
     </div>
 </div>
 
-<script>
-var MSG_NEW_PASSWORD_FOR = <?= json_encode(t('settings.new_password_for')) ?>;
-function openResetPassword(userId, fullName) {
-    document.getElementById('resetPwdTitle').textContent = MSG_NEW_PASSWORD_FOR + ' — ' + fullName;
-    document.getElementById('resetPwdForm').action = '/settings/users/' + userId + '/reset-password';
-    document.getElementById('reset_new_password').value = '';
-    document.getElementById('reset_new_password_confirm').value = '';
-    document.getElementById('resetPwdModal').style.display = 'flex';
-}
-function closeResetPassword() {
-    document.getElementById('resetPwdModal').style.display = 'none';
-}
-(function () {
-    var tabs = document.getElementById('settingsTabs');
-    if (!tabs) return;
-    tabs.addEventListener('click', function (e) {
-        var a = e.target.closest('a');
-        if (!a) return;
-        e.preventDefault();
-        var name = a.dataset.tab;
-        tabs.querySelectorAll('a').forEach(function (el) { el.classList.remove('active'); });
-        a.classList.add('active');
-        document.querySelectorAll('[data-tab-panel]').forEach(function (panel) {
-            panel.style.display = (panel.dataset.tabPanel === name) ? '' : 'none';
-        });
-    });
-})();
-</script>
+<?= View::data('settings-data', ['newPasswordFor' => t('settings.new_password_for')]) ?>
+<script src="/assets/js/pages/settings.js"></script>
