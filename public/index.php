@@ -162,6 +162,9 @@ $router->post('/clients/{id}/update', function (string $id) use ($clients) {
 $router->post('/clients/{id}/delete', function (string $id) use ($clients) {
     $clients->delete((int) $id);
 });
+$router->post('/clients/{id}/telegram-reset', function (string $id) use ($clients) {
+    $clients->resetTelegram((int) $id);
+});
 $router->post('/clients/{id}/remind', function (string $id) use ($clients) {
     $clients->sendReminder((int) $id);
 });
@@ -239,5 +242,6 @@ $router->post('/settings/telegram/client/check', [$settings, 'checkClientBotNow'
 $router->post('/settings/telegram/staff', [$settings, 'saveTelegramStaff']);
 $router->post('/settings/telegram/staff/check', [$settings, 'checkStaffBotNow']);
 $router->post('/settings/telegram/staff/language', [$settings, 'saveMyBotLanguage']);
+$router->post('/settings/telegram/staff/reset', [$settings, 'resetMyTelegram']);
 
 $router->dispatch($_SERVER['REQUEST_METHOD'], $_SERVER['REQUEST_URI']);

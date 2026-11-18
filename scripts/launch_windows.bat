@@ -26,6 +26,10 @@ REM     через services.msc — если оно отличается, поп
 net start Apache2.4 >nul 2>&1
 net start mysql >nul 2>&1
 
+REM Фоновый процесс Telegram-ботов (отвечает клиентам и сотрудникам, пока окно открыто).
+REM Если PHP XAMPP лежит в другом месте - поправьте путь. Второй экземпляр сам выходит.
+if exist "C:\xampp\php\php.exe" start "Qarz bot" /min "C:\xampp\php\php.exe" "%~dp0bot_worker.php"
+
 REM Небольшая пауза, чтобы сервер успел подняться.
 timeout /t 3 /nobreak >nul
 

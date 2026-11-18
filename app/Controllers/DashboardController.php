@@ -218,7 +218,9 @@ class DashboardController
 
         $clientOn = TelegramNotifier::isConfigured(TelegramNotifier::CLIENT);
         $staffOn  = TelegramNotifier::isConfigured(TelegramNotifier::STAFF);
-        if (!$clientOn && !$staffOn) {
+        // Запущен фоновый процесс бота (scripts/bot_worker.php) — он сам опрашивает ботов и рассылает
+        // напоминания; здесь — только запасной путь, когда процесса нет (этап 4.3).
+        if ((!$clientOn && !$staffOn) || TelegramNotifier::workerAlive()) {
             echo json_encode(['skipped' => true]);
             return;
         }

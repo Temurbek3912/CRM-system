@@ -27,3 +27,6 @@ installer/build/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Замки фонового процесса бота
+storage/run/

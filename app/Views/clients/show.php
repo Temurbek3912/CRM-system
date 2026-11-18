@@ -247,6 +247,13 @@ $hasTelegram = $telegramReady && !empty($client['telegram_chat_id']);
                     <script src="/assets/js/qr-render.js"></script>
                     <?php /* QR рисует assets/js/app.js по data-qr; если не получится — останется текстовая ссылка выше. */ ?>
                 <?php endif; ?>
+                <?php if (\App\Core\Auth::can('clients.telegram_reset')): ?>
+                    <form method="post" action="/clients/<?= $cid ?>/telegram-reset" class="tg-reset" data-confirm="<?= View::e(t('clients.telegram_reset_confirm')) ?>">
+                        <?= Csrf::field() ?>
+                        <button type="submit" class="btn btn-ghost btn-sm"><?= Icon::svg('swap') ?> <?= t('clients.telegram_reset') ?></button>
+                        <p class="field-hint"><?= t('clients.telegram_reset_hint') ?></p>
+                    </form>
+                <?php endif; ?>
             </div>
         <?php endif; ?>
     </aside>

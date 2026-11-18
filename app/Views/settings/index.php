@@ -22,6 +22,7 @@ use App\Core\View;
 /** @var bool $healthCurl */
 /** @var string $staffBotLang */
 /** @var float $creditLimitDefault */
+/** @var bool $botWorkerAlive */
 
 $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cashier' => t('role.cashier')];
 ?>
@@ -226,6 +227,10 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
             <div class="section-title"><?= t('settings.my_notifications') ?></div>
             <?php if ($myTelegramLinked): ?>
                 <p style="font-size:14px;"><span class="badge success"><?= t('settings.connected') ?></span> — <?= t('settings.debt_messages_will_arrive') ?></p>
+                <form method="post" action="/settings/telegram/staff/reset" data-confirm="<?= View::e(t('settings.tg_reset_confirm')) ?>">
+                    <?= Csrf::field() ?>
+                    <button type="submit" class="btn btn-ghost btn-sm"><?= Icon::svg('swap') ?> <?= t('settings.tg_reset') ?></button>
+                </form>
             <?php elseif ($myTelegramLinkUrl): ?>
                 <p style="font-size:13px; color:var(--ink-secondary); margin-bottom:8px;">
                     <?= t('settings.scan_or_follow_link') ?>
@@ -408,6 +413,7 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
                     <tr><td style="color:var(--ink-secondary);"><?= t('settings.data_size') ?></td><td><strong><?= View::e($healthDataSize ?? '—') ?></strong></td></tr>
                     <tr><td style="color:var(--ink-secondary);"><?= t('settings.php_version') ?></td><td><?= View::e($healthPhpVersion) ?></td></tr>
                     <tr><td style="color:var(--ink-secondary);"><?= t('settings.telegram_send_method') ?></td><td><?= $healthCurl ? t('settings.curl_reliable') : t('settings.fallback_method') ?></td></tr>
+                    <tr><td style="color:var(--ink-secondary);"><?= t('settings.bot_worker') ?></td><td><?= $botWorkerAlive ? '<span class="badge success">' . t('settings.bot_worker_on') . '</span>' : '<span class="badge warning">' . t('settings.bot_worker_off') . '</span>' ?></td></tr>
                 </tbody>
             </table>
 

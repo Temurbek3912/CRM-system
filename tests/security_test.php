@@ -22,7 +22,10 @@ require dirname(__DIR__) . '/app/autoload.php';
 require dirname(__DIR__) . '/app/helpers.php';
 
 use App\Core\Auth;
+use App\Core\AdminBotService;
 use App\Core\BackupGenerator;
+use App\Core\BotLinks;
+use App\Core\ClientBotService;
 use App\Core\Database;
 use App\Core\Migrator;
 use App\Core\Permissions;
@@ -101,13 +104,13 @@ function diffTables(array $a, array $b): array
 
 // =====================================================================================================
 echo "== Матрица прав\n";
-foreach (['returns.manage', 'categories.manage', 'sales.change_price', 'activity.view', 'backup.restore', 'backup.download', 'staff.manage', 'cash.pay_out', 'cash.history', 'sales.exceed_limit', 'clients.credit_limit'] as $ab) {
+foreach (['returns.manage', 'categories.manage', 'sales.change_price', 'activity.view', 'backup.restore', 'backup.download', 'staff.manage', 'cash.pay_out', 'cash.history', 'sales.exceed_limit', 'clients.credit_limit', 'clients.telegram_reset'] as $ab) {
     check("кассир: нет «{$ab}»", !Permissions::allows('cashier', $ab));
 }
 foreach (['returns.manage', 'categories.manage', 'sales.change_price', 'cash.pay_out', 'cash.history', 'sales.exceed_limit', 'clients.credit_limit'] as $ab) {
     check("менеджер: есть «{$ab}»", Permissions::allows('manager', $ab));
 }
-foreach (['activity.view', 'backup.restore', 'backup.download', 'staff.manage'] as $ab) {
+foreach (['activity.view', 'backup.restore', 'backup.download', 'staff.manage', 'clients.telegram_reset'] as $ab) {
     check("менеджер: нет «{$ab}» (только владелец)", !Permissions::allows('manager', $ab));
 }
 $ownerAll = true;
@@ -331,6 +334,35 @@ check('новые сверху', $log->search([])['rows'][0]['action'] === 'back
 check('список действий для фильтра', $log->actions() === ['backup_cloud', 'login', 'update'], $log->actions());
 check('подпись действия переведена', ActivityLogService::actionLabel('backup_restore') !== 'backup_restore'
     && ActivityLogService::actionLabel('нет_такого') === 'нет_такого');
+
+// =====================================================================================================
+echo "== Ссылки на ботов: случайный ключ вместо номера (этап 4.3)\n";
+// Без токенов sendMessage ничего не отправляет в сеть — проверяем только привязку.
+$db->exec("DELETE FROM app_settings WHERE setting_key IN ('telegram_client_bot_token', 'telegram_staff_bot_token')");
+check('/start 15 — старая ссылка с номером', BotLinks::parseStart('/start 15') === ['legacy' => true]);
+check('/start@shop_bot <ключ> — ключ', BotLinks::parseStart('/start@shop_bot cAbCdEfGh12_-') === ['key' => 'cAbCdEfGh12_-']);
+check('обычный текст и /start без параметра — не привязка', BotLinks::parseStart('привет') === null && BotLinks::parseStart('/start') === null);
+check('мусор в ключе не проходит', BotLinks::parseStart("/start c';DROP--") === ['key' => '']);
+$k1 = BotLinks::clientKey(1);
+check('ключ клиента: «c» + 20 символов, повторный вызов — тот же', (bool) preg_match('/^c[A-Za-z0-9_-]{20}$/', $k1) && BotLinks::clientKey(1) === $k1, $k1);
+check('у другого клиента другой ключ', BotLinks::clientKey(2) !== $k1);
+$upd = fn(string $text, int $chat = 555) => ['message' => ['text' => $text, 'chat' => ['id' => $chat]]];
+check('/start 1 (перебор номеров) не привязывает', !ClientBotService::handleUpdate($upd('/start 1')) && val($db, 'SELECT telegram_chat_id FROM clients WHERE id = 1') === null);
+check('подделанный ключ не привязывает', !ClientBotService::handleUpdate($upd('/start cAAAAAAAAAAAAAAAAAAAA')) && val($db, 'SELECT telegram_chat_id FROM clients WHERE id = 1') === null);
+check('ключ из QR привязывает чат к своей карточке', ClientBotService::handleUpdate($upd('/start ' . $k1)) && val($db, 'SELECT telegram_chat_id FROM clients WHERE id = 1') === '555');
+BotLinks::rotateClient(1);
+check('перевыпуск: новый ключ, чат отвязан', BotLinks::clientKey(1) !== $k1 && val($db, 'SELECT telegram_chat_id FROM clients WHERE id = 1') === null);
+check('старый QR после перевыпуска не работает', !ClientBotService::handleUpdate($upd('/start ' . $k1, 777)) && val($db, 'SELECT telegram_chat_id FROM clients WHERE id = 1') === null);
+$linkStaff = new ReflectionMethod(AdminBotService::class, 'linkStaff');
+$s2 = BotLinks::staffKey(2);
+check('ключ сотрудника начинается с «s»', str_starts_with($s2, 's') && $s2 !== BotLinks::staffKey(1));
+check('сотрудник: /start 2 не привязывает', !$linkStaff->invoke(null, BotLinks::parseStart('/start 2'), '900') && val($db, 'SELECT telegram_chat_id FROM users WHERE id = 2') === null);
+check('сотрудник: свой ключ привязывает', $linkStaff->invoke(null, BotLinks::parseStart('/start ' . $s2), '900') && val($db, 'SELECT telegram_chat_id FROM users WHERE id = 2') === '900');
+$db->exec('UPDATE users SET is_active = 0 WHERE id = 3');
+check('отключённый сотрудник по своему ключу не привязывается', !$linkStaff->invoke(null, BotLinks::parseStart('/start ' . BotLinks::staffKey(3)), '901'));
+$backup = (new BackupService($db))->export('ключи');
+check('в копии нет ключей сотрудников', !str_contains($backup, $s2) && !preg_match('/^INSERT INTO `users` \([^)]*telegram_key/m', $backup));
+check('ключи клиентов в копии есть (QR у клиентов после восстановления работают)', str_contains($backup, BotLinks::clientKey(1)));
 
 // =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {

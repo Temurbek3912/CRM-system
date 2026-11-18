@@ -4,6 +4,7 @@ namespace App\Controllers;
 
 use App\Core\Activity;
 use App\Core\Auth;
+use App\Core\BotLinks;
 use App\Core\Csrf;
 use App\Core\Database;
 use App\Core\DebtMaintenance;
@@ -315,8 +316,27 @@ class ClientController
             'events'         => $events,
             'openPlans'      => $openPlans,
             'telegramReady'  => TelegramNotifier::isConfigured(TelegramNotifier::CLIENT),
-            'telegramLink'   => TelegramNotifier::linkUrl(TelegramNotifier::CLIENT, $id),
+            'telegramLink'   => BotLinks::clientLink($id),
         ]);
+    }
+
+    /** Перевыпустить ссылку на бот (старый QR перестаёт работать) и отвязать чат — только владелец. */
+    public function resetTelegram(int $id): void
+    {
+        Auth::requirePermission('clients.telegram_reset');
+        Csrf::requireValid();
+        $stmt = Database::connection()->prepare('SELECT id FROM clients WHERE id = :id AND branch_id = :b');
+        $stmt->execute(['id' => $id, 'b' => Auth::branchId()]);
+        if (!$stmt->fetchColumn()) {
+            http_response_code(404);
+            View::render('errors/404', [], withLayout: false);
+            return;
+        }
+        BotLinks::rotateClient($id);
+        Activity::log('client.telegram_reset', 'client', $id);
+        $_SESSION['flash_success'] = t('flash.telegram_reset');
+        header('Location: /clients/' . $id);
+        exit;
     }
 
     /** Отправить напоминание о долге в Telegram прямо сейчас, не дожидаясь автоматической проверки. */

@@ -7,7 +7,7 @@ namespace App\Core;
  * свой username, настраивается в «Настройки» самим сотрудником для себя).
  *
  * Делает три вещи:
- *  1. /start <id_сотрудника> — привязывает Telegram сотрудника.
+ *  1. /start <ключ> — привязывает Telegram сотрудника (случайный ключ из BotLinks, не номер — этап 4.3).
  *  2. Любой другой текст от УЖЕ привязанного сотрудника — ищет клиента по
  *     ID (если написали число) или по имени (если текст) и отвечает списком
  *     с долгом. Люди, которых бот не узнал (не привязаны) — игнорируются,
@@ -43,8 +43,10 @@ class AdminBotService
                 continue;
             }
 
-            if (preg_match('/^\/start\s+(\d+)/', $text, $m)) {
-                if (self::linkStaff((int) $m[1], (string) $chatId)) {
+            // Привязка по ссылке из «Настроек» сотрудника: /start <случайный ключ> (BotLinks), не номер.
+            $start = BotLinks::parseStart($text);
+            if ($start !== null) {
+                if (self::linkStaff($start, (string) $chatId)) {
                     $linked++;
                 }
                 continue;
@@ -62,9 +64,22 @@ class AdminBotService
         return $linked;
     }
 
-    private static function linkStaff(int $userId, string $chatId): bool
+    /** @param array{key?:string, legacy?:bool} $start */
+    private static function linkStaff(array $start, string $chatId): bool
     {
         $db = Database::connection();
+        $key = (string) ($start['key'] ?? '');
+        $userId = 0;
+        if ($key !== '') {
+            $find = $db->prepare('SELECT id FROM users WHERE telegram_key = :k AND is_active = 1');
+            $find->execute(['k' => $key]);
+            $userId = (int) $find->fetchColumn();
+        }
+        if ($userId <= 0) {
+            $msgKey = !empty($start['legacy']) ? 'tg.staff.link_outdated' : 'tg.staff.link_invalid';
+            TelegramNotifier::sendMessage(TelegramNotifier::STAFF, $chatId, I18n::tIn('ru', $msgKey) . "\n\n" . I18n::tIn('uz', $msgKey));
+            return false;
+        }
         $stmt = $db->prepare('UPDATE users SET telegram_chat_id = :chat WHERE id = :id');
         $stmt->execute(['chat' => $chatId, 'id' => $userId]);
 

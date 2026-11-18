@@ -396,6 +396,9 @@ function Stop-All {
     if ($st.phpPid -and (Test-ProcAlive $st.phpPid @('php'))) {
         Stop-Process -Id ([int]$st.phpPid) -Force -ErrorAction SilentlyContinue
     }
+    if ($st.botPid -and (Test-ProcAlive $st.botPid @('php'))) {
+        Stop-Process -Id ([int]$st.botPid) -Force -ErrorAction SilentlyContinue
+    }
 
     if ($dbAlive) {
         if ($DbAdmin -and $secret -and $dbPort -gt 0) {
@@ -675,6 +678,24 @@ function Start-Main {
         if (-not (Wait-Port $appPort 30 $phpProc)) {
             throw 'Веб-сервер не запустился. Запустите ярлык «Проверка Qarz Pro» - он покажет, чего не хватает.'
         }
+
+        # --- фоновый процесс Telegram-ботов (этап 4.3): отвечает клиентам и сотрудникам, пока программа открыта ---
+        # Остался от прошлого запуска (сбой лаунчера) — останавливаем; второй экземпляр всё равно сам выходит (замок).
+        if ($st -and $st.botPid -and (Test-ProcAlive $st.botPid @('php'))) {
+            Stop-Process -Id ([int]$st.botPid) -Force -ErrorAction SilentlyContinue
+        }
+        $botPid = 0
+        try {
+            $botArgs = @('-c', ('"{0}"' -f $PhpIni), ('"{0}"' -f (Join-Path $Project 'scripts\bot_worker.php')))
+            $botProc = Start-Process -FilePath $Php -ArgumentList $botArgs -WorkingDirectory $Project `
+                -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $LogDir 'bot-worker.log') `
+                -RedirectStandardError (Join-Path $LogDir 'bot-worker.err.log')
+            $botPid = $botProc.Id
+        } catch {
+            # Без бота программа работает: ботов опросит открытие главной страницы.
+            Write-Log ('Фоновый процесс бота не запустился: ' + $_.Exception.Message)
+        }
+        Write-State @{ dbPid = $dbPid; dbPort = $dbPort; phpPid = $phpProc.Id; appPort = $appPort; botPid = $botPid }
 
         # --- окно программы ---
         Close-Splash

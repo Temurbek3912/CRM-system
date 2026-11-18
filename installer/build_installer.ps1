@@ -84,7 +84,7 @@ $projectDest = Join-Path $stage 'qarz-pro'
 # Не копируем: сам installer, служебное, config.php (создаётся при первом запуске), загруженные фото
 # (public\uploads — в т.ч. демо-фото), журналы, .bat-файлы со старыми путями H:\..., zip-архивы.
 $null = robocopy $project $projectDest /E /NFL /NDL /NJH /NJS /NP `
-    /XD installer .git uploads logs __pycache__ dev-tools docker `
+    /XD installer .git uploads logs run __pycache__ dev-tools docker `
     /XF config.php *.bat *.zip docker-compose.yml smoke.sh
 if ($LASTEXITCODE -ge 8) { Fail ('robocopy не смог скопировать проект (код ' + $LASTEXITCODE + ').') }
 

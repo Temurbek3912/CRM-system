@@ -17,6 +17,7 @@ namespace App\Core;
  *   clients.credit_limit     ✓         ✓        —     задать клиенту лимит долга
  *   cash.pay_out             ✓         ✓        —     выдача из кассы (расход, инкассация, переплата)
  *   cash.history             ✓         ✓        —     история смен и чужие Z-отчёты
+ *   clients.telegram_reset   ✓         —        —     перевыпустить ссылку клиента на бот (старый QR перестаёт работать)
  *   activity.view            ✓         —        —     журнал действий (решение владельца)
  *   staff.manage             ✓         —        —     сотрудники и их пароли
  *   settings.manage          ✓         —        —     Telegram, облачная папка
@@ -39,6 +40,7 @@ final class Permissions
         'clients.credit_limit' => ['owner', 'manager'],
         'cash.history'       => ['owner', 'manager'],
         'activity.view'      => ['owner'],
+        'clients.telegram_reset' => ['owner'],
         'staff.manage'       => ['owner'],
         'settings.manage'    => ['owner'],
         'backup.download'    => ['owner'],

@@ -44,4 +44,10 @@ class Database
 
         return self::$instance;
     }
+
+    /** Забыть подключение: следующий connection() откроет новое (долгоживущий фоновый процесс после обрыва связи с базой). */
+    public static function reset(): void
+    {
+        self::$instance = null;
+    }
 }

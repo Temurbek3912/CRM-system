@@ -71,25 +71,60 @@ class TelegramNotifier
             return [];
         }
 
-        $offsetKey = "telegram_{$bot}_update_offset";
-        $offset = (int) Settings::get($offsetKey, '0');
-
-        $response = self::request($token, 'getUpdates', [
-            'offset'  => $offset,
-            'timeout' => 0,
-        ]);
-
-        if ($response === null || empty($response['ok']) || !is_array($response['result'])) {
+        // Опрашивают двое — фоновый процесс (scripts/bot_worker.php) и запасной опрос при открытии главной.
+        // Без замка оба могли бы получить одни и те же сообщения (offset ещё не сдвинут) и ответить дважды.
+        $lock = self::lock($bot);
+        if ($lock === null) {
             return [];
         }
+        try {
+            $offsetKey = "telegram_{$bot}_update_offset";
+            $offset = (int) Settings::get($offsetKey, '0');
 
-        $lastUpdateId = $offset;
-        foreach ($response['result'] as $update) {
-            $lastUpdateId = max($lastUpdateId, (int) $update['update_id'] + 1);
+            $response = self::request($token, 'getUpdates', [
+                'offset'  => $offset,
+                'timeout' => 0,
+            ]);
+
+            if ($response === null || empty($response['ok']) || !is_array($response['result'])) {
+                return [];
+            }
+
+            $lastUpdateId = $offset;
+            foreach ($response['result'] as $update) {
+                $lastUpdateId = max($lastUpdateId, (int) $update['update_id'] + 1);
+            }
+            Settings::set($offsetKey, (string) $lastUpdateId);
+
+            return $response['result'];
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
         }
-        Settings::set($offsetKey, (string) $lastUpdateId);
+    }
 
-        return $response['result'];
+    /** Фоновый процесс бота жив, если отмечался не позже 2 минут назад (Settings: bot_worker_heartbeat). */
+    public static function workerAlive(): bool
+    {
+        return time() - (int) Settings::get('bot_worker_heartbeat', '0') < 120;
+    }
+
+    /** @return resource|null замок опроса бота; null — его держит другой процесс прямо сейчас */
+    private static function lock(string $bot)
+    {
+        $dir = dirname(__DIR__, 2) . '/storage/run';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        $fh = @fopen($dir . "/telegram_{$bot}.lock", 'c');
+        if ($fh === false) {
+            return null;
+        }
+        if (!flock($fh, LOCK_EX | LOCK_NB)) {
+            fclose($fh);
+            return null;
+        }
+        return $fh;
     }
 
     /** Низкоуровневый запрос к Telegram API. Возвращает null при любой сетевой проблеме — не бросает исключений. */

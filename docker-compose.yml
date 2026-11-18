@@ -38,5 +38,22 @@ services:
     volumes:
       - .:/app
 
+  # Фоновый процесс Telegram-ботов (этап 4.3) — как в установленной программе, где его запускает лаунчер.
+  bot:
+    build: ./docker
+    depends_on:
+      db:
+        condition: service_healthy
+      app:
+        condition: service_started
+    environment:
+      QARZ_CONFIG: /app/docker/config.docker.php
+      TZ: Asia/Tashkent
+    command: ["php", "scripts/bot_worker.php"]
+    init: true
+    restart: unless-stopped
+    volumes:
+      - .:/app
+
 volumes:
   db-data:

@@ -6,6 +6,7 @@ use App\Core\Activity;
 use App\Core\AdminBotService;
 use App\Core\AppLog;
 use App\Core\Auth;
+use App\Core\BotLinks;
 use App\Core\BackupGenerator;
 use App\Core\ClientBotService;
 use App\Core\CloudBackup;
@@ -58,7 +59,7 @@ class SettingsController
             'linkedClients'      => $this->countLinkedClients(),
             'myTelegramLinked'   => !empty($myTelegram['telegram_chat_id']),
             'myBotLang'          => (string) ($myTelegram['language'] ?? ''),
-            'myTelegramLinkUrl'  => TelegramNotifier::linkUrl(TelegramNotifier::STAFF, Auth::userId()),
+            'myTelegramLinkUrl'  => BotLinks::staffLink((int) Auth::userId()),
             'cloudBackupFolder'  => CloudBackup::folderPath() ?? '',
             'cloudBackupLastAt'  => CloudBackup::lastBackupAt(),
             'safetyCopyAt'       => $safety ? date('Y-m-d H:i:s', (int) filemtime($safety)) : null,
@@ -70,6 +71,7 @@ class SettingsController
             'healthCurl'         => function_exists('curl_init'),
             'errors'             => [],
             'creditLimitDefault' => (float) (Settings::get('credit_limit_default') ?? 0),
+            'botWorkerAlive'     => TelegramNotifier::workerAlive(),
         ]);
     }
 
@@ -158,6 +160,18 @@ class SettingsController
 
         Activity::log('update', 'settings', null, 'telegram_staff_bot_configured=' . ($token ? '1' : '0'));
         $_SESSION['flash_success'] = $token ? t('flash.staff_bot_on') : t('flash.staff_bot_off');
+        header('Location: /settings');
+        exit;
+    }
+
+    /** Сотрудник отвязывает свой Telegram и получает новую ссылку (старая перестаёт работать). */
+    public function resetMyTelegram(): void
+    {
+        Auth::requireLogin();
+        Csrf::requireValid();
+        BotLinks::rotateStaff((int) Auth::userId());
+        Activity::log('user.telegram_reset', 'user', Auth::userId());
+        $_SESSION['flash_success'] = t('flash.telegram_reset');
         header('Location: /settings');
         exit;
     }
