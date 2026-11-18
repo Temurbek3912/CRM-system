@@ -222,13 +222,67 @@ class ClientController
             $planRow['overdue'] = $debts->overdue((int) $planRow['id']);
         }
         unset($planRow);
+        $salesData = $sales->fetchAll();
+
+        // Сводка в шапке карточки: сколько всего должен, сколько просрочено, когда следующий платёж, сколько купил.
+        $summary = ['remaining' => 0.0, 'overdue' => 0.0, 'overdue_days' => 0, 'next_date' => null, 'next_amount' => 0.0,
+                    'bought' => 0.0, 'purchases' => count($salesData)];
+        foreach ($salesData as $s) {
+            $summary['bought'] += (float) $s['total_amount'];
+        }
+        foreach ($plansData as $p) {
+            if (!in_array($p['status'], ['active', 'overdue'], true)) {
+                continue;
+            }
+            $summary['remaining'] += (float) $p['remaining'];
+            $summary['overdue'] += (float) $p['overdue']['amount'];
+            $summary['overdue_days'] = max($summary['overdue_days'], (int) $p['overdue']['days']);
+            foreach ($schedules[$p['id']] ?? [] as $row) {
+                if ((float) $row['amount_paid'] + 0.005 < (float) $row['amount_due']) {
+                    if ($summary['next_date'] === null || $row['due_date'] < $summary['next_date']) {
+                        $summary['next_date'] = $row['due_date'];
+                        $summary['next_amount'] = (float) $row['amount_due'] - (float) $row['amount_paid'];
+                    } elseif ($row['due_date'] === $summary['next_date']) {
+                        $summary['next_amount'] += (float) $row['amount_due'] - (float) $row['amount_paid'];
+                    }
+                    break;
+                }
+            }
+        }
+
+        // Лента событий: покупки, платежи (взнос, платёж, зачёт возврата) и возвраты — по времени, новые сверху.
+        $events = [];
+        foreach ($salesData as $s) {
+            $events[] = ['type' => 'sale', 'at' => $s['created_at'], 'amount' => (float) $s['total_amount'], 'sale' => $s];
+        }
+        foreach ($paymentsByPlan as $planId => $list) {
+            foreach ($list as $pay) {
+                $events[] = ['type' => $pay['kind'], 'at' => $pay['paid_at'], 'amount' => (float) $pay['amount'], 'payment' => $pay, 'plan_id' => (int) $planId];
+            }
+        }
+        $returns = $db->prepare(
+            'SELECT r.created_at, r.quantity, r.amount, r.debt_credit, r.refund_amount, r.refund_method, r.reason,
+                    p.model, s.receipt_number, s.id AS sale_id
+             FROM returns r
+             JOIN sale_items si ON si.id = r.sale_item_id
+             JOIN sales s ON s.id = si.sale_id
+             JOIN products p ON p.id = si.product_id
+             WHERE s.client_id = :id AND s.branch_id = :b'
+        );
+        $returns->execute(['id' => $id, 'b' => Auth::branchId()]);
+        foreach ($returns->fetchAll() as $r) {
+            $events[] = ['type' => 'return', 'at' => $r['created_at'], 'amount' => (float) $r['amount'], 'return' => $r];
+        }
+        usort($events, static fn (array $a, array $b): int => strcmp((string) $b['at'], (string) $a['at']));
 
         View::render('clients/show', [
             'client'         => $client,
             'schedules'      => $schedules,
-            'sales'          => $sales->fetchAll(),
+            'sales'          => $salesData,
             'plans'          => $plansData,
             'paymentsByPlan' => $paymentsByPlan,
+            'summary'        => $summary,
+            'events'         => $events,
             'telegramReady'  => TelegramNotifier::isConfigured(TelegramNotifier::CLIENT),
             'telegramLink'   => TelegramNotifier::linkUrl(TelegramNotifier::CLIENT, $id),
         ]);
