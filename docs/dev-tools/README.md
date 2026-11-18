@@ -70,6 +70,9 @@ python3 docs/dev-tools/check_i18n.py .
 - `check_qr.py` — генератор QR-кода: запускает `public/assets/js/qr-render.js` в Node, читает картинку из SVG тремя
   независимыми декодерами и проверяет синдромы Рида — Соломона. Требует Node.js, numpy, opencv, Pillow.
 
+- **Запуск на Windows (этап 3).** Скачанный Playwright Chromium может не запускаться (политика Windows: «Permission denied»).
+  Тогда используйте установленный Edge: `PLAYWRIGHT_NODE=<путь к node_modules/playwright> PLAYWRIGHT_CHANNEL=msedge node docs/dev-tools/preview/render.js . <папка>`.
+  Переменная `PLAYWRIGHT_CHANNEL` поддерживается всеми скриптами в `preview/`; без неё — как раньше.
 - `preview/` — **превью страниц без PHP** (Node + Playwright): `node docs/dev-tools/preview/render.js . /tmp/preview`. Рисует
   17 страниц × 4 размера (desktop 1440, tablet 820, mobile 390, **touch-wide** 1280 с `hasTouch` — включает `(pointer: coarse)` при широком окне), сохраняет скриншоты и автоматически ищет переполнение, плохой контраст, мелкие кнопки, поля
   без подписей, ошибки JS (элементы, обрезанные родителем `overflow:hidden/clip`, в «широких» не считаются; прокручиваемые

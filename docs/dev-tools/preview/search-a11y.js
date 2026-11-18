@@ -74,7 +74,7 @@ const state = (page, inputId, boxId) => page.evaluate(([i, b]) => {
   };
 }, [inputId, boxId]);
 const ROWS = '#cartBody tr:not(#cartEmptyRow)';
-const cartNames = (page) => page.evaluate((sel) => [...document.querySelectorAll(sel + ' td:first-child')].map((td) => td.textContent), ROWS);
+const cartNames = (page) => page.evaluate((sel) => [...document.querySelectorAll(sel + ' td:first-child')].map((td) => (td.querySelector('strong') || td).textContent), ROWS);
 const waitRows = (page, n) => page.waitForFunction(([sel, k]) => document.querySelectorAll(sel).length === k, [ROWS, n], { timeout: 3000 }).catch(() => {});
 const N = { 1: 'Платье «Лейла»', 2: 'Куртка «Бэтмен»', 3: 'Платье «Роза»' };
 const refocus = async (page, id) => { await page.evaluate((x) => document.getElementById(x).blur(), id); await page.focus('#' + id); };
@@ -82,7 +82,7 @@ const activeIdx = (s) => s.sel.indexOf('true');
 const onlyOneActive = (s) => s.sel.filter((x) => x === 'true').length === 1;
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 
   console.log('\nПоиск товара:');
   {
@@ -152,13 +152,13 @@ const onlyOneActive = (s) => s.sel.filter((x) => x === 'true').length === 1;
     // --- Enter по выбранной строке при НЕПУСТОМ тексте: обработчик стрелок обязан сработать раньше сканерного Enter,
     //     иначе тот запустит поиск по набранному и после выбора снова откроет список
     const qtyOfLeila = () => page.evaluate((sel) => {
-      const tr = [...document.querySelectorAll(sel)].find((r) => r.firstElementChild.textContent === 'Платье «Лейла»');
+      const tr = [...document.querySelectorAll(sel)].find((r) => (r.firstElementChild.querySelector('strong') || r.firstElementChild).textContent === 'Платье «Лейла»');
       return tr ? tr.querySelector('.qtyInput').value : null;
     }, ROWS);
     await page.fill('#productSearch', 'Плат'); await waitList(page, 'productResults', 2);
     await page.keyboard.press('ArrowDown'); await tick(page);
     await page.keyboard.press('Enter');
-    await page.waitForFunction((sel) => { const tr = [...document.querySelectorAll(sel)].find((r) => r.firstElementChild.textContent === 'Платье «Лейла»'); return tr && tr.querySelector('.qtyInput').value === '2'; }, ROWS, { timeout: 3000 }).catch(() => {});
+    await page.waitForFunction((sel) => { const tr = [...document.querySelectorAll(sel)].find((r) => (r.firstElementChild.querySelector('strong') || r.firstElementChild).textContent === 'Платье «Лейла»'); return tr && tr.querySelector('.qtyInput').value === '2'; }, ROWS, { timeout: 3000 }).catch(() => {});
     check('Enter по выбранной строке при непустом тексте добавляет её (количество «Лейла» стало 2)', (await qtyOfLeila()) === '2', 'количество: ' + (await qtyOfLeila()));
     await page.waitForTimeout(700);
     s = await state(page, 'productSearch', 'productResults');
@@ -190,6 +190,12 @@ const onlyOneActive = (s) => s.sel.filter((x) => x === 'true').length === 1;
     check('Enter выбирает клиента (id 8, «Иванов Рустам»), форма не отправлена', got.id === '8' && got.text.includes('Иванов Рустам') && got.url === '/p/x', JSON.stringify(got));
     s = await state(page, 'clientSearch', 'clientResults');
     check('после выбора клиента список закрыт, поле пустое', !s.shown && s.value === '' && s.exp === 'false', JSON.stringify(s));
+    // Этап 3 (POS): выбранный клиент показан карточкой, поле поиска спрятано; «изменить» возвращает поле и сбрасывает выбор.
+    const chip = await page.evaluate(() => ({ boxHidden: document.getElementById('clientSearchBox').hidden, link: !!document.getElementById('clearClient') }));
+    check('выбранный клиент — карточкой, поле поиска скрыто, есть «изменить»', chip.boxHidden && chip.link, JSON.stringify(chip));
+    await page.click('#clearClient'); await tick(page);
+    const cleared = await page.evaluate(() => ({ boxHidden: document.getElementById('clientSearchBox').hidden, id: document.getElementById('clientIdInput').value }));
+    check('«изменить»: поле поиска снова видно, выбор клиента сброшен', !cleared.boxHidden && cleared.id === '', JSON.stringify(cleared));
     await refocus(page, 'clientSearch'); await waitList(page, 'clientResults', 2);
     await page.keyboard.press('Escape'); await tick(page);
     s = await state(page, 'clientSearch', 'clientResults');

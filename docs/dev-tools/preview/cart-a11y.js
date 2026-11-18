@@ -24,8 +24,8 @@ const PRODUCTS = [
   { id: 1, model: 'Платье «Лейла»', sale_price: 1250000, qty_in_stock: 9, photo: '', barcode: '2000000000015' },
   { id: 2, model: NASTY, sale_price: 480000, qty_in_stock: 4, photo: '', barcode: '2000000000022' },
 ];
-const LABELS = { ru: { qty: 'Кол-во', price: 'Цена', credit: 'В долг', remove: 'Удалить' },
-                 uz: { qty: 'Soni', price: 'Narx', credit: 'Qarzga', remove: "O'chirish" } };
+const LABELS = { ru: { qty: 'Кол-во', price: 'Цена', credit: 'В долг', remove: 'Удалить', less: 'Меньше', more: 'Больше' },
+                 uz: { qty: 'Soni', price: 'Narx', credit: 'Qarzga', remove: "O'chirish", less: 'Kamroq', more: "Ko'proq" } };
 let failed = 0;
 const check = (name, ok, extra = '') => { if (!ok) failed++; console.log(`  ${ok ? '✓' : '✗'} ${name}${ok || !extra ? '' : '\n      ' + extra}`); };
 
@@ -48,7 +48,7 @@ async function open(browser, spec, lang, width = 390) {
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
   for (const lang of ['ru', 'uz']) {
     console.log(`\nКорзина, язык ${lang}:`);
     const L = LABELS[lang];
@@ -65,8 +65,9 @@ async function open(browser, spec, lang, width = 390) {
       qty: tr.querySelector('.qtyInput').getAttribute('aria-label'),
       price: tr.querySelector('.priceInput').getAttribute('aria-label'),
       credit: tr.querySelector('.creditCheck').getAttribute('aria-label'),
-      remove: tr.querySelector('button[data-idx]').getAttribute('aria-label'),
-      removeTitle: tr.querySelector('button[data-idx]').getAttribute('title'),
+      remove: tr.querySelector('button.cart-remove').getAttribute('aria-label'),
+      removeTitle: tr.querySelector('button.cart-remove').getAttribute('title'),
+      steps: [...tr.querySelectorAll('button.qtyStep')].map((b) => b.getAttribute('aria-label')),
       qtyAttrs: [...tr.querySelector('.qtyInput').attributes].map((a) => a.name).sort().join(','),
       cells: tr.children.length,
     })));
@@ -76,9 +77,11 @@ async function open(browser, spec, lang, width = 390) {
         r.qty === `${L.qty}: ${names[i]}` && r.price === `${L.price}: ${names[i]}` && r.credit === `${L.credit}: ${names[i]}` && r.remove === `${L.remove}: ${names[i]}`,
         JSON.stringify(r));
       check(`строка ${i + 1}: у кнопки «удалить» есть и title (подсказка мышью)`, r.removeTitle === L.remove, `title=${r.removeTitle}`);
+      check(`строка ${i + 1}: кнопки «−» и «+» количества названы «действие: товар»`,
+        r.steps.length === 2 && r.steps[0] === `${L.less}: ${names[i]}` && r.steps[1] === `${L.more}: ${names[i]}`, JSON.stringify(r.steps));
     });
     check('название с кавычками/тегами не оборвало атрибут: у поля ровно ожидаемый набор атрибутов',
-      rows[1] && rows[1].qtyAttrs === 'aria-label,class,data-idx,max,min,style,type,value', rows[1] && rows[1].qtyAttrs);
+      rows[1] && rows[1].qtyAttrs === 'aria-label,class,data-idx,max,min,type,value', rows[1] && rows[1].qtyAttrs);
     check('название с тегом <b> не внедрило разметку в корзину', (await page.evaluate(() => document.querySelectorAll('#cartBody b').length)) === 0);
     check('в каждой строке по-прежнему 6 ячеек', rows.every((r) => r.cells === 6));
     await ctx.close();

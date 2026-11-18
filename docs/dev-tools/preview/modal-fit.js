@@ -94,14 +94,14 @@ async function runModal(browser, label, spec, openJs, modalId, submitSel, closeJ
 }
 
 (async () => {
-  const browser = await chromium.launch();
-  await runModal(browser, 'Окно «Новый пароль»', PAGES.settings, `openResetPassword(1, ${JSON.stringify(LONG_NAME)})`, 'resetPwdModal', '#resetPwdForm button[type=submit]', 'closeResetPassword()');
-  await runModal(browser, 'Окно штрихкода', PAGES.products, `showBarcode('4600000000001', ${JSON.stringify(LONG_NAME)})`, 'barcodeModal', null, 'closeBarcode()');
+  const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
+  await runModal(browser, 'Окно «Новый пароль»', PAGES.settings, `(() => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('data-reset-password', '1'); b.setAttribute('data-name', ${JSON.stringify(LONG_NAME)}); document.body.appendChild(b); b.click(); b.remove(); })()`, 'resetPwdModal', '#resetPwdForm button[type=submit]', "document.querySelector('#resetPwdModal .modal-close').click()");
+  await runModal(browser, 'Окно штрихкода', PAGES.products, `(() => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('data-show-barcode', '4600000000001'); b.setAttribute('data-name', ${JSON.stringify(LONG_NAME)}); document.body.appendChild(b); b.click(); b.remove(); })()`, 'barcodeModal', null, "document.querySelector('#barcodeModal .modal-close').click()");
 
   console.log('\nШирокий экран 1440×900 (мышь):');
   {
     const { page, ctx } = await open(browser, PAGES.settings, 1440, 900, false);
-    await page.evaluate(`openResetPassword(1, ${JSON.stringify(LONG_NAME)})`); await page.waitForTimeout(300);
+    await page.evaluate(`(() => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('data-reset-password', '1'); b.setAttribute('data-name', ${JSON.stringify(LONG_NAME)}); document.body.appendChild(b); b.click(); b.remove(); })()`); await page.waitForTimeout(300);
     const r = await rects(page, 'resetPwdModal', '#resetPwdForm button[type=submit]');
     check('окно по-прежнему по центру по вертикали (±2 px)', Math.abs(r.boxCenterY - 450) <= 2, JSON.stringify(r));
     await ctx.close();

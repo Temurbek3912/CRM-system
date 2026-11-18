@@ -159,6 +159,11 @@ function makeEnv(root, ctx) {
   };
   const View = {
     e: (v) => he(toStr(v)),
+    data: (id, d) => '<script type="application/json" id="' + he(toStr(id)) + '">' + (JSON.stringify(plain(d)) ?? 'null').replace(/</g, '\\u003C').replace(/&/g, '\\u0026') + '</script>',
+    emptyState: (icon, text, href = null, label = null, hint = null) => '<div class="empty-state"><div class="empty-icon">' + Icon.svg(icon) + '</div><p class="empty-title">' + he(toStr(text)) + '</p>'
+      + (hint ? '<p class="empty-hint">' + he(toStr(hint)) + '</p>' : '')
+      + (href != null && label != null ? '<a class="btn btn-primary" href="' + he(toStr(href)) + '">' + Icon.svg('plus') + ' ' + he(toStr(label)) + '</a>' : '') + '</div>',
+    moneyInput: (v, blankZero = false) => { const n = Number(isMock(v) ? Number(v) : v) || 0; return blankZero && Math.abs(n) < 0.005 ? '' : numberFormat(n, Math.abs(n - Math.round(n)) >= 0.005 ? 2 : 0, ',', ' '); },
     money: (v) => numberFormat(v, 0, '.', ' ') + ' ' + t('common.currency'),
     initials: (name, count = 1) => {
       const words = toStr(name).trim().split(/\s+/).filter(Boolean).slice(0, count);
@@ -187,8 +192,14 @@ function makeEnv(root, ctx) {
     },
   };
   const Csrf = { field: () => '<input type="hidden" name="_csrf" value="preview-token">', token: () => 'preview-token' };
+  // Матрица прав — из app/Core/Permissions.php (как в PHP: Auth::can → Permissions::allows).
+  const permSrc = fs.existsSync(path.join(root, 'app/Core/Permissions.php')) ? fs.readFileSync(path.join(root, 'app/Core/Permissions.php'), 'utf8') : '';
+  const matrix = {};
+  for (const m of permSrc.matchAll(/'([a-z_.]+)'\s*=>\s*\[([^\]]*)\]/g)) matrix[m[1]] = [...m[2].matchAll(/'(\w+)'/g)].map((x) => x[1]);
   const Auth = {
     role: () => ctx.role, fullName: () => ctx.userName, check: () => true, userId: () => 1, branchId: () => 1,
+    can: (ability) => ctx.role != null && (matrix[ability] || []).includes(ctx.role),
+    idleTimeoutSeconds: () => 1800,
   };
   const I18n = {
     AVAILABLE: { ru: 'Русский', uz: "O'zbekcha" }, DEFAULT: 'ru',
@@ -205,10 +216,18 @@ function makeEnv(root, ctx) {
     date: (fmt, ts) => {
       const d = ts ? new Date(ts * 1000) : new Date('2026-10-09T10:30:00');
       const p = (x, n = 2) => String(x).padStart(n, '0');
-      const map = { Y: d.getFullYear(), m: p(d.getMonth() + 1), d: p(d.getDate()), G: d.getHours(), H: p(d.getHours()), i: p(d.getMinutes()), s: p(d.getSeconds()), j: d.getDate(), n: d.getMonth() + 1 };
-      return String(fmt).replace(/[YmdGHisjn]/g, (c) => map[c]);
+      const map = { Y: d.getFullYear(), m: p(d.getMonth() + 1), d: p(d.getDate()), G: d.getHours(), H: p(d.getHours()), i: p(d.getMinutes()), s: p(d.getSeconds()), j: d.getDate(), n: d.getMonth() + 1, N: d.getDay() || 7 };
+      return String(fmt).replace(/[YmdGHisjnN]/g, (c) => map[c]);
     },
     number_format: numberFormat,
+    strval: (x) => toStr(x),
+    rawurlencode: (s) => encodeURIComponent(toStr(s)),
+    urlencode: (s) => encodeURIComponent(toStr(s)).replace(/%20/g, '+'),
+    http_build_query: (a) => pairs(a).map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(toStr(v)).replace(/%20/g, '+')).join('&'),
+    array_merge: (...arrs) => arrs.some((a) => Array.isArray(a)) && arrs.every((a) => Array.isArray(a)) ? [].concat(...arrs) : Object.assign({}, ...arrs.map((a) => Object.fromEntries(pairs(a)))),
+    strtotime: (s) => { const d = new Date(String(toStr(s)).replace(' ', 'T')); return isNaN(d) ? Math.floor(Date.now() / 1000) : Math.floor(d.getTime() / 1000); },
+    preg_replace: (re, rep, s) => { const m = String(re).match(/^\/(.*)\/([a-z]*)$/s); if (!m) return toStr(s); return toStr(s).replace(new RegExp(m[1], 'g' + m[2].replace(/[^imsu]/g, '')), rep); },
+    JSON_UNESCAPED_UNICODE: 256,
     str_starts_with: (h, n) => toStr(h).startsWith(toStr(n)),
     trim: (s) => toStr(s).trim(),
   // Строковые функции, на которых layout.php строит заголовок вкладки из <h1> страницы (семантика PHP: strpos → false, если не найдено).
@@ -224,7 +243,7 @@ function makeEnv(root, ctx) {
     array_sum: (a) => iter(a).reduce((s, x) => s + (Number(isMock(x) ? Number(x) : x) || 0), 0),
     array_column: (a, k) => iter(a).map((r) => r[k]),
     array_filter: (a, f) => iter(a).filter((x) => (f ? f(x) : !looseEmpty(x))),
-    array_map: (f, a) => iter(a).map(f),
+    array_map: (f, a) => iter(a).map((x) => (typeof f === 'string' ? fns[f] : f)(x)),
     array_keys: (a) => pairs(a).map(([k]) => k),
     array_slice: (a, o, l) => iter(a).slice(o, l === undefined ? undefined : o + l),
     max: (...a) => Math.max(...a.flat().map(Number)), min: (...a) => Math.min(...a.flat().map(Number)),
@@ -281,6 +300,8 @@ function defaultFor(name, type) {
   if (/^from$|prevfrom/i.test(name)) return '2026-10-01';
   if (/^to$|prevto/i.test(name)) return '2026-10-31';
   if (n === 'copies') return 4;
+  // «Новая продажа» из карточки клиента (?client=ID) — в обычном открытии страницы клиента нет.
+  if (/^initial/i.test(name)) return null;
   if (/^is[A-Z]/.test(name) || type === 'bool') return true;
   if (type === 'int') return 1;
   if (type === 'float') return 1250000;
@@ -291,7 +312,15 @@ function defaultFor(name, type) {
 
 function renderPage(root, spec, env, ctx) {
   const missingVars = new Set();
-  const read = (rel) => fs.readFileSync(path.join(root, 'app/Views', rel + '.php'), 'utf8');
+  const inline = (src, dir, depth = 0) => src.replace(/<\?php\s+require\s+__DIR__\s*\.\s*'([^']+)'\s*;\s*\?>/g, (m, rel) => {
+    if (depth > 3) return '';
+    const file = path.join(dir, rel);
+    return inline(fs.readFileSync(file, 'utf8'), path.dirname(file), depth + 1);
+  });
+  const read = (rel) => {
+    const file = path.join(root, 'app/Views', rel + '.php');
+    return inline(fs.readFileSync(file, 'utf8'), path.dirname(file));
+  };
   const viewSrc = read(spec.tpl);
   const vars = {};
   for (const { type, name } of docblockVars(viewSrc)) vars['$' + name] = defaultFor(name, type);

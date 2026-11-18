@@ -180,12 +180,12 @@ async function runCamera(browser, lang) {
 }
 
 (async () => {
-  const browser = await chromium.launch();
-  await runDialog(browser, 'Окно «Новый пароль»', SPEC.settings, "openResetPassword(1, 'Иванов Иван')", 'resetPwdModal', '#reset_new_password');
-  await runDialog(browser, 'Окно штрихкода', SPEC.products, "showBarcode('4600000000001', 'Платье')", 'barcodeModal', '.modal-close');
+  const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
+  await runDialog(browser, 'Окно «Новый пароль»', SPEC.settings, "(() => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('data-reset-password', '1'); b.setAttribute('data-name', 'Иванов Иван'); document.body.appendChild(b); b.click(); b.remove(); })()", 'resetPwdModal', '#reset_new_password');
+  await runDialog(browser, 'Окно штрихкода', SPEC.products, "(() => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('data-show-barcode', '4600000000001'); b.setAttribute('data-name', 'Платье'); document.body.appendChild(b); b.click(); b.remove(); })()", 'barcodeModal', '.modal-close');
   await browser.close();
 
-  const camBrowser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+  const camBrowser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
   await runCamera(camBrowser, 'ru');
   await runCamera(camBrowser, 'uz');
   await camBrowser.close();

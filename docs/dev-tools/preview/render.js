@@ -28,7 +28,10 @@ const PAGES = [
   { name: 'receipt', tpl: 'sales/receipt', noLayout: true, uri: '/sales/1' },
   { name: 'debts', tpl: 'debts/index', uri: '/debts' },
   { name: 'returns', tpl: 'returns/index', uri: '/returns' },
-  { name: 'reports', tpl: 'reports/index', uri: '/reports' },
+  // График «Деньги по дням»: ReportService::cashByDay всегда отдаёт списки чисел — заглушка по умолчанию их не даёт.
+  { name: 'reports', tpl: 'reports/index', uri: '/reports',
+    vars: { cashChart: { labels: ['01.10', '02.10', '03.10', '04.10', '05.10'], cash: [1200000, 850000, 0, 2300000, 640000],
+                         card: [300000, 0, 450000, 120000, 0], out: [0, 200000, 0, 0, 150000] } } },
   { name: 'categories', tpl: 'categories/index', uri: '/categories' },
   { name: 'settings', tpl: 'settings/index', uri: '/settings' },
   { name: 'not-found', tpl: 'errors/404', noLayout: true },
@@ -175,7 +178,7 @@ function auditInPage(minTarget) {
 (async () => {
   fs.mkdirSync(path.join(OUT, 'shots'), { recursive: true });
   const report = { pages: {}, errors: {} };
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
   const lang = process.env.PREVIEW_LANG || 'ru';
 
   const htmlByName = {};

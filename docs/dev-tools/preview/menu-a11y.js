@@ -60,7 +60,7 @@ const state = (page) => page.evaluate(() => {
 const settle = (page) => page.waitForTimeout(450);   // transition 0.2 s + запас
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
 
   for (const width of [390, 820]) {
     console.log(`\nМеню при ширине ${width} px (выдвижное):`);

@@ -19,7 +19,7 @@ const PAGES = [
   { name: 'returns', tpl: 'returns/index', uri: '/returns' },
   { name: 'debts', tpl: 'debts/index', uri: '/debts' },
   { name: 'sales', tpl: 'sales/index', uri: '/sales' },
-  { name: 'client-show', tpl: 'clients/show', uri: '/clients/1' },
+  { name: 'reports', tpl: 'reports/index', uri: '/reports' },        // таблица «Движение денег» внутри <details>
   { name: 'settings', tpl: 'settings/index', uri: '/settings' },
 ];
 const SALE_NEW = { name: 'sale-new', tpl: 'sales/create', uri: '/sales/create' };
@@ -88,7 +88,7 @@ const mismatches = (page) => page.evaluate(() => {
 });
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
   let bad = 0;
   console.log(`язык: ${LANG}\n${'экран →'.padEnd(13)}${WIDTHS.map((w) => String(w).padStart(5)).join('')}`);
   for (const spec of PAGES) {
@@ -151,16 +151,18 @@ const mismatches = (page) => page.evaluate(() => {
     }
     check(`смена ширины окна «Возвраты»: ${seq.join(' ')}`, seq.join(' ') === '1440:Т 390:К 1024:К 1440:Т 820:К 1440:Т');
     await ctx.close(); }
-  for (const w of [390, 1024, 1280, 1440]) {                                     // <details> на карточке клиента
+  for (const w of [390, 1024, 1280, 1440]) {                                     // <details> «Движение денег» в отчётах
     const { page, ctx } = await open(browser, PAGES[3], w);
     // Длинное примечание без пробелов в закрытом блоке: пока он закрыт, таблица не отрисована и её ширина неизвестна; после
     // раскрытия она шире места на ЛЮБОМ экране — пересчёт обязан сработать именно на раскрытие (слушатель toggle).
-    await page.evaluate(() => { const c = document.querySelector('details table.stack-sm tbody tr td:last-child'); if (c) c.textContent = 'Ы'.repeat(150); });
-    await page.click('details summary');
+    await page.evaluate(() => { const d = document.querySelector('details.cash-moves'); d.open = false;
+      const c = d.querySelector('table.stack-sm tbody tr td:last-child'); if (c) c.textContent = 'Ы'.repeat(150); });
+    await page.waitForTimeout(100);
+    await page.click('details.cash-moves > summary');
     await page.waitForTimeout(300);
     const r = await page.evaluate(() => { const t = document.querySelector('details[open] table.stack-sm');
       return t ? { over: !t.classList.contains('is-stacked') && t.offsetWidth > t.parentElement.clientWidth + 1, stacked: t.classList.contains('is-stacked') } : null; });
-    check(`раскрытие «История платежей» с длинным примечанием @${w}: карточки, без прокрутки`, !!r && r.stacked && !r.over && (await mismatches(page)) === 0);
+    check(`раскрытие «Движение денег» с длинным примечанием @${w}: карточки, без прокрутки`, !!r && r.stacked && !r.over && (await mismatches(page)) === 0);
     await ctx.close();
   }
 
@@ -180,11 +182,11 @@ const mismatches = (page) => page.evaluate(() => {
     check(`корзина @${w}: отметка «В долг» открывает блок рассрочки`, i0 === 'none' && (await inst()) !== 'none');
     if (w === 390) {
       const sz = await page.evaluate(() => { const tr = document.querySelector('#cartBody tr'); const h = (q) => tr.querySelector(q).getBoundingClientRect().height;
-        return { qty: h('.qtyInput'), price: h('.priceInput'), del: h('button[data-idx]'), chk: h('.creditCheck') }; });
+        return { qty: h('.qtyInput'), price: h('.priceInput'), del: h('button.cart-remove'), chk: h('.creditCheck') }; });
       check(`корзина @390: цели нажатия — поля и «удалить» ≥44px, флажок ≥32px (${Math.round(sz.qty)}/${Math.round(sz.price)}/${Math.round(sz.del)}/${Math.round(sz.chk)})`,
             sz.qty >= 44 && sz.price >= 44 && sz.del >= 44 && sz.chk >= 32);
     }
-    for (let i = 0; i < 3; i++) { await page.click('#cartBody tr:nth-child(1) button[data-idx]'); await page.waitForTimeout(120); }
+    for (let i = 0; i < 3; i++) { await page.click('#cartBody tr:nth-child(1) button.cart-remove'); await page.waitForTimeout(120); }
     const empty = await page.evaluate(() => { const r = document.querySelector('#cartBody tr'); return { n: document.querySelectorAll('#cartBody tr').length, note: r && r.classList.contains('stack-note'), text: r ? r.textContent.trim().length > 0 : false }; });
     check(`корзина @${w}: после удаления всех товаров — одно сообщение «Корзина пуста»`, empty.n === 1 && empty.note && empty.text);
     await ctx.close();
