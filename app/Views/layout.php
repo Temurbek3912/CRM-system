@@ -59,6 +59,7 @@ $documentTitle = $pageHeading !== '' ? $pageHeading . ' — Made in Moda' : 'Mad
         <div class="brand">
             <img src="/assets/img/logo.gif" alt="Made in Moda">
         </div>
+        <button type="button" class="nav-search" data-open-search aria-keyshortcuts="Control+K"><?= Icon::svg('search') ?> <span><?= t('search.short') ?></span> <kbd>Ctrl K</kbd></button>
         <nav>
             <a href="/dashboard" class="<?= $isActive('/dashboard') ?>"><?= Icon::svg('home') ?> <?= t('nav.home') ?></a>
             <div class="nav-divider"></div>
@@ -109,6 +110,20 @@ $documentTitle = $pageHeading !== '' ? $pageHeading . ' — Made in Moda' : 'Mad
         <?= $content ?>
     </main>
 </div>
+<?php // Общий поиск (Ctrl+K) — assets/js/search-palette.js; фокус и Escape — dialog.js. ?>
+<div class="modal-backdrop search-palette" id="searchPalette" style="display:none;">
+    <div class="modal-box">
+        <h2 id="searchPaletteTitle" class="sr-only"><?= t('search.title') ?></h2>
+        <button type="button" class="modal-close" aria-label="<?= t('common.close') ?>"><?= Icon::svg('x') ?></button>
+        <div class="sp-input">
+            <?= Icon::svg('search') ?>
+            <input type="search" id="spInput" placeholder="<?= t('search.placeholder') ?>" aria-label="<?= t('search.placeholder') ?>"
+                   autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="spResults" aria-expanded="false">
+        </div>
+        <div id="spResults" class="sp-results" role="listbox" aria-label="<?= t('search.title') ?>"></div>
+        <div class="sp-foot"><kbd>↑</kbd><kbd>↓</kbd> <?= t('search.foot_choose') ?> · <kbd>Enter</kbd> <?= t('search.foot_open') ?> · <kbd>Esc</kbd> <?= t('common.close') ?></div>
+    </div>
+</div>
 <?php // Сообщения сервера — уведомлениями в углу (assets/js/ui.js: успех исчезает сам, ошибка — по «×»). ?>
 <div class="toast-stack">
     <?php if (!empty($_SESSION['flash_success'])): ?>
@@ -135,6 +150,18 @@ $documentTitle = $pageHeading !== '' ? $pageHeading . ' — Made in Moda' : 'Mad
         'sortBy'   => t('ui.sort_by'),
         'moneyMin' => t('ui.money_min'),
     ],
+    'search' => [
+        'hint'     => t('search.hint'),
+        'nothing'  => t('search.nothing'),
+        'failed'   => t('sales.search_failed'),
+        'clients'  => t('nav.clients'),
+        'products' => t('nav.products'),
+        'sales'    => t('search.receipts'),
+        'debt'     => t('search.debt'),
+        'stock'    => t('search.stock'),
+        'noClient' => t('common.no_client'),
+        'currency' => t('common.currency'),
+    ],
     'idle' => [
         'timeout' => Auth::idleTimeoutSeconds(),
         'warn'    => t('auth.session_warning'),
@@ -143,6 +170,7 @@ $documentTitle = $pageHeading !== '' ? $pageHeading . ' — Made in Moda' : 'Mad
 ]) ?>
 <script src="/assets/js/app.js"></script>
 <script src="/assets/js/ui.js"></script>
+<script src="/assets/js/search-palette.js"></script>
 <script src="/assets/js/dialog.js"></script>
 </body>
 </html>

@@ -103,6 +103,7 @@ $dashboard = new DashboardController();
 $router->get('/dashboard', [$dashboard, 'home']);
 $router->get('/dashboard/overview', [$dashboard, 'overview']);
 $router->get('/dashboard/chart-data', [$dashboard, 'chartData']);
+$router->get('/search', [$dashboard, 'search']);
 $router->post('/dashboard/telegram-check', [$dashboard, 'telegramCheck']);
 
 // -- Товары ------------------------------------------------------------

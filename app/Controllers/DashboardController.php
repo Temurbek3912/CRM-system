@@ -24,9 +24,9 @@ class DashboardController
     private const TELEGRAM_CHECK_MIN_MINUTES = 15;
 
     /**
-     * Главный экран после входа — только иконки-разделы, без единой цифры.
-     * Владелец сам решает, когда захочет посмотреть выручку/долги — тогда
-     * заходит в "Доходы" (см. overview()) или в конкретный раздел.
+     * Главная — «рабочий стол дня» (этап 3, макет docs/mockups/stage3-home.html): цифры за сегодня, кто должен
+     * заплатить сегодня или уже просрочил, быстрые действия, последние продажи, что заканчивается на складе.
+     * Кассиру — без сравнения со вчера и без суммы в кассе (решение владельца, 18.11.2026).
      */
     public function home(): void
     {
@@ -34,7 +34,125 @@ class DashboardController
         DebtMaintenance::refreshOverdueStatuses();
         CloudBackup::autoRunIfDue();
 
-        View::render('dashboard/home', []);
+        $db = Database::connection();
+        $b = (int) Auth::branchId();
+        $isCashier = Auth::role() === 'cashier';
+
+        $sales = $db->prepare(
+            'SELECT COUNT(*) AS cnt, COALESCE(SUM(total_amount), 0) AS total FROM sales
+             WHERE branch_id = :b AND created_at >= :from AND created_at < :to'
+        );
+        $sales->execute(['b' => $b, 'from' => date('Y-m-d'), 'to' => date('Y-m-d', strtotime('+1 day'))]);
+        $today = $sales->fetch();
+        $yesterday = null;
+        if (!$isCashier) {
+            $sales->execute(['b' => $b, 'from' => date('Y-m-d', strtotime('-1 day')), 'to' => date('Y-m-d')]);
+            $yesterday = $sales->fetch();
+        }
+
+        // Деньги за день — из журнала денег (этап 1): платежи по долгам, приход по способам, выдачи при возвратах.
+        $cash = $db->prepare(
+            "SELECT
+                COALESCE(SUM(CASE WHEN kind = 'payment' THEN amount END), 0) AS payments,
+                COALESCE(SUM(CASE WHEN kind = 'payment' THEN 1 ELSE 0 END), 0) AS payments_cnt,
+                COALESCE(SUM(CASE WHEN method = 'cash' AND amount > 0 THEN amount END), 0) AS in_cash,
+                COALESCE(SUM(CASE WHEN method = 'card' AND amount > 0 THEN amount END), 0) AS in_card,
+                COALESCE(SUM(CASE WHEN amount < 0 THEN amount END), 0) AS out_total,
+                COALESCE(SUM(amount), 0) AS net
+             FROM cash_movements WHERE branch_id = :b AND occurred_at >= :from AND occurred_at < :to"
+        );
+        $cash->execute(['b' => $b, 'from' => date('Y-m-d'), 'to' => date('Y-m-d', strtotime('+1 day'))]);
+
+        // Кто должен заплатить сегодня или просрочил: строки графика со сроком не позже сегодня, не оплаченные полностью.
+        $dueSql = "FROM installment_schedule sch
+             JOIN installment_plans ip ON ip.id = sch.plan_id
+             JOIN sales s ON s.id = ip.sale_id
+             JOIN clients c ON c.id = ip.client_id
+             WHERE s.branch_id = :b AND ip.status IN ('active','overdue')
+               AND sch.due_date <= CURDATE() AND sch.amount_paid + 0.005 < sch.amount_due";
+        $dueTotals = $db->prepare(
+            "SELECT COUNT(DISTINCT c.id) AS clients, COUNT(DISTINCT CASE WHEN sch.due_date < CURDATE() THEN c.id END) AS late_clients,
+                    COALESCE(SUM(sch.amount_due - sch.amount_paid), 0) AS amount {$dueSql}"
+        );
+        $dueTotals->execute(['b' => $b]);
+        $dueList = $db->prepare(
+            "SELECT ip.id AS plan_id, c.id AS client_id, c.full_name, c.phone1,
+                    SUM(sch.amount_due - sch.amount_paid) AS due_amount, COUNT(*) AS due_count,
+                    DATEDIFF(CURDATE(), MIN(sch.due_date)) AS days,
+                    GREATEST(ip.total_amount - COALESCE((SELECT SUM(p.amount) FROM installment_payments p WHERE p.plan_id = ip.id), 0), 0) AS remaining
+             {$dueSql}
+             GROUP BY ip.id, c.id, c.full_name, c.phone1, ip.total_amount
+             ORDER BY days DESC, due_amount DESC
+             LIMIT 8"
+        );
+        $dueList->execute(['b' => $b]);
+
+        $recent = $db->prepare(
+            'SELECT s.id, s.receipt_number, s.total_amount, s.sale_type, s.created_at, c.full_name
+             FROM sales s LEFT JOIN clients c ON c.id = s.client_id
+             WHERE s.branch_id = :b ORDER BY s.created_at DESC, s.id DESC LIMIT 5'
+        );
+        $recent->execute(['b' => $b]);
+
+        View::render('dashboard/home', [
+            'isCashier' => $isCashier,
+            'today'     => $today,
+            'yesterday' => $yesterday,
+            'cash'      => $cash->fetch(),
+            'dueTotals' => $dueTotals->fetch(),
+            'dueList'   => $dueList->fetchAll(),
+            'recent'    => $recent->fetchAll(),
+            'lowStock'  => $this->loadLowStock($b),
+        ]);
+    }
+
+    /**
+     * Общий поиск (Ctrl+K на любой странице): клиенты по имени/телефону, товары по названию/штрихкоду, чеки по номеру.
+     * Ответ — JSON для assets/js/search-palette.js.
+     */
+    public function search(): void
+    {
+        Auth::requireLogin();
+        header('Content-Type: application/json; charset=utf-8');
+        $q = trim((string) ($_GET['q'] ?? ''));
+        if (mb_strlen($q) < 2) {
+            echo json_encode(['clients' => [], 'products' => [], 'sales' => []]);
+            return;
+        }
+        $db = Database::connection();
+        $b = (int) Auth::branchId();
+        $like = '%' . addcslashes($q, '%_\\') . '%';
+
+        $clients = $db->prepare(
+            "SELECT c.id, c.full_name, c.phone1,
+                    COALESCE((SELECT SUM(GREATEST(ip.total_amount - COALESCE((SELECT SUM(p.amount) FROM installment_payments p WHERE p.plan_id = ip.id), 0), 0))
+                              FROM installment_plans ip WHERE ip.client_id = c.id AND ip.status IN ('active','overdue')), 0) AS debt
+             FROM clients c
+             WHERE c.branch_id = :b AND (c.full_name LIKE :q1 OR c.phone1 LIKE :q2 OR c.phone2 LIKE :q3)
+             ORDER BY c.full_name LIMIT 6"
+        );
+        $clients->execute(['b' => $b, 'q1' => $like, 'q2' => $like, 'q3' => $like]);
+
+        $products = $db->prepare(
+            'SELECT id, model, barcode, sale_price, qty_in_stock FROM products
+             WHERE branch_id = :b AND is_active = 1 AND (model LIKE :q1 OR barcode LIKE :q2)
+             ORDER BY model LIMIT 6'
+        );
+        $products->execute(['b' => $b, 'q1' => $like, 'q2' => $like]);
+
+        $sales = $db->prepare(
+            'SELECT s.id, s.receipt_number, s.total_amount, s.created_at, c.full_name
+             FROM sales s LEFT JOIN clients c ON c.id = s.client_id
+             WHERE s.branch_id = :b AND s.receipt_number LIKE :q1
+             ORDER BY s.created_at DESC LIMIT 5'
+        );
+        $sales->execute(['b' => $b, 'q1' => $like]);
+
+        echo json_encode([
+            'clients'  => $clients->fetchAll(PDO::FETCH_ASSOC),
+            'products' => $products->fetchAll(PDO::FETCH_ASSOC),
+            'sales'    => $sales->fetchAll(PDO::FETCH_ASSOC),
+        ], JSON_UNESCAPED_UNICODE);
     }
 
     /** "Доходы" — то, что раньше было главным экраном: выручка, долги, график, должники, остатки. */
