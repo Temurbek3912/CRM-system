@@ -8,7 +8,8 @@
    (главный экран, карточки клиентов и товаров).
    ===================================================================== */
 
-@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
+/* Шрифты лежат в самой программе (assets/fonts) — работают без интернета. */
+@import url('../fonts/fonts.css');
 
 :root {
   /* -- Фирменные цвета -- */
@@ -45,7 +46,7 @@
   --border-strong:  rgba(36, 28, 41, 0.18);
 
   /* -- Типографика -- */
-  /* Если шрифты Google не загрузились (нет интернета) — системные, с кириллицей и узбекской латиницей. */
+  /* Шрифты локальные; системные — только запасной вариант, если файл шрифта повреждён. */
   --font-display: 'Manrope', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
   --font-body: 'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
 
@@ -106,14 +107,9 @@ a:hover { text-decoration: underline; }
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
 
-/* ---------- Анимации входа — быстрые (150-350мс), один раз на загрузку
-   страницы. Намеренно не используются на элементах, с которыми работают
-   по многу раз за смену (строки корзины, повторяющиеся клики) — там
-   анимация не радует, а тормозит. ---------- */
-@keyframes fadeSlideUp {
-  from { opacity: 0; transform: translateY(8px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
+/* ---------- Анимации — только там, где они что-то сообщают ----------
+   Рабочая программа: страницы и карточки появляются сразу, без «каскада» (он ощущался как медлительность).
+   Анимируются только модальные окна, уведомления (toast) и строка корзины, в которую только что добавлен товар. ---------- */
 @keyframes fadeIn {
   from { opacity: 0; }
   to   { opacity: 1; }
@@ -127,47 +123,11 @@ a:hover { text-decoration: underline; }
   100% { background: transparent; }
 }
 
-.home-hero { animation: fadeIn 0.4s ease both; }
-.tile-grid .tile {
-  animation: fadeSlideUp 0.38s cubic-bezier(.2,.7,.3,1) both;
-}
-.tile-grid .tile:nth-child(1) { animation-delay: 0.02s; }
-.tile-grid .tile:nth-child(2) { animation-delay: 0.06s; }
-.tile-grid .tile:nth-child(3) { animation-delay: 0.10s; }
-.tile-grid .tile:nth-child(4) { animation-delay: 0.14s; }
-.tile-grid .tile:nth-child(5) { animation-delay: 0.18s; }
-.tile-grid .tile:nth-child(6) { animation-delay: 0.22s; }
-.tile-grid .tile:nth-child(7) { animation-delay: 0.26s; }
-.tile-grid .tile:nth-child(8) { animation-delay: 0.30s; }
-
-.people-grid .people-card, .product-grid .product-card {
-  animation: fadeSlideUp 0.3s cubic-bezier(.2,.7,.3,1) both;
-}
-/* Карточек может быть много — ограничиваем задержку первыми ~12, дальше
-   они и так успевают прогрузиться незаметно. */
-.people-grid .people-card:nth-child(n+13), .product-grid .product-card:nth-child(n+13) { animation-delay: 0s; }
-.people-grid .people-card:nth-child(1), .product-grid .product-card:nth-child(1) { animation-delay: 0.01s; }
-.people-grid .people-card:nth-child(2), .product-grid .product-card:nth-child(2) { animation-delay: 0.03s; }
-.people-grid .people-card:nth-child(3), .product-grid .product-card:nth-child(3) { animation-delay: 0.05s; }
-.people-grid .people-card:nth-child(4), .product-grid .product-card:nth-child(4) { animation-delay: 0.07s; }
-.people-grid .people-card:nth-child(5), .product-grid .product-card:nth-child(5) { animation-delay: 0.09s; }
-.people-grid .people-card:nth-child(6), .product-grid .product-card:nth-child(6) { animation-delay: 0.11s; }
-.people-grid .people-card:nth-child(n+7), .product-grid .product-card:nth-child(n+7) { animation-delay: 0.12s; }
-
-.card { animation: fadeIn 0.3s ease both; }
-.login-shell { animation: popIn 0.35s cubic-bezier(.2,.7,.3,1) both; }
-
-/* Модалки — плавное масштабирование вместо мгновенного появления */
 .modal-backdrop { animation: fadeIn 0.15s ease both; }
 .modal-backdrop .modal-box { animation: popIn 0.2s cubic-bezier(.2,.7,.3,1) both; }
 
-/* Строка корзины — тихая подсветка на секунду, когда товар только что
-   добавлен (визуальное подтверждение без модалок и всплывающих окон,
-   которые на кассе только мешали бы). */
+/* Строка корзины — тихая подсветка на секунду, когда товар только что добавлен. */
 tr.just-added { animation: flashAdded 0.9s ease; }
-
-/* Вкладки в настройках — мягкая смена, а не щелчок */
-[data-tab-panel] { animation: fadeIn 0.2s ease both; }
 
 /* ---------- Layout ---------- */
 .app-shell {
