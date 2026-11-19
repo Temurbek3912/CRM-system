@@ -383,6 +383,36 @@ check('одним большим платежом закрыть несколь�
 })());
 
 // =====================================================================================================
+echo "== Аудит 5.4: клиент продажи, суммы с тийинами (вопрос BIGINT)\n";
+expectError('продажа в долг несуществующему клиенту', 'err.sale_client_missing',
+    fn() => $sale([['product_id' => 10, 'quantity' => 1, 'payment_method' => 'installment']], ['client_id' => 999999]));
+$db->exec("INSERT INTO clients (id, branch_id, full_name) VALUES (20, 2, 'Клиент второго филиала')");
+expectError('продажа клиенту чужого филиала', 'err.sale_client_missing',
+    fn() => $sale([['product_id' => 10, 'quantity' => 1, 'payment_method' => 'installment']], ['client_id' => 20]));
+// Классическая ловушка float: 0.1 × 10 ≠ 1.0. Суммы — DECIMAL(14,2) в базе, остаток считает SQL, PHP округляет
+// до тийина на каждом шаге. Проверяем, что десятки платежей с тийинами закрывают план ровно в ноль.
+$db->exec("INSERT INTO clients (id, branch_id, full_name) VALUES (21, 1, 'Тийины')");
+$db->exec("INSERT INTO products (id, branch_id, model, purchase_price, sale_price, qty_in_stock) VALUES (21, 1, 'Нитки', 0.07, 1000.10, 5)");
+$tp = $sale([['product_id' => 21, 'quantity' => 3, 'payment_method' => 'installment']], ['client_id' => 21, 'months' => 7, 'down_payment' => 0.3]);
+$tPlan = $tp['plan_id'];
+check('чек 3 × 1 000.10 = 3 000.30, прибыль 3 × 1 000.03', same($tp['total'], 3000.30) && same($tp['profit'], 3000.09), $tp);
+$tSched = array_map(fn($r) => (float) $r['amount_due'], $debts->schedules([$tPlan])[$tPlan] ?? []);
+check('график 3 000.00 / 7: 6 × 428 + 432, без потерянного тийина', $tSched === [428.0, 428.0, 428.0, 428.0, 428.0, 428.0, 432.0], $tSched);
+for ($i = 0; $i < 30; $i++) {
+    $payments->accept($tPlan, 1, 0.1, 'cash', 1);
+}
+for ($i = 0; $i < 9; $i++) {
+    $payments->accept($tPlan, 1, 332.99, 'card', 1);
+}
+check('после 30 × 0.10 и 9 × 332.99 остаток ровно 0.09', same($debts->remaining($tPlan), 0.09) && (string) val($db, 'SELECT total_amount - (SELECT SUM(amount) FROM installment_payments WHERE plan_id = ?) FROM installment_plans WHERE id = ?', [$tPlan, $tPlan]) === '0.09', $debts->remaining($tPlan));
+$last = $payments->accept($tPlan, 1, 5, 'cash', 1);
+check('последний платёж урезан до 0.09, план погашен', same($last['amount'], 0.09) && $last['status'] === 'paid' && $last['remaining'] === 0.0, $last);
+check('книга плана в базе = сумма плана до тийина', (string) val($db, 'SELECT SUM(amount) FROM installment_payments WHERE plan_id = ?', [$tPlan]) === '3000.30');
+check('по графику всё оплачено ровно', (int) val($db, 'SELECT COUNT(*) FROM installment_schedule WHERE plan_id = ? AND amount_paid <> amount_due', [$tPlan]) === 0);
+check('журнал денег по чеку = сумма плана', (string) val($db, 'SELECT SUM(amount) FROM cash_movements WHERE plan_id = ?', [$tPlan]) === '3000.30');
+expectError('платёж по погашенному плану', 'err.payment_already_paid', fn() => $payments->accept($tPlan, 1, 0.01, 'cash', 1));
+
+// =====================================================================================================
 echo "== Миграция 009 на старой базе (данные в том виде, в каком их оставлял прежний код)\n";
 $db = freshDb($host, $user, $pass, $name);
 $m = new Migrator($db, $dir);

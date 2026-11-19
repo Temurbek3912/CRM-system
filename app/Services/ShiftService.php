@@ -83,19 +83,30 @@ final class ShiftService
         if ($direction === 'out' && $note === '') {
             throw new FinanceException('err.shift_note_required');
         }
-        if (!$this->current($branchId)) {
-            throw new FinanceException('err.shift_not_open');
+        // Проверка «хватает ли наличных» и запись — под блокировкой филиала: две выдачи одновременно
+        // (два сотрудника, повтор запроса) не уведут кассу в минус (аудит 5.4).
+        $this->db->beginTransaction();
+        try {
+            $this->lockBranch($branchId);
+            if (!$this->current($branchId)) {
+                throw new FinanceException('err.shift_not_open');
+            }
+            if ($direction === 'out' && $amount > $this->expectedCash($branchId) + Amount::EPS) {
+                throw new FinanceException('err.shift_not_enough_cash');
+            }
+            $id = (new CashLedger($this->db))->record(
+                $branchId,
+                $direction === 'out' ? 'cash_out' : 'cash_in',
+                'cash',
+                $direction === 'out' ? -$amount : $amount,
+                ['user_id' => $userId, 'note' => $note, 'reason' => $reason]
+            );
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
         }
-        if ($direction === 'out' && $amount > $this->expectedCash($branchId) + Amount::EPS) {
-            throw new FinanceException('err.shift_not_enough_cash');
-        }
-        return (new CashLedger($this->db))->record(
-            $branchId,
-            $direction === 'out' ? 'cash_out' : 'cash_in',
-            'cash',
-            $direction === 'out' ? -$amount : $amount,
-            ['user_id' => $userId, 'note' => $note, 'reason' => $reason]
-        );
+        return $id;
     }
 
     /** Сколько наличных должно быть в ящике сейчас (по открытой смене); без смены — 0. */

@@ -79,8 +79,13 @@ use App\Core\View;
             <div style="border-top:1px dashed #999; padding-top:10px; margin-top:6px;">
                 <p style="margin:0 0 4px;"><strong><?= t('sales.installment_for', ['months' => (int)$plan['months']]) ?></strong></p>
                 <p style="margin:0;"><?= t('sales.down_payment') ?>: <?= View::money($plan['down_payment']) ?></p>
+                <?php if (($plan['status'] ?? '') === 'cancelled'): ?>
+                    <?php /* Весь товар в долг вернули — график по отменённому плану на чеке только путает (аудит 5.4). */ ?>
+                    <p style="margin:0;"><strong><?= t('status.cancelled') ?></strong></p>
+                <?php else: ?>
                 <p style="margin:0;"><?= t('sales.monthly') ?>: <?= View::money($plan['monthly_amount']) ?></p>
-                <?php if (!empty($schedule)): ?>
+                <?php endif; ?>
+                <?php if (!empty($schedule) && ($plan['status'] ?? '') !== 'cancelled'): ?>
                     <p style="margin:8px 0 2px;"><strong><?= t('schedule.title') ?></strong></p>
                     <table style="width:100%;">
                         <?php foreach ($schedule as $row): ?>

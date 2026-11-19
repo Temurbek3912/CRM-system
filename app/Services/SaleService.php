@@ -41,6 +41,15 @@ final class SaleService
         if (!$cart) {
             throw new FinanceException('err.sale_empty');
         }
+        // Клиент — только из своего филиала (раньше id из формы не проверялся: чужой или удалённый клиент
+        // давал сбой базы или долг на клиента другого филиала).
+        if ($clientId !== null) {
+            $c = $this->db->prepare('SELECT 1 FROM clients WHERE id = :id AND branch_id = :b');
+            $c->execute(['id' => $clientId, 'b' => $branchId]);
+            if (!$c->fetchColumn()) {
+                throw new FinanceException('err.sale_client_missing');
+            }
+        }
 
         $lines = [];
         $priceChanges = [];

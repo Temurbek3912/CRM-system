@@ -402,7 +402,7 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
             </div>
         <?php endforeach; ?>
         <div class="section-title" style="margin-top:1rem;"><?= t('settings.contract_text') ?></div>
-        <p class="field-hint"><?= View::e(t('settings.contract_text_hint')) ?></p>
+        <p class="field-hint"><?= View::e(t('settings.contract_text_hint', ['items' => '{items}', 'schedule' => '{schedule}'])) ?></p>
         <details class="contract-placeholders">
             <summary><?= t('settings.contract_placeholders') ?></summary>
             <ul>
