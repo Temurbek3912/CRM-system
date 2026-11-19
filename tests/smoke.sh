@@ -178,6 +178,42 @@ done
 code=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/sales/999999/contract")
 [ "$code" = "404" ] && ok "договор несуществующей продажи → 404" || bad "договор несуществующей продажи → $code"
 
+echo "== Z-отчёт на чековой ленте (этап 5.2)"
+ZSHIFT="$(sql "SELECT id FROM cash_shifts WHERE closed_at IS NOT NULL ORDER BY id DESC LIMIT 1")"
+if [ -z "$ZSHIFT" ]; then bad "нет закрытой смены для Z-отчёта"; else
+  body="$(curl -s -b "$JAR" -w '\n%{http_code}' "$BASE/cash/shifts/$ZSHIFT")"
+  code="${body##*$'\n'}"
+  [ "$code" = "200" ] && ok "Z-отчёт смены №$ZSHIFT → 200" || bad "Z-отчёт → $code"
+  grep -qiE '(Fatal error|Warning:|Notice:|Deprecated:)' <<<"$body" && bad "Z-отчёт → PHP-ошибка"
+  grep -q 'data-print-doc="zreport"' <<<"$body" && grep -q 'value="58"' <<<"$body" && grep -q 'value="80"' <<<"$body" \
+    && grep -q '/assets/js/print-format.js' <<<"$body" && grep -q '/assets/css/print.css' <<<"$body" \
+    && ok "Z-отчёт: выбор бумаги Авто/58/80/A4" || bad "Z-отчёт без выбора формата бумаги"
+  grep -q 'class="print-doc z-doc"' <<<"$body" && ! grep -q 'class="sidebar' <<<"$body" && ok "Z-отчёт — печатный документ без меню" || bad "Z-отчёт: не печатная страница"
+fi
+
+echo "== Свой текст договора (этап 5.2)"
+CJAR="$(mktemp)"
+CTOKEN="$(curl -s -b "$CJAR" -c "$CJAR" "$BASE/login" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')"
+curl -s -o /dev/null -b "$CJAR" -c "$CJAR" --data-urlencode "_csrf=$CTOKEN" --data-urlencode "username=$CASH_LOGIN" --data-urlencode "password=$CASH_PASS" "$BASE/login"
+CTOKEN="$(curl -s -b "$CJAR" -c "$CJAR" "$BASE/sales/create" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')"
+code=$(curl -s -o /dev/null -w '%{http_code}' -b "$CJAR" --data-urlencode "_csrf=$CTOKEN" --data-urlencode "contract_template_ru=взлом" "$BASE/settings/shop")
+[ "$code" = "403" ] && ok "кассир POST /settings/shop → 403" || bad "кассир POST /settings/shop → $code"
+[ -z "$(sql "SELECT IFNULL(setting_value, '') FROM app_settings WHERE setting_key='contract_template_ru'")" ] && ok "текст договора кассиром не изменён" || bad "кассир изменил текст договора"
+curl -s -b "$CJAR" "$BASE/settings" | grep -q 'contract_template_ru' && bad "кассир видит поле текста договора" || ok "кассир не видит поле текста договора"
+rm -f "$CJAR"
+TOKEN="$(csrf "/settings?tab=shop")"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$TOKEN" --data-urlencode "credit_limit_default=" \
+  --data-urlencode "contract_template_ru=Smoke-dogovor <b>bold</b> {client} chek {receipt}" "$BASE/settings/shop"
+# Латиницей: Git Bash на Windows передаёт кириллицу из аргументов curl не в UTF-8.
+body="$(curl -s -b "$JAR" "$BASE/sales/$PLAN_SALE/contract?lang=ru")"
+grep -q 'Smoke-dogovor &lt;b&gt;bold&lt;/b&gt;' <<<"$body" && ! grep -q '<b>bold' <<<"$body" && ok "договор по своему тексту, HTML экранирован" || bad "свой текст договора не напечатан или не экранирован"
+grep -q 'doc-custom' <<<"$body" && ! grep -q '{client}' <<<"$body" && ok "подстановки заменены" || bad "подстановки не заменены"
+curl -s -b "$JAR" "$BASE/sales/$PLAN_SALE/contract?lang=uz" | grep -q 'doc-custom' && bad "узбекский договор взял русский текст" || ok "узбекский — по умолчанию"
+TOKEN="$(csrf "/settings?tab=shop")"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$TOKEN" --data-urlencode "credit_limit_default=" --data-urlencode "contract_template_ru=" "$BASE/settings/shop"
+[ -z "$(sql "SELECT IFNULL(setting_value, '') FROM app_settings WHERE setting_key='contract_template_ru'")" ] && ! curl -s -b "$JAR" "$BASE/sales/$PLAN_SALE/contract" | grep -q 'doc-custom' \
+  && ok "пустое поле — снова текст по умолчанию" || bad "текст договора не сбросился"
+
 echo "== Лог PHP"
 if docker compose logs app 2>&1 | grep -qiE 'PHP (Warning|Notice|Deprecated|Fatal)'; then
   bad "в логе есть предупреждения PHP:"; docker compose logs app 2>&1 | grep -iE 'PHP (Warning|Notice|Deprecated|Fatal)' | sort | uniq -c | head -20

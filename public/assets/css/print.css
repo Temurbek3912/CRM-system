@@ -37,5 +37,14 @@ html[data-paper="58"] .print-doc .doc-sign, html[data-paper="80"] .print-doc .do
 @media print {
   html, body { background: #fff !important; }
 }
+/* Z-отчёт смены (этап 5.2): две колонки «что — сумма», помещается на ленту 58 мм. */
+.z-doc .z-lines { margin-bottom: .4em; }
+.z-doc .z-lines td { padding: 2px 0; }
+.z-doc .z-who td, .z-doc .z-who { color: #555; font-size: .9em; padding-top: 0; }
+.z-doc .z-zero td { color: #888; }
+.z-doc .z-alert td { color: #b00020; }
+.z-doc .z-moves td { border-bottom: 1px dotted #ccc; }
+.z-doc h3 { border-bottom: 1px solid #999; padding-bottom: 2px; }
+.z-doc td:first-child { overflow-wrap: anywhere; }
 /* Соседние числа не должны слипаться: «2» и «450 000» без отступа читаются как «2 450 000». */
 .print-doc td.num, .print-doc th.num { padding-left: 1.2em; }

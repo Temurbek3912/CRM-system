@@ -84,6 +84,28 @@ class SettingsController
 
         // Контакты и реквизиты магазина: кнопка «Магазин» в клиентском боте, шапка договора и печатных форм.
         $changed = [];
+        // Свой текст договора (этап 5.2), ru и uz; пусто — текст по умолчанию. Экранируется при печати.
+        $contractTexts = [];
+        foreach (['ru', 'uz'] as $lang) {
+            $key = \App\Core\ContractTemplate::settingKey($lang);
+            if (!array_key_exists($key, $_POST)) {
+                continue;
+            }
+            // mb_scrub: битый UTF-8 (не та кодировка в запросе) не должен ронять сохранение ошибкой базы.
+            $text = is_string($_POST[$key]) ? trim(str_replace("\r\n", "\n", mb_scrub($_POST[$key], 'UTF-8'))) : '';
+            if (mb_strlen($text) > \App\Core\ContractTemplate::MAX_LENGTH) {
+                $_SESSION['flash_error'] = t('settings.contract_too_long', ['n' => \App\Core\ContractTemplate::MAX_LENGTH]);
+                header('Location: /settings?tab=shop');
+                exit;
+            }
+            $contractTexts[$key] = $text;
+        }
+        foreach ($contractTexts as $key => $text) {
+            if ($text !== (string) Settings::get($key, '')) {
+                Settings::set($key, $text !== '' ? $text : null);
+                $changed[] = $key;
+            }
+        }
         foreach (array_keys(\App\Core\ShopInfo::FIELDS) as $key) {
             if (!array_key_exists($key, $_POST)) {
                 continue;

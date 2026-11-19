@@ -116,7 +116,8 @@ class CashController
             View::render('errors/404', [], withLayout: false);
             return;
         }
-        View::render('cash/report', ['report' => $report]);
+        // Печатная страница без общего макета, как чек: выбор бумаги 58/80 мм/A4 (этап 5.2).
+        View::render('cash/report', ['report' => $report], withLayout: false);
     }
 
     /** Выполнить действие смены: ошибки бизнес-правил — во флеш, остальное — в лог. */

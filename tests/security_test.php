@@ -27,6 +27,7 @@ use App\Core\BackupGenerator;
 use App\Core\BotLinks;
 use App\Core\Broadcasts;
 use App\Core\ClientBotService;
+use App\Core\ContractTemplate;
 use App\Core\Database;
 use App\Core\I18n;
 use App\Core\Migrator;
@@ -498,6 +499,35 @@ check('имя клиента с кавычками экранируется', !s
 $htmlUz = \App\Controllers\SaleController::contractHtml($docData + ['docLang' => 'uz', 'standalone' => true]);
 check('договор на узбекском', str_contains($htmlUz, 'SHARTNOMASI'));
 check('без токена бота договор не отправляется', TelegramNotifier::sendDocument(TelegramNotifier::CLIENT, '700', 'd.html', $html) === false);
+
+// =====================================================================================================
+echo "\n== Свой текст договора из настроек (этап 5.2)\n";
+$contract = fn(string $lang, array $over = []) => \App\Controllers\SaleController::contractHtml(array_replace_recursive($docData, $over) + ['docLang' => $lang, 'standalone' => true]);
+check('пустое поле — текст по умолчанию', ContractTemplate::custom('ru') === null && $contract('ru') === $html);
+$db->exec("INSERT INTO app_settings (setting_key, setting_value) VALUES ('contract_template_ru', '   \n  ')");
+check('поле из одних пробелов — тоже текст по умолчанию', ContractTemplate::custom('ru') === null && $contract('ru') === $html);
+$tpl = "Мы, {seller}, и <script>alert(1)</script> {client}, паспорт {passport}, чек {receipt} от {date}.\n"
+    . "## Раздел <b>жирный</b>\n{schedule}\nСумма {total} {cur}, взнос {down}, срок {months} мес., ИНН {inn}. {unknown}";
+$db->prepare("UPDATE app_settings SET setting_value = ? WHERE setting_key = 'contract_template_ru'")->execute([$tpl]);
+$own = $contract('ru', ['client' => ['full_name' => '<img src=x onerror=alert(2)>{receipt}']]);
+check('свой текст: подстановки на месте', str_contains($own, 'AA 1234567') && str_contains($own, (string) $receipt)
+    && str_contains($own, date('d.m.Y', strtotime($docData['sale']['created_at']))) && str_contains($own, 'мес., ИНН ____________'), strip_tags($own));
+check('свой текст: HTML владельца экранирован', !str_contains($own, '<script>alert') && str_contains($own, '&lt;script&gt;alert(1)&lt;/script&gt;')
+    && str_contains($own, '<h3>Раздел &lt;b&gt;жирный&lt;/b&gt;</h3>'));
+check('свой текст: имя клиента экранировано и не раскрывает подстановки', !str_contains($own, '<img') && str_contains($own, '&lt;img src=x onerror=alert(2)&gt;{receipt}'));
+check('свой текст: неизвестная подстановка остаётся как есть', str_contains($own, '{unknown}'));
+check('свой текст: график на месте строки {schedule}, таблица товаров добавлена в конец', strpos($own, 'Раздел') < strpos($own, '<th>№</th>')
+    && strpos($own, '<th>№</th>') < strpos($own, 'Сумма') && strpos($own, 'Сумма') < strpos($own, 'Платье'));
+check('свой текст: стандартных пунктов нет, заголовок и подписи есть', !str_contains($own, I18n::tIn('ru', 'contract.p3_1'))
+    && str_contains($own, I18n::tIn('ru', 'contract.title', ['n' => $receipt])) && str_contains($own, 'doc-sign'));
+check('узбекский без своего текста — по умолчанию', $contract('uz') === $htmlUz);
+check('образец в настройках — текст по умолчанию с подстановками', str_contains(ContractTemplate::defaultText('ru'), '{client}')
+    && str_contains(ContractTemplate::defaultText('uz'), '{schedule}') && str_contains(ContractTemplate::defaultText('uz'), I18n::tIn('uz', 'contract.p4_2')));
+$sample = ContractTemplate::render(ContractTemplate::defaultText('ru'), ['client' => 'Клиент Один'], ['items' => '<table id="i"></table>', 'schedule' => '<table id="s"></table>']);
+check('образец рендерится: таблицы по одному разу', substr_count($sample, 'id="i"') === 1 && substr_count($sample, 'id="s"') === 1 && str_contains($sample, 'Клиент Один'));
+check('текст договора меняет только владелец (settings.manage)', Permissions::allows('owner', 'settings.manage')
+    && !Permissions::allows('manager', 'settings.manage') && !Permissions::allows('cashier', 'settings.manage'));
+$db->exec("DELETE FROM app_settings WHERE setting_key = 'contract_template_ru'");
 
 // =====================================================================================================
 echo "\n== База недоступна в командной строке (этап 5: старт бота раньше базы)\n";

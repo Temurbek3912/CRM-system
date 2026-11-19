@@ -1371,16 +1371,11 @@ table.data.stack-sm.is-stacked td .action-menu .menu a { display: flex; }
 .cash-form { display: grid; gap: 4px; max-width: 420px; }
 .cash-form .btn { justify-self: start; }
 .inline-form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.z-meta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0 0 12px; }
-.z-meta dt { color: var(--ink-muted); }
-.z-meta dd { margin: 0; }
-.z-balance { margin-top: 12px; max-width: 480px; }
-.print-only { display: none; }
-@media print {
-  .print-only { display: block; }
-  .z-report { box-shadow: none; border: 0; padding: 0; }
-  .z-report details { display: block; }
-}
+/* Z-отчёт — печатная страница (print.css, .z-doc), как чек. */
+.contract-placeholders, .contract-sample { margin: 4px 0 8px; font-size: 13px; }
+.contract-placeholders > summary, .contract-sample > summary { cursor: pointer; color: var(--ink-secondary); }
+.contract-placeholders ul { margin: 6px 0; padding-left: 1.2em; columns: 2 220px; }
+.settings-shop textarea { width: 100%; font-family: inherit; resize: vertical; }
 .shift-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .shift-banner > svg { flex: 0 0 auto; }
 .shift-banner > span { flex: 1 1 240px; }

@@ -1,4 +1,10 @@
 <?php
+/**
+ * Z-отчёт закрытой смены и X-отчёт открытой (этап 4; печать на ленте 58/80 мм — этап 5.2).
+ * Отдельная печатная страница, как чек: выбор бумаги — partials/print_bar.php (Авто / 58 / 80 мм / A4).
+ * Вёрстка в две колонки «что — сумма», чтобы всё помещалось на ленту 58 мм; наличные и карта — отдельными блоками.
+ */
+use App\Core\I18n;
 use App\Core\Icon;
 use App\Core\View;
 /** @var array $report */
@@ -20,84 +26,100 @@ $reasonLabels = [
     'expense' => t('shift.reason_expense'), 'collection' => t('shift.reason_collection'), 'other_out' => t('shift.reason_other_out'),
 ];
 $diff = $closed ? (float) $sh['difference'] : null;
+$title = $closed ? t('shift.z_title', ['n' => (int) $sh['id']]) : t('shift.x_title', ['n' => (int) $sh['id']]);
+$num = fn($v) => number_format((float) $v, 0, '.', ' ');
+$cur = t('common.currency');
 ?>
-<div class="topbar no-print">
-    <div>
-        <h1><?= $closed ? t('shift.z_title', ['n' => (int) $sh['id']]) : t('shift.x_title', ['n' => (int) $sh['id']]) ?></h1>
-        <p class="topbar-sub"><?= $closed ? t('shift.z_sub') : t('shift.x_sub') ?></p>
-    </div>
-    <div class="topbar-actions">
-        <a href="/cash" class="btn btn-ghost"><?= Icon::svg('chevron-left') ?> <?= t('shift.title') ?></a>
-        <button type="button" class="btn btn-primary" data-print><?= Icon::svg('printer') ?> <?= t('common.print') ?></button>
-    </div>
-</div>
+<!doctype html>
+<html lang="<?= I18n::lang() ?>">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title><?= View::e($title) ?></title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png">
+    <link rel="stylesheet" href="/assets/css/app.css">
+    <link rel="stylesheet" href="/assets/css/print.css">
+</head>
+<body class="print-page">
+<?php require __DIR__ . '/../partials/print_flash.php'; ?>
+<main class="print-doc z-doc">
+    <h2><?= View::e($title) ?></h2>
+    <div class="doc-sub"><?= $closed ? t('shift.z_sub') : t('shift.x_sub') ?></div>
 
-<section class="card z-report">
-    <h2 class="h3 print-only"><?= $closed ? t('shift.z_title', ['n' => (int) $sh['id']]) : t('shift.x_title', ['n' => (int) $sh['id']]) ?></h2>
-    <dl class="z-meta">
-        <dt><?= t('shift.opened_at') ?></dt><dd><?= View::e(date('d.m.Y H:i', strtotime($sh['opened_at']))) ?> · <?= View::e($sh['opened_by_name'] ?? '—') ?></dd>
+    <table class="z-lines">
+        <tr><td><?= t('shift.opened_at') ?></td><td class="num"><?= View::e(date('d.m.Y H:i', strtotime($sh['opened_at']))) ?></td></tr>
+        <tr class="z-who"><td colspan="2"><?= View::e($sh['opened_by_name'] ?? '—') ?></td></tr>
         <?php if ($closed): ?>
-        <dt><?= t('shift.closed_at') ?></dt><dd><?= View::e(date('d.m.Y H:i', strtotime($sh['closed_at']))) ?> · <?= View::e($sh['closed_by_name'] ?? '—') ?></dd>
+        <tr><td><?= t('shift.closed_at') ?></td><td class="num"><?= View::e(date('d.m.Y H:i', strtotime($sh['closed_at']))) ?></td></tr>
+        <tr class="z-who"><td colspan="2"><?= View::e($sh['closed_by_name'] ?? '—') ?></td></tr>
         <?php endif; ?>
         <?php if (trim((string) $sh['note']) !== ''): ?>
-        <dt><?= t('shift.note') ?></dt><dd><?= View::e($sh['note']) ?></dd>
+        <tr class="z-who"><td colspan="2"><?= t('shift.note') ?>: <?= View::e($sh['note']) ?></td></tr>
         <?php endif; ?>
-    </dl>
-
-    <div class="table-scroll">
-    <table class="data dense z-table">
-        <thead><tr><th><?= t('cashday.operation') ?></th><th class="num"><?= t('common.cash') ?></th><th class="num"><?= t('common.card') ?></th></tr></thead>
-        <tbody>
-        <?php foreach ($kindLabels as $kind => $label): ?>
-            <?php $row = $t['by_kind'][$kind] ?? ['cash' => 0, 'card' => 0]; if ($kind === 'adjustment' && !$row['cash'] && !$row['card']) continue; ?>
-            <tr class="<?= ((float) $row['cash'] == 0.0 && (float) $row['card'] == 0.0) ? 'row-muted' : '' ?>">
-                <td><?= $label ?></td>
-                <td class="num"><?= View::money($row['cash']) ?></td>
-                <td class="num"><?= View::money($row['card']) ?></td>
-            </tr>
-        <?php endforeach; ?>
-        <tr class="row-total"><td><?= t('shift.net_shift') ?></td><td class="num"><?= View::money($t['cash']['net']) ?></td><td class="num"><?= View::money($t['card']['net']) ?></td></tr>
-        </tbody>
     </table>
-    </div>
 
-    <table class="data dense z-table z-balance">
-        <tbody>
-        <tr><td><?= t('shift.opening_cash') ?></td><td class="num"><?= View::money($sh['opening_cash']) ?></td></tr>
-        <tr><td><?= t('shift.expected') ?></td><td class="num"><strong><?= View::money($report['expected']) ?></strong></td></tr>
+    <?php foreach (['cash' => t('common.cash'), 'card' => t('common.card')] as $method => $methodLabel): ?>
+    <h3><?= $methodLabel ?>, <?= $cur ?></h3>
+    <table class="z-lines">
+        <?php foreach ($kindLabels as $kind => $label): ?>
+            <?php
+            $v = (float) ($t['by_kind'][$kind][$method] ?? 0);
+            // Наличные — все строки (нули тоже: видно, что операций не было), карта — только то, что было.
+            if (abs($v) < 0.005 && ($method === 'card' || $kind === 'adjustment')) { continue; }
+            ?>
+            <tr class="<?= abs($v) < 0.005 ? 'z-zero' : '' ?>"><td><?= $label ?></td><td class="num"><?= $num($v) ?></td></tr>
+        <?php endforeach; ?>
+        <tr class="doc-total"><td><?= t('shift.net_shift') ?></td><td class="num"><?= $num($t[$method]['net']) ?></td></tr>
+    </table>
+    <?php endforeach; ?>
+
+    <h3><?= t('shift.expected') ?></h3>
+    <table class="z-lines">
+        <tr><td><?= t('shift.opening_cash') ?></td><td class="num"><?= $num($sh['opening_cash']) ?></td></tr>
+        <tr class="doc-total"><td><?= t('shift.expected') ?></td><td class="num"><?= $num($report['expected']) ?></td></tr>
         <?php if ($closed): ?>
-        <tr><td><?= t('shift.counted') ?></td><td class="num"><strong><?= View::money($sh['counted_cash']) ?></strong></td></tr>
-        <tr class="<?= abs($diff) >= 0.005 ? 'row-danger' : '' ?>">
+        <tr><td><?= t('shift.counted') ?></td><td class="num"><strong><?= $num($sh['counted_cash']) ?></strong></td></tr>
+        <tr class="doc-total<?= abs($diff) >= 0.005 ? ' z-alert' : '' ?>">
             <td><?= $diff < -0.004 ? t('shift.shortage') : ($diff > 0.004 ? t('shift.surplus') : t('shift.difference')) ?></td>
-            <td class="num"><strong><?= ($diff > 0.004 ? '+' : '') . View::money($diff) ?></strong></td>
+            <td class="num"><?= ($diff > 0.004 ? '+' : '') . $num($diff) ?></td>
         </tr>
         <?php endif; ?>
-        <tr><td><?= t('shift.card_total') ?></td><td class="num"><?= View::money($t['card']['net']) ?></td></tr>
-        </tbody>
+        <tr><td><?= t('shift.card_total') ?></td><td class="num"><?= $num($t['card']['net']) ?></td></tr>
     </table>
 
-    <details class="cash-moves"<?= count($report['moves']) <= 15 ? ' open' : '' ?>>
-        <summary><?= t('cashday.moves') ?> (<?= count($report['moves']) ?>)</summary>
-        <?php if (!$report['moves']): ?>
-            <p class="muted"><?= t('cashday.no_moves') ?></p>
-        <?php else: ?>
-        <div class="table-scroll">
-        <table class="data dense stack-sm">
-            <thead><tr><th><?= t('cashday.time') ?></th><th><?= t('cashday.operation') ?></th><th><?= t('cashday.method') ?></th><th class="num"><?= t('common.amount') ?></th><th><?= t('cashday.receipt_client') ?></th><th><?= t('cashday.staff') ?></th></tr></thead>
-            <tbody>
-            <?php foreach ($report['moves'] as $m): ?>
-                <tr>
-                    <td data-label="<?= t('cashday.time') ?>"><?= View::e(date('H:i', strtotime($m['occurred_at']))) ?></td>
-                    <td data-label="<?= t('cashday.operation') ?>"><?= $kindLabels[$m['kind']] ?? View::e($m['kind']) ?><?= $m['reason'] ? ' · ' . ($reasonLabels[$m['reason']] ?? View::e($m['reason'])) : '' ?><?= ($m['note'] !== '' && $m['note'] !== 'overpayment') ? '<br><span class="muted">' . View::e($m['note']) . '</span>' : '' ?></td>
-                    <td data-label="<?= t('cashday.method') ?>"><?= $m['method'] === 'card' ? t('common.card') : t('common.cash') ?></td>
-                    <td class="num" data-label="<?= t('common.amount') ?>"><?= View::money($m['amount']) ?></td>
-                    <td data-label="<?= t('cashday.receipt_client') ?>"><?= View::e($m['receipt_number'] ?? '') ?><?= $m['client_name'] ? ' · ' . View::e($m['client_name']) : '' ?></td>
-                    <td data-label="<?= t('cashday.staff') ?>"><?= View::e($m['user_name'] ?? '') ?></td>
-                </tr>
-            <?php endforeach; ?>
-            </tbody>
-        </table>
-        </div>
-        <?php endif; ?>
-    </details>
-</section>
+    <h3><?= t('cashday.moves') ?> (<?= count($report['moves']) ?>)</h3>
+    <?php if (!$report['moves']): ?>
+        <p class="doc-sub"><?= t('cashday.no_moves') ?></p>
+    <?php else: ?>
+    <table class="z-lines z-moves">
+        <?php foreach ($report['moves'] as $m): ?>
+            <tr>
+                <td>
+                    <?= View::e(date('H:i', strtotime($m['occurred_at']))) ?>
+                    <?= $kindLabels[$m['kind']] ?? View::e($m['kind']) ?><?= $m['reason'] ? ' · ' . ($reasonLabels[$m['reason']] ?? View::e($m['reason'])) : '' ?>
+                    · <?= $m['method'] === 'card' ? t('common.card') : t('common.cash') ?>
+                    <?php
+                    $extra = array_filter([
+                        (string) ($m['receipt_number'] ?? ''), (string) ($m['client_name'] ?? ''),
+                        ($m['note'] !== '' && $m['note'] !== 'overpayment') ? (string) $m['note'] : '', (string) ($m['user_name'] ?? ''),
+                    ], fn($s) => $s !== '');
+                    ?>
+                    <?php if ($extra): ?><div class="z-who"><?= View::e(implode(' · ', $extra)) ?></div><?php endif; ?>
+                </td>
+                <td class="num"><?= $num($m['amount']) ?></td>
+            </tr>
+        <?php endforeach; ?>
+    </table>
+    <?php endif; ?>
+
+    <?php if ($closed): ?>
+    <div class="doc-sign"><div><?= t('shift.sign_cashier') ?></div><div><?= t('shift.sign_owner') ?></div></div>
+    <?php endif; ?>
+</main>
+
+<?php $printDoc = 'zreport'; $printDefault = 'auto'; require __DIR__ . '/../partials/print_bar.php'; ?>
+<div class="print-actions no-print">
+    <a href="/cash" class="btn btn-ghost"><?= Icon::svg('chevron-left') ?> <?= t('shift.title') ?></a>
+</div>
+</body>
+</html>

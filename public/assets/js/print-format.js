@@ -30,6 +30,14 @@
             r.closest('label').classList.toggle('active', r.checked);
         });
     }
+    // Печатные страницы без общего макета не подключают app.js — кнопку «Печать» обслуживаем здесь.
+    // stopPropagation: если app.js всё же есть на странице, окно печати не откроется дважды.
+    bar.addEventListener('click', function (e) {
+        if (!e.target.closest || !e.target.closest('[data-print]')) { return; }
+        e.preventDefault();
+        e.stopPropagation();
+        window.print();
+    });
     bar.addEventListener('change', function (e) {
         if (e.target.name !== 'print_format') { return; }
         save(e.target.value);

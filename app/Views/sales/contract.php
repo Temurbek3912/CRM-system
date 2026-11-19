@@ -5,6 +5,7 @@
  * Текст — ЧЕРНОВИК (ключи contract.* в lang/ru.php и lang/uz.php): его должен проверить владелец или юрист.
  */
 use App\Core\Auth;
+use App\Core\ContractTemplate;
 use App\Core\Csrf;
 use App\Core\I18n;
 use App\Core\Icon;
@@ -29,6 +30,29 @@ $sid = (int) $sale['id'];
 $creditTotal = (float) $plan['total_amount'];
 $passport = trim(($client['passport_series'] ?? '') . ' ' . ($client['passport_number'] ?? ''));
 $seller = $shop['shop_legal_name'] !== '' ? $shop['shop_legal_name'] : $shop['shop_name'];
+// Свой текст владельца из «Настройки → Магазин» (этап 5.2); пусто — текст по умолчанию ниже.
+$customText = ContractTemplate::custom($docLang);
+ob_start(); ?>
+    <table>
+        <thead><tr><th><?= View::e($T('contract.col_item')) ?></th><th class="num"><?= View::e($T('contract.col_qty')) ?></th><th class="num"><?= View::e($T('contract.col_price')) ?></th><th class="num"><?= View::e($T('print.col_amount')) ?></th></tr></thead>
+        <tbody>
+        <?php foreach ($items as $it): ?>
+            <tr><td><?= View::e($it['model']) ?></td><td class="num"><?= (int) $it['quantity'] ?></td><td class="num"><?= $fmt($it['unit_price']) ?></td><td class="num"><?= $fmt($it['line_total']) ?></td></tr>
+        <?php endforeach; ?>
+        <tr class="doc-total"><td colspan="3"><?= View::e($T('contract.total')) ?></td><td class="num"><?= $fmt($creditTotal) ?></td></tr>
+        </tbody>
+    </table>
+<?php $itemsTable = (string) ob_get_clean();
+ob_start(); ?>
+    <table>
+        <thead><tr><th>№</th><th><?= View::e($T('print.col_due')) ?></th><th class="num"><?= View::e($T('print.col_amount')) ?></th></tr></thead>
+        <tbody>
+        <?php foreach ($schedule as $row): ?>
+            <tr><td><?= (int) $row['seq'] ?></td><td><?= View::e(date('d.m.Y', strtotime($row['due_date']))) ?></td><td class="num"><?= $fmt($row['amount_due']) ?></td></tr>
+        <?php endforeach; ?>
+        </tbody>
+    </table>
+<?php $scheduleTable = (string) ob_get_clean();
 ?>
 <!doctype html>
 <html lang="<?= View::e($docLang) ?>"<?= $standalone ? ' data-paper="a4"' : '' ?>>
@@ -50,7 +74,7 @@ $seller = $shop['shop_legal_name'] !== '' ? $shop['shop_legal_name'] : $shop['sh
 <body class="print-page">
 <?php if (!$standalone): ?>
     <?php require __DIR__ . '/../partials/print_flash.php'; ?>
-    <div class="alert alert-warning no-print doc-draft" role="note"><?= Icon::svg('alert') ?> <span><?= t('contract.draft_note') ?></span></div>
+    <div class="alert alert-warning no-print doc-draft" role="note"><?= Icon::svg('alert') ?> <span><?= t($customText !== null ? 'contract.custom_note' : 'contract.draft_note') ?></span></div>
     <nav class="print-actions no-print" aria-label="<?= t('print.lang_switch') ?>">
         <a href="/sales/<?= $sid ?>/contract?lang=ru" class="btn btn-ghost btn-sm<?= $docLang === 'ru' ? ' active' : '' ?>">RU</a>
         <a href="/sales/<?= $sid ?>/contract?lang=uz" class="btn btn-ghost btn-sm<?= $docLang === 'uz' ? ' active' : '' ?>">UZ</a>
@@ -60,6 +84,21 @@ $seller = $shop['shop_legal_name'] !== '' ? $shop['shop_legal_name'] : $shop['sh
     <h2><?= View::e($T('contract.title', ['n' => $sale['receipt_number']])) ?></h2>
     <div class="doc-sub"><?= View::e(trim($shop['shop_address'] !== '' ? $shop['shop_address'] . ', ' : '') . date('d.m.Y', strtotime($sale['created_at']))) ?></div>
 
+    <?php if ($customText !== null): ?>
+    <div class="doc-custom">
+    <?= ContractTemplate::render($customText, [
+        'receipt' => (string) $sale['receipt_number'], 'date' => date('d.m.Y', strtotime($sale['created_at'])),
+        'client' => (string) ($client['full_name'] ?? ''), 'passport' => $passport !== '' ? $passport : $blank,
+        'address' => trim((string) ($client['address'] ?? '')) ?: $blank, 'phone' => trim((string) ($client['phone1'] ?? '')) ?: $blank,
+        'total' => $fmt($creditTotal), 'down' => $fmt($plan['down_payment']), 'rest' => $fmt($creditTotal - (float) $plan['down_payment']),
+        'months' => (string) (int) $plan['months'], 'cur' => $T('common.currency'),
+        'shop' => $shop['shop_name'], 'seller' => $seller, 'inn' => $shop['shop_inn'] !== '' ? $shop['shop_inn'] : $blank,
+        'director' => $shop['shop_director'] !== '' ? $shop['shop_director'] : $blank,
+        'shop_address' => $shop['shop_address'] !== '' ? $shop['shop_address'] : $blank,
+        'shop_phone' => $shop['shop_phone'] !== '' ? $shop['shop_phone'] : $blank,
+    ], ['items' => $itemsTable, 'schedule' => $scheduleTable]) ?>
+    </div>
+    <?php else: ?>
     <div class="doc-parties">
         <p><?= $T('contract.parties', [
             'seller'   => View::e($seller),
@@ -74,29 +113,14 @@ $seller = $shop['shop_legal_name'] !== '' ? $shop['shop_legal_name'] : $shop['sh
 
     <h3><?= View::e($T('contract.s1')) ?></h3>
     <p><?= View::e($T('contract.p1')) ?></p>
-    <table>
-        <thead><tr><th><?= View::e($T('contract.col_item')) ?></th><th class="num"><?= View::e($T('contract.col_qty')) ?></th><th class="num"><?= View::e($T('contract.col_price')) ?></th><th class="num"><?= View::e($T('print.col_amount')) ?></th></tr></thead>
-        <tbody>
-        <?php foreach ($items as $it): ?>
-            <tr><td><?= View::e($it['model']) ?></td><td class="num"><?= (int) $it['quantity'] ?></td><td class="num"><?= $fmt($it['unit_price']) ?></td><td class="num"><?= $fmt($it['line_total']) ?></td></tr>
-        <?php endforeach; ?>
-        <tr class="doc-total"><td colspan="3"><?= View::e($T('contract.total')) ?></td><td class="num"><?= $fmt($creditTotal) ?></td></tr>
-        </tbody>
-    </table>
+    <?= $itemsTable ?>
 
     <h3><?= View::e($T('contract.s2')) ?></h3>
     <p><?= View::e($T('contract.p2_1', [
         'total' => $fmt($creditTotal), 'down' => $fmt($plan['down_payment']),
         'rest' => $fmt($creditTotal - (float) $plan['down_payment']), 'months' => (int) $plan['months'],
     ])) ?></p>
-    <table>
-        <thead><tr><th>№</th><th><?= View::e($T('print.col_due')) ?></th><th class="num"><?= View::e($T('print.col_amount')) ?></th></tr></thead>
-        <tbody>
-        <?php foreach ($schedule as $row): ?>
-            <tr><td><?= (int) $row['seq'] ?></td><td><?= View::e(date('d.m.Y', strtotime($row['due_date']))) ?></td><td class="num"><?= $fmt($row['amount_due']) ?></td></tr>
-        <?php endforeach; ?>
-        </tbody>
-    </table>
+    <?= $scheduleTable ?>
     <p><?= View::e($T('contract.p2_2')) ?></p>
 
     <h3><?= View::e($T('contract.s3')) ?></h3>
@@ -112,6 +136,8 @@ $seller = $shop['shop_legal_name'] !== '' ? $shop['shop_legal_name'] : $shop['sh
         <li><?= View::e($T('contract.p4_1')) ?></li>
         <li><?= View::e($T('contract.p4_2')) ?></li>
     </ol>
+
+    <?php endif; ?>
 
     <div class="doc-sign">
         <div><?= View::e($T('contract.sign_seller')) ?>: <?= View::e($seller) ?><br><?= View::e($T('contract.sign_line')) ?></div>

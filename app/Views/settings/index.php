@@ -401,6 +401,27 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
                 <input type="text" id="<?= $key ?>" name="<?= $key ?>" maxlength="255" value="<?= View::e($key === 'shop_name' ? (string) \App\Core\Settings::get('shop_name', '') : $shopInfo[$key]) ?>"<?= $key === 'shop_name' ? ' placeholder="' . View::e($shopInfo['shop_name']) . '"' : '' ?>>
             </div>
         <?php endforeach; ?>
+        <div class="section-title" style="margin-top:1rem;"><?= t('settings.contract_text') ?></div>
+        <p class="field-hint"><?= View::e(t('settings.contract_text_hint')) ?></p>
+        <details class="contract-placeholders">
+            <summary><?= t('settings.contract_placeholders') ?></summary>
+            <ul>
+                <?php foreach (array_merge(\App\Core\ContractTemplate::PLACEHOLDERS, ['items', 'schedule']) as $ph): ?>
+                    <li><code>{<?= $ph ?>}</code> — <?= t('contract.ph_' . $ph) ?></li>
+                <?php endforeach; ?>
+            </ul>
+        </details>
+        <?php foreach (['ru' => 'settings.contract_ru', 'uz' => 'settings.contract_uz'] as $cLang => $cLabel): ?>
+            <?php $cKey = \App\Core\ContractTemplate::settingKey($cLang); ?>
+            <div class="field">
+                <label for="<?= $cKey ?>"><?= t($cLabel) ?></label>
+                <textarea id="<?= $cKey ?>" name="<?= $cKey ?>" rows="8" maxlength="<?= \App\Core\ContractTemplate::MAX_LENGTH ?>"><?= View::e((string) \App\Core\Settings::get($cKey, '')) ?></textarea>
+                <details class="contract-sample">
+                    <summary><?= t('settings.contract_sample') ?></summary>
+                    <textarea rows="8" readonly aria-label="<?= t('settings.contract_sample') ?>"><?= View::e(\App\Core\ContractTemplate::defaultText($cLang)) ?></textarea>
+                </details>
+            </div>
+        <?php endforeach; ?>
         <div class="section-title" style="margin-top:1rem;"><?= t('settings.shop_credit') ?></div>
         <div class="field">
             <label for="creditLimitDefault"><?= t('rating.default_limit') ?></label>
