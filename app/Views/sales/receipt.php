@@ -112,7 +112,9 @@ use App\Core\View;
 
 <?php if ($plan): ?>
 <?php /* Тихо, в фоне — чек уже открыт и его можно печатать; нет интернета — просто ничего не произойдёт. */ ?>
-<div hidden data-beacon="/sales/<?= (int)$sale['id'] ?>/notify"></div>
+<?php /* Общий макет с app.js здесь не подключается — запрос шлёт beacon.js, токен лежит в самом элементе. */ ?>
+<div hidden data-beacon="/sales/<?= (int)$sale['id'] ?>/notify"><?= Csrf::field() ?></div>
+<script src="/assets/js/beacon.js"></script>
 <?php endif; ?>
 </body>
 </html>

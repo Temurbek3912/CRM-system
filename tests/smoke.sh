@@ -89,6 +89,20 @@ SALE_ID="$(grep -o 'sales/[0-9]*' <<<"$loc" | grep -o '[0-9]*')"
 if [ -n "$SALE_ID" ]; then ok "продажа №$SALE_ID на $PRICE"; else bad "продажа не создана (ответ: $loc)"; fi
 
 if [ -n "$SALE_ID" ]; then
+  echo "== Уведомление о продаже в долг со страницы чека (этап 5.3)"
+  body="$(curl -s -b "$JAR" -c "$JAR" "$BASE/sales/$SALE_ID/receipt")"
+  grep -q 'src="/assets/js/beacon.js"' <<<"$body" && ok "на чеке подключён beacon.js" || bad "на чеке нет beacon.js — уведомление не уйдёт"
+  BTOKEN="$(grep -o 'data-beacon="[^"]*"><input type="hidden" name="_csrf" value="[^"]*"' <<<"$body" | sed 's/.*value="//;s/"$//')"
+  [ -n "$BTOKEN" ] && ok "в элементе data-beacon есть CSRF-токен" || bad "у data-beacon на чеке нет CSRF-токена"
+  code=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -X POST "$BASE/sales/$SALE_ID/notify")
+  [ "$code" = "419" ] && ok "POST /sales/$SALE_ID/notify без токена → 419" || bad "notify без токена → $code (ожидалось 419)"
+  r1="$(curl -s -b "$JAR" --data-urlencode "_csrf=$BTOKEN" "$BASE/sales/$SALE_ID/notify")"
+  grep -q '"ok":true' <<<"$r1" && ok "notify с токеном принят: $r1" || bad "notify с токеном: $r1"
+  r2="$(curl -s -b "$JAR" --data-urlencode "_csrf=$BTOKEN" "$BASE/sales/$SALE_ID/notify")"
+  grep -q '"skipped":true' <<<"$r2" && ok "повтор (обновили страницу) не отправляется: $r2" || bad "повтор notify: $r2"
+fi
+
+if [ -n "$SALE_ID" ]; then
   PLAN_ID="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT id FROM installment_plans WHERE sale_id=$SALE_ID" 2>/dev/null | tr -d '\r')"
   echo "== Платёж 10 000 по плану №$PLAN_ID"
   TOKEN="$(csrf /debts)"

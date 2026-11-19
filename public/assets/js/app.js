@@ -220,7 +220,8 @@
     }
 
     // ---------- Фоновые уведомления ----------
-    document.querySelectorAll('[data-beacon]').forEach(function (el) {
+    document.querySelectorAll('[data-beacon]:not([data-beacon-sent])').forEach(function (el) {
+        el.setAttribute('data-beacon-sent', '1');   // общий флаг с assets/js/beacon.js — не отправить дважды
         fetch(el.getAttribute('data-beacon'), {
             method: 'POST',
             credentials: 'same-origin',
