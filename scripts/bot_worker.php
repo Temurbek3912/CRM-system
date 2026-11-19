@@ -28,6 +28,7 @@ use App\Core\AppLog;
 use App\Core\BotScheduler;
 use App\Core\ClientBotService;
 use App\Core\Database;
+use App\Core\DatabaseUnavailable;
 use App\Core\NotificationQueue;
 use App\Core\Settings;
 use App\Core\TelegramNotifier;
@@ -37,7 +38,8 @@ const HEARTBEAT_SECONDS = 60;
 
 $once = in_array('--once', $argv, true);
 
-$runDir = dirname(__DIR__) . '/storage/run';
+// QARZ_RUN_DIR — другая папка замка (тесты запускают второй экземпляр рядом с работающим ботом); обычно не задана.
+$runDir = getenv('QARZ_RUN_DIR') ?: dirname(__DIR__) . '/storage/run';
 if (!is_dir($runDir)) {
     @mkdir($runDir, 0775, true);
 }
@@ -74,17 +76,31 @@ do {
             echo date('Y-m-d H:i:s') . " клиентов привязано: {$linkedClients}, сотрудников: {$linkedStaff}, задачи: "
                 . json_encode($jobs, JSON_UNESCAPED_UNICODE) . "\n";
         }
+        if ($errors > 0) {
+            echo date('Y-m-d H:i:s') . " связь восстановлена (неудачных попыток: {$errors})\n";
+        }
         $errors = 0;
     } catch (\Throwable $e) {
-        // Обрыв связи с базой или сетью: подождать и переподключиться, а не падать.
+        // База ещё не запущена (старт вместе с компьютером), обрыв связи с базой или сетью:
+        // подождать и переподключиться, а не завершаться.
         $errors++;
-        AppLog::write('Bot worker: ' . $e->getMessage());
         Database::reset();
         if ($once) {
             echo 'Ошибка: ' . $e->getMessage() . "\n";
             exit(1);
         }
-        sleep(min(60, 5 * $errors));
+        $wait = min(60, 5 * $errors);
+        if ($errors === 1 || $wait === 60 && $errors % 10 === 0) {
+            // Не засорять лог каждой попыткой: первая и затем примерно раз в 10 минут.
+            $what = $e instanceof DatabaseUnavailable ? 'база данных недоступна' : $e->getMessage();
+            echo date('Y-m-d H:i:s') . " {$what} — повторю через {$wait} с\n";
+            if (!$e instanceof DatabaseUnavailable) {
+                AppLog::write('Bot worker: ' . $e->getMessage());
+            }
+        }
+        if (!$stop) {
+            sleep($wait);
+        }
     }
     if (!$once && !$stop) {
         sleep(POLL_SECONDS);
@@ -92,6 +108,10 @@ do {
 } while (!$once && !$stop);
 
 if (!$once) {
-    Settings::set('bot_worker_heartbeat', '0');
+    try {
+        Settings::set('bot_worker_heartbeat', '0');
+    } catch (\Throwable $e) {
+        // База уже остановлена — отметка «не запущен» истечёт сама через 2 минуты.
+    }
 }
 echo date('Y-m-d H:i:s') . " Бот остановлен\n";

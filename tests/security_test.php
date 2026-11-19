@@ -500,6 +500,32 @@ check('договор на узбекском', str_contains($htmlUz, 'SHARTNOMA
 check('без токена бота договор не отправляется', TelegramNotifier::sendDocument(TelegramNotifier::CLIENT, '700', 'd.html', $html) === false);
 
 // =====================================================================================================
+echo "\n== База недоступна в командной строке (этап 5: старт бота раньше базы)\n";
+// Отдельный процесс PHP с недоступной базой (порт 1): раньше Database делал http_response_code() + die(),
+// бот завершался с кодом 0, а в лог шло «headers already sent»; теперь — исключение, которое бот ловит и повторяет.
+$runPhp = function (array $args) use ($tmpDir): array {
+    $env = getenv() + [];
+    $env['QARZ_DB_HOST'] = '127.0.0.1';
+    $env['QARZ_DB_PORT'] = '1';
+    $env['QARZ_RUN_DIR'] = $tmpDir;
+    $p = proc_open(array_merge([PHP_BINARY, '-d', 'display_errors=stderr'], $args), [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, dirname(__DIR__), $env);
+    $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    return [proc_close($p), $out];
+};
+[$code, $out] = $runPhp(['-r', 'require "app/autoload.php"; try { App\Core\Database::connection(); echo "CONNECTED"; }'
+    . ' catch (App\Core\DatabaseUnavailable $e) { echo "UNAVAILABLE:" . $e->getMessage() . "<<"; }']);
+check('Database в CLI бросает DatabaseUnavailable, а не завершает процесс', str_starts_with($out, 'UNAVAILABLE:'), $out);
+check('без HTTP-ответа и предупреждений', !preg_match('/Warning|headers already sent|http_response_code/i', $out), $out);
+// Подробности (SQLSTATE) уходят только в лог (AppLog; без файла лога — в stderr), в текст исключения — нет.
+$excText = preg_match('/UNAVAILABLE:(.*?)<</s', $out, $m) ? $m[1] : '';
+check('в тексте исключения нет подробностей подключения', $excText === I18n::t('fatal.db_connect'), $excText);
+[$code, $out] = $runPhp(['scripts/bot_worker.php', '--once']);
+check('бот --once без базы: код 1 и понятная ошибка', $code === 1 && str_contains($out, 'Ошибка:'), "код {$code}: {$out}");
+check('бот --once без базы: без «headers already sent»', !preg_match('/Warning|headers already sent/i', $out), $out);
+
+// =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {
     @unlink($f);
 }

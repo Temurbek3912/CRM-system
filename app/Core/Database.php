@@ -37,6 +37,10 @@ class Database
             } catch (PDOException $e) {
                 // Не показываем детали подключения пользователю — только в лог.
                 AppLog::write('DB connection failed: ' . $e->getMessage());
+                if (PHP_SAPI === 'cli') {
+                    // Консоль (фоновый бот, миграции): без HTTP-ответа; бот поймает и повторит подключение.
+                    throw new DatabaseUnavailable(I18n::t('fatal.db_connect'));
+                }
                 http_response_code(500);
                 die(I18n::t('fatal.db_connect'));
             }
