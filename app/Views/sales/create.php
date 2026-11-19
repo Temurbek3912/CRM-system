@@ -18,7 +18,7 @@ $initialClient = $initialClient ?? null;
 <?php endforeach; ?>
 
 <form method="post" action="/sales" id="saleForm">
-    <?= Csrf::field() ?>
+    <?= Csrf::field() ?><?= \App\Core\FormOnce::field() ?>
     <input type="hidden" name="client_id" id="clientIdInput">
     <input type="hidden" name="cart_json" id="cartJsonInput">
 

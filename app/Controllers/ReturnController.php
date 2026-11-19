@@ -7,6 +7,7 @@ use App\Core\AdminBotService;
 use App\Core\AppLog;
 use App\Core\Auth;
 use App\Core\Csrf;
+use App\Core\FormOnce;
 use App\Core\Database;
 use App\Core\View;
 use App\Services\FinanceException;
@@ -79,6 +80,7 @@ class ReturnController
         // Возвраты — только владелец и менеджер (решение владельца, 17.11.2026).
         Auth::requirePermission('returns.manage');
         Csrf::requireValid();
+        FormOnce::redirectIfReplayed();
 
         $saleItemId   = (int) ($_POST['sale_item_id'] ?? 0);
         $qty          = (int) ($_POST['quantity'] ?? 0);
@@ -121,6 +123,7 @@ class ReturnController
         }
         $_SESSION['flash_success'] = implode(' ', $parts);
 
+        FormOnce::remember('/sales/' . $saleId . '/receipt');
         header('Location: /sales/' . $saleId . '/receipt');
         exit;
     }

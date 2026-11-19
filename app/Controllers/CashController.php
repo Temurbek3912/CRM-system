@@ -7,6 +7,7 @@ use App\Core\AdminBotService;
 use App\Core\AppLog;
 use App\Core\Auth;
 use App\Core\Csrf;
+use App\Core\FormOnce;
 use App\Core\Database;
 use App\Core\Money;
 use App\Core\View;
@@ -123,9 +124,12 @@ class CashController
     /** Выполнить действие смены: ошибки бизнес-правил — во флеш, остальное — в лог. */
     private function run(callable $action): void
     {
+        // Повтор той же формы (обрыв сети, «Назад» + отправить) не проводит внесение/выдачу второй раз.
+        FormOnce::redirectIfReplayed();
         $to = '/cash';
         try {
             $to = $action(new ShiftService(Database::connection()));
+            FormOnce::remember($to);
         } catch (FinanceException $e) {
             $_SESSION['flash_error'] = $e->message();
         } catch (\Throwable $e) {

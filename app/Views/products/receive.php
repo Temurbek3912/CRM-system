@@ -25,7 +25,7 @@ use App\Core\View;
     <?php endforeach; ?>
 
     <form method="post" action="/products/<?= (int)$product['id'] ?>/receive">
-        <?= Csrf::field() ?>
+        <?= Csrf::field() ?><?= \App\Core\FormOnce::field() ?>
 
         <div class="field">
             <label for="qty"><?= t('products.qty_arrived') ?></label>

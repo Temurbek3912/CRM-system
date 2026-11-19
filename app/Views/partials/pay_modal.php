@@ -14,7 +14,7 @@ use App\Core\Icon;
         <h3 id="payModalTitle"><?= t('debts.pay_title') ?></h3>
         <p class="modal-sub" id="payModalClient"></p>
         <form method="post" action="/debts" id="payForm">
-            <?= Csrf::field() ?>
+            <?= Csrf::field() ?><?= \App\Core\FormOnce::field() ?>
             <input type="hidden" name="redirect" value="/debts">
             <div class="field" id="payPlanField" hidden>
                 <label for="payPlan"><?= t('debts.pay_plan') ?></label>

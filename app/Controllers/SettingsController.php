@@ -297,8 +297,11 @@ class SettingsController
             exit;
         }
 
+        $hash = password_hash($new, PASSWORD_DEFAULT);
         $db->prepare('UPDATE users SET password_hash = :hash WHERE id = :id')
-           ->execute(['hash' => password_hash($new, PASSWORD_DEFAULT), 'id' => Auth::userId()]);
+           ->execute(['hash' => $hash, 'id' => Auth::userId()]);
+        // Этот сеанс остаётся, другие сеансы с прежним паролем (чужой компьютер, телефон) — завершатся.
+        Auth::refreshPasswordSignature($hash);
         unset($_SESSION['weak_password']);
 
         Activity::log('password_change', 'user', Auth::userId());

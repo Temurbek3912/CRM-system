@@ -33,7 +33,7 @@ use App\Core\View;
     <div class="card-head"><h2 class="h3"><?= Icon::svg('cash') ?> <?= t('shift.closed_title') ?></h2></div>
     <p class="muted"><?= t('shift.closed_hint') ?></p>
     <form method="post" action="/cash/open" class="cash-form">
-        <?= Csrf::field() ?>
+        <?= Csrf::field() ?><?= \App\Core\FormOnce::field() ?>
         <div class="field">
             <label for="openingCash"><?= t('shift.opening_cash') ?></label>
             <input type="text" inputmode="decimal" data-money id="openingCash" name="opening_cash" required class="input-lg" autofocus>
@@ -69,7 +69,7 @@ use App\Core\View;
     <section class="card">
         <div class="card-head"><h2 class="h3"><?= Icon::svg('plus') ?> <?= t('shift.cash_in') ?></h2></div>
         <form method="post" action="/cash/move" class="cash-form">
-            <?= Csrf::field() ?>
+            <?= Csrf::field() ?><?= \App\Core\FormOnce::field() ?>
             <input type="hidden" name="direction" value="in">
             <div class="field">
                 <label for="inAmount"><?= t('common.amount') ?></label>
@@ -94,7 +94,7 @@ use App\Core\View;
     <section class="card">
         <div class="card-head"><h2 class="h3"><?= Icon::svg('swap') ?> <?= t('shift.cash_out') ?></h2></div>
         <form method="post" action="/cash/move" class="cash-form">
-            <?= Csrf::field() ?>
+            <?= Csrf::field() ?><?= \App\Core\FormOnce::field() ?>
             <input type="hidden" name="direction" value="out">
             <div class="field">
                 <label for="outAmount"><?= t('common.amount') ?></label>
@@ -120,7 +120,7 @@ use App\Core\View;
     <section class="card cash-close-card">
         <div class="card-head"><h2 class="h3"><?= Icon::svg('check') ?> <?= t('shift.close_title') ?></h2></div>
         <form method="post" action="/cash/close" class="cash-form">
-            <?= Csrf::field() ?>
+            <?= Csrf::field() ?><?= \App\Core\FormOnce::field() ?>
             <div class="field">
                 <label for="countedCash"><?= t('shift.counted') ?></label>
                 <input type="text" inputmode="decimal" data-money id="countedCash" name="counted_cash" required class="input-lg">
@@ -151,7 +151,7 @@ use App\Core\View;
                 <td class="num" data-label="<?= t('shift.overpaid') ?>"><strong><?= View::money($o['overpaid']) ?></strong></td>
                 <td>
                     <form method="post" action="/cash/payout/<?= $o['plan_id'] ?>" class="inline-form" data-confirm="<?= View::e(t('shift.payout_confirm', ['amount' => View::money($o['overpaid']), 'name' => $o['client_name']])) ?>">
-                        <?= Csrf::field() ?>
+                        <?= Csrf::field() ?><?= \App\Core\FormOnce::field() ?>
                         <label class="sr-only" for="payoutMethod<?= $o['plan_id'] ?>"><?= t('sales.payment_method_label') ?></label>
                         <select name="method" id="payoutMethod<?= $o['plan_id'] ?>">
                             <option value="cash"><?= t('common.cash') ?></option>

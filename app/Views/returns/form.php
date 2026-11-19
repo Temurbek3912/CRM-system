@@ -26,7 +26,7 @@ use App\Core\View;
         </div>
     <?php else: ?>
         <form method="post" action="/sales/<?= (int)$sale['id'] ?>/return">
-            <?= Csrf::field() ?>
+            <?= Csrf::field() ?><?= \App\Core\FormOnce::field() ?>
 
             <div class="field">
                 <label for="sale_item_id"><?= t('common.product') ?></label>

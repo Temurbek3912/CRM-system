@@ -68,11 +68,59 @@ class Auth
             Activity::logAs($userId, 'logout_timeout', 'user', $userId);
             return;
         }
+        if (!self::syncWithDatabase()) {
+            return;
+        }
         // Опрос «сколько осталось» (/session/status) — не работа сотрудника: сеанс он не продлевает.
         if ((parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?? '') === '/session/status') {
             return;
         }
         $_SESSION['last_activity'] = time();
+    }
+
+    /**
+     * Сеанс сверяется с базой на каждом запросе (аудит 5.4): раньше уволенный (отключённый) сотрудник оставался
+     * в программе, пока сам не выйдет — страница продлевает сеанс, пока ею пользуются; смена роли и сброс пароля
+     * владельцем тоже не действовали до повторного входа. Теперь: сотрудник отключён или удалён, либо пароль
+     * сменили (не в этом сеансе) — выход; роль и филиал — всегда из базы. Один запрос по первичному ключу.
+     *
+     * @return bool false — сеанс завершён
+     */
+    private static function syncWithDatabase(): bool
+    {
+        $stmt = Database::connection()->prepare('SELECT is_active, role, branch_id, full_name, password_hash FROM users WHERE id = :id');
+        $stmt->execute(['id' => (int) $_SESSION['user_id']]);
+        $user = $stmt->fetch(\PDO::FETCH_ASSOC);
+        $sig = $user ? self::passwordSignature((string) $user['password_hash']) : '';
+        // Сеансы, открытые до этой проверки, подписи не имеют — принимаем текущую, а не выкидываем всех.
+        $_SESSION['pw_sig'] ??= $sig;
+
+        if (!$user || (int) $user['is_active'] !== 1 || !hash_equals((string) $_SESSION['pw_sig'], $sig)) {
+            $userId = (int) $_SESSION['user_id'];
+            $_SESSION = [];
+            session_regenerate_id(true);
+            $_SESSION['login_error'] = I18n::t($user && (int) $user['is_active'] !== 1 ? 'auth.account_disabled' : 'auth.session_revoked');
+            if ($user) {
+                Activity::logAs($userId, 'logout_revoked', 'user', $userId);
+            }
+            return false;
+        }
+        $_SESSION['role'] = $user['role'];
+        $_SESSION['branch_id'] = $user['branch_id'];
+        $_SESSION['full_name'] = $user['full_name'];
+        return true;
+    }
+
+    /** Короткая подпись хеша пароля: сменили пароль — подпись другая. Сам хеш в сеанс не кладём. */
+    public static function passwordSignature(string $passwordHash): string
+    {
+        return substr(hash('sha256', $passwordHash), 0, 16);
+    }
+
+    /** После смены своего пароля сеанс остаётся, остальные сеансы этого сотрудника — завершатся. */
+    public static function refreshPasswordSignature(string $passwordHash): void
+    {
+        $_SESSION['pw_sig'] = self::passwordSignature($passwordHash);
     }
 
     /** Сколько секунд осталось до выхода по тайм-ауту (0 — не вошёл). */
@@ -121,6 +169,7 @@ class Auth
         $_SESSION['role']      = $user['role'];
         $_SESSION['full_name'] = $user['full_name'];
         $_SESSION['last_activity'] = time();
+        $_SESSION['pw_sig'] = self::passwordSignature((string) $user['password_hash']);
         // Пароль «по умолчанию» (он написан в документации) — до смены показываем заметное напоминание.
         $_SESSION['weak_password'] = in_array($password, ['543210', 'demo1234', '123456'], true);
 

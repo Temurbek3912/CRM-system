@@ -76,6 +76,17 @@ page="$(curl -s -b "$CJAR" "$BASE/dashboard")"
 grep -q 'href="/returns"' <<<"$page" && bad "кассиру видна ссылка «Возвраты»" || ok "в меню кассира нет «Возвраты»"
 page="$(curl -s -b "$CJAR" "$BASE/settings")"
 grep -q 'SECRET\|bot_token" value="[^"]' <<<"$page" && bad "кассиру видны токены ботов" || ok "кассиру не видны токены ботов"
+
+echo "== Отключённый сотрудник выходит сразу (аудит 5.4)"
+CASH_ID="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT id FROM users WHERE username='$CASH_LOGIN'" 2>/dev/null | tr -d '\r')"
+TOKEN="$(csrf /settings)"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$TOKEN" "$BASE/settings/users/$CASH_ID/toggle"
+code=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$CJAR" -c "$CJAR" "$BASE/dashboard")
+case "$code" in *login*) ok "кассира отключили — открытый сеанс завершён ($code)";; *) bad "отключённый кассир остался в программе: $code";; esac
+TOKEN="$(csrf /settings)"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$TOKEN" "$BASE/settings/users/$CASH_ID/toggle"
+active="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT is_active FROM users WHERE id=$CASH_ID" 2>/dev/null | tr -d '\r')"
+[ "$active" = "1" ] && ok "кассир снова включён" || bad "кассир не включён обратно: $active"
 rm -f "$CJAR"
 
 echo "== Продажа в долг (клиент 1, товар 1, 1 шт.)"
@@ -96,19 +107,33 @@ if [ -n "$SALE_ID" ]; then
   [ -n "$BTOKEN" ] && ok "в элементе data-beacon есть CSRF-токен" || bad "у data-beacon на чеке нет CSRF-токена"
   code=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -X POST "$BASE/sales/$SALE_ID/notify")
   [ "$code" = "419" ] && ok "POST /sales/$SALE_ID/notify без токена → 419" || bad "notify без токена → $code (ожидалось 419)"
-  r1="$(curl -s -b "$JAR" --data-urlencode "_csrf=$BTOKEN" "$BASE/sales/$SALE_ID/notify")"
-  grep -q '"ok":true' <<<"$r1" && ok "notify с токеном принят: $r1" || bad "notify с токеном: $r1"
-  r2="$(curl -s -b "$JAR" --data-urlencode "_csrf=$BTOKEN" "$BASE/sales/$SALE_ID/notify")"
-  grep -q '"skipped":true' <<<"$r2" && ok "повтор (обновили страницу) не отправляется: $r2" || bad "повтор notify: $r2"
+  # Если бот настроен, принятый notify шлёт НАСТОЯЩЕЕ сообщение клиенту и персоналу. Поэтому при настроенном
+  # боте эта часть идёт только с флагом:  QARZ_SMOKE_TELEGRAM=1 bash tests/smoke.sh
+  BOTS="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT COUNT(*) FROM app_settings WHERE setting_key IN ('telegram_client_bot_token','telegram_staff_bot_token','telegram_bot_token') AND COALESCE(setting_value,'') <> ''" 2>/dev/null | tr -d '\r')"
+  if [ "${BOTS:-0}" != "0" ] && [ "${QARZ_SMOKE_TELEGRAM:-0}" != "1" ]; then
+    echo "  [SKIP] бот настроен — notify с отправкой не вызывается (QARZ_SMOKE_TELEGRAM=1 — проверить с настоящей отправкой)"
+  else
+    r1="$(curl -s -b "$JAR" --data-urlencode "_csrf=$BTOKEN" "$BASE/sales/$SALE_ID/notify")"
+    grep -q '"ok":true' <<<"$r1" && ok "notify с токеном принят: $r1" || bad "notify с токеном: $r1"
+    r2="$(curl -s -b "$JAR" --data-urlencode "_csrf=$BTOKEN" "$BASE/sales/$SALE_ID/notify")"
+    grep -q '"skipped":true' <<<"$r2" && ok "повтор (обновили страницу) не отправляется: $r2" || bad "повтор notify: $r2"
+  fi
 fi
 
 if [ -n "$SALE_ID" ]; then
   PLAN_ID="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT id FROM installment_plans WHERE sale_id=$SALE_ID" 2>/dev/null | tr -d '\r')"
   echo "== Платёж 10 000 по плану №$PLAN_ID"
-  TOKEN="$(csrf /debts)"
-  loc=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" \
+  page="$(curl -s -b "$JAR" -c "$JAR" "$BASE/debts")"
+  TOKEN="$(grep -o 'name="_csrf" value="[^"]*"' <<<"$page" | head -1 | sed 's/.*value="//;s/"$//')"
+  ONCE="$(grep -o 'name="_once" value="[^"]*"' <<<"$page" | head -1 | sed 's/.*value="//;s/"$//')"
+  [ -n "$ONCE" ] && ok "в окне платежа есть одноразовый ключ формы" || bad "в окне платежа нет _once"
+  loc=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" --data-urlencode "_once=$ONCE" \
     --data-urlencode "_csrf=$TOKEN" --data-urlencode "amount=10 000" --data-urlencode "payment_method=cash" --data-urlencode "redirect=/debts" "$BASE/debts/$PLAN_ID/pay")
   case "$loc" in *paid_plan=$PLAN_ID*) ok "платёж принят";; *) bad "платёж: $loc";; esac
+  # Та же форма ещё раз (обрыв сети, «Назад» + отправить) — второй платёж не записывается (аудит 5.4).
+  loc=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" --data-urlencode "_once=$ONCE" \
+    --data-urlencode "_csrf=$TOKEN" --data-urlencode "amount=10 000" --data-urlencode "payment_method=cash" --data-urlencode "redirect=/debts" "$BASE/debts/$PLAN_ID/pay")
+  case "$loc" in *paid_plan=*) bad "повтор формы платежа снова провёл платёж";; */debts*) ok "повтор той же формы платежа не проведён";; *) bad "повтор формы: $loc";; esac
   paid="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT COALESCE(SUM(amount),0) FROM installment_payments WHERE plan_id=$PLAN_ID" 2>/dev/null | tr -d '\r')"
   [ "${paid%.*}" = "10000" ] && ok "в базе платёж 10000" || bad "в базе платежей: $paid"
 

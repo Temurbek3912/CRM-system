@@ -7,6 +7,7 @@ use App\Core\AdminBotService;
 use App\Core\AppLog;
 use App\Core\Auth;
 use App\Core\Csrf;
+use App\Core\FormOnce;
 use App\Core\Database;
 use App\Core\Money;
 use App\Core\ReminderService;
@@ -56,6 +57,8 @@ class SaleController
     {
         Auth::requireLogin();
         Csrf::requireValid();
+        // Та же форма второй раз (обрыв сети, двойной Enter до загрузки скрипта) — второй чек не создаём.
+        FormOnce::redirectIfReplayed();
 
         $cart = json_decode($_POST['cart_json'] ?? '[]', true);
         if (is_array($cart)) {
@@ -93,6 +96,7 @@ class SaleController
         }
 
         $saleId = $result['sale_id'];
+        FormOnce::remember('/sales/' . $saleId . '/receipt');
         Activity::log('create', 'sale', $saleId, "total={$result['total']}, type={$result['type']}, credit={$result['credit']}");
         $branchId = (int) Auth::branchId();
         $who = (string) Auth::fullName();

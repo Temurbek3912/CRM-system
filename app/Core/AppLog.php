@@ -16,6 +16,7 @@ class AppLog
 
     public static function write(string $message): void
     {
+        $message = self::redact($message);
         try {
             if (file_exists(self::PATH) && filesize(self::PATH) > self::MAX_BYTES) {
                 @unlink(self::PATH);
@@ -29,6 +30,15 @@ class AppLog
         // Плюс обычный системный error_log — как было раньше, дублируем на
         // случай, если кто-то уже привык смотреть его.
         error_log($message);
+    }
+
+    /**
+     * Токен Telegram-бота в тексте ошибки (адрес api.telegram.org/bot<токен>/… попадает в сообщения
+     * cURL и PHP) заменяется на «***»: лог виден в «Состоянии системы» и уходит в отчёт лаунчера.
+     */
+    public static function redact(string $message): string
+    {
+        return (string) preg_replace('/\b(bot)?\d{6,12}:[A-Za-z0-9_-]{30,}/', '$1***', $message);
     }
 
     /** @return string[] Последние $limit строк лога, самые новые первыми. */

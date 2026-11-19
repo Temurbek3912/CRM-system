@@ -556,6 +556,49 @@ check('бот --once без базы: код 1 и понятная ошибка'
 check('бот --once без базы: без «headers already sent»', !preg_match('/Warning|headers already sent/i', $out), $out);
 
 // =====================================================================================================
+echo "== Аудит 5.4: повтор денежной формы, токены в логе, подпись пароля\n";
+$savedSession = $_SESSION ?? [];
+$savedPost = $_POST;
+$_SESSION = [];
+$_SERVER['REQUEST_URI'] = '/debts/5/pay';
+preg_match('/value="([a-f0-9]{32})"/', App\Core\FormOnce::field(), $mm);
+$once = $mm[1] ?? '';
+check('FormOnce::field — случайный ключ из 32 hex', strlen($once) === 32 && $once !== (preg_match('/value="([a-f0-9]{32})"/', App\Core\FormOnce::field(), $m2) ? $m2[1] : ''));
+$_POST = ['_csrf' => 'a', '_once' => $once, 'amount' => '10 000', 'payment_method' => 'cash'];
+check('новая форма — не повтор', App\Core\FormOnce::replayed() === null);
+App\Core\FormOnce::remember('/debts');
+check('та же форма второй раз — повтор, перенаправление туда же', App\Core\FormOnce::replayed() === '/debts');
+$_POST['_csrf'] = 'b';
+check('другой CSRF-токен (после повторного входа) не мешает узнать повтор', App\Core\FormOnce::replayed() === '/debts');
+$_POST['amount'] = '5 000';
+check('тот же ключ, но другая сумма («Назад» и другой платёж) — проводится', App\Core\FormOnce::replayed() === null);
+$_POST['amount'] = '10 000';
+$_SERVER['REQUEST_URI'] = '/debts/6/pay';
+check('тот же ключ, другой план — проводится', App\Core\FormOnce::replayed() === null);
+$_POST = ['amount' => '10 000'];
+App\Core\FormOnce::remember('/x');
+check('без ключа (старая вкладка, скрипт) — без проверки, как раньше', App\Core\FormOnce::replayed() === null && count($_SESSION['form_once']) === 1);
+$_POST = ['_once' => '../../etc', 'amount' => '1'];
+check('ключ не hex — не принимается', App\Core\FormOnce::replayed() === null);
+for ($i = 0; $i < 70; $i++) {
+    $_POST = ['_once' => str_pad(dechex($i), 32, '0', STR_PAD_LEFT)];
+    App\Core\FormOnce::remember('/cash');
+}
+check('в сеансе хранится не больше 50 ключей', count($_SESSION['form_once']) === 50);
+$_SESSION = $savedSession;
+$_POST = $savedPost;
+
+$tok = '1234567890:AAH' . str_repeat('x', 32);
+check('токен бота в тексте ошибки лога заменён', !str_contains(App\Core\AppLog::redact("cURL error for https://api.telegram.org/bot{$tok}/getUpdates"), 'AAH')
+    && str_contains(App\Core\AppLog::redact("https://api.telegram.org/bot{$tok}/x"), 'bot***/x')
+    && !str_contains(App\Core\AppLog::redact("token {$tok}"), 'AAH'));
+check('обычный текст лога не меняется', App\Core\AppLog::redact('Sale create failed: 12:30 sold out') === 'Sale create failed: 12:30 sold out');
+$h1 = password_hash('one-password', PASSWORD_DEFAULT);
+check('подпись пароля: та же для того же хеша, другая после смены, сам хеш не виден',
+    Auth::passwordSignature($h1) === Auth::passwordSignature($h1) && Auth::passwordSignature($h1) !== Auth::passwordSignature(password_hash('one-password', PASSWORD_DEFAULT))
+    && !str_contains($h1, Auth::passwordSignature($h1)) && strlen(Auth::passwordSignature($h1)) === 16);
+
+// =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {
     @unlink($f);
 }

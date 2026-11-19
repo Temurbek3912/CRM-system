@@ -419,6 +419,7 @@ return [
     'err.return_failed' => "Qaytarishni rasmiylashtirib bo'lmadi. Qayta urinib ko'ring.",
     'err.sale_empty' => "Chekka kamida bitta mahsulot qo'shing.",
     'err.sale_product_missing' => "Savatdagi mahsulotlardan biri topilmadi.",
+    'err.sale_client_missing' => "Mijoz topilmadi — mijozni qaytadan tanlang.",
     'err.sale_insufficient_stock' => "Omborda yetarli emas: «{model}» ({qty} dona qoldi).",
     'err.sale_credit_needs_client' => "«Qarzga» deb belgilangan mahsulotlar uchun mijozni tanlash shart.",
     'err.sale_down_payment_too_big' => "Birinchi to'lov qarzga berilgan summadan katta bo'lishi mumkin emas.",
@@ -440,6 +441,7 @@ return [
     'flash.moved_to_warehouse' => "Mahsulot omborga (uyga) ko'chirildi.",
     'flash.received' => "Kirim rasmiylashtirildi: +{qty} dona. Shtrix-kodlarni yopishtirish qoldi.",
     'flash.payment_accepted' => "To'lov qabul qilindi: {amount}.",
+    'flash.already_done' => "Bu amal allaqachon bajarilgan — formaning qayta yuborilishi ikkinchi marta yozilmadi.",
     'flash.return_done' => "Qaytarish rasmiylashtirildi.",
     'flash.client_bot_on' => "Mijozlar uchun bot ulandi.",
     'flash.client_bot_off' => "Mijozlar uchun bot o'chirildi.",
@@ -579,6 +581,7 @@ return [
     'err.plan_not_found' => 'Muddatli to\'lov topilmadi.',
 
     // Этап 2: права и безопасность
+    'auth.session_revoked' => "Seans tugadi: parol yoki kirish huquqi do'kon egasi tomonidan o'zgartirildi. Qaytadan kiring.",
     'auth.session_expired' => 'Seans tugadi: {minutes} daqiqa harakat bo\'lmadi. Qaytadan kiring.',
     'auth.session_warning' => 'Harakat bo\'lmagani uchun seans tez orada tugaydi.',
     'auth.session_stay' => 'Ishni davom ettirish',
@@ -617,6 +620,7 @@ return [
     'log.backup_restore_denied' => 'Tiklash rad etildi (noto\'g\'ri parol)',
     'log.backup_cloud' => 'Bulutli papkaga nusxa',
     'log.price_change' => 'Narx o\'zgarishi',
+    'log.logout_revoked' => 'Chiqish: kirish bekor qilindi',
     'log.logout_timeout' => 'Vaqt tugashi bilan chiqish',
     'activity.title' => 'Harakatlar jurnali',
     'activity.subtitle' => 'Dasturda kim, nima va qachon qilgan',

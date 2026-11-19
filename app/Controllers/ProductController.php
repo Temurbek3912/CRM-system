@@ -7,6 +7,7 @@ use App\Core\Activity;
 use App\Core\AppLog;
 use App\Core\Barcode;
 use App\Core\Csrf;
+use App\Core\FormOnce;
 use App\Core\Database;
 use App\Core\Money;
 use App\Core\Upload;
@@ -345,6 +346,7 @@ class ProductController
     {
         Auth::requireRole(['owner', 'manager']);
         Csrf::requireValid();
+        FormOnce::redirectIfReplayed();
 
         $db = Database::connection();
         $product = $this->findOwnedProduct($db, $id);
@@ -378,6 +380,7 @@ class ProductController
         // Раз товар физически только что приехал — почти всегда на него сразу
         // нужны новые наклейки со штрихкодом, поэтому ведём прямо на печать,
         // сразу с нужным количеством копий (можно поменять на самой странице).
+        FormOnce::remember('/products/' . $id . '/barcode?copies=' . $qty);
         header('Location: /products/' . $id . '/barcode?copies=' . $qty);
         exit;
     }

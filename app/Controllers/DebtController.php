@@ -6,6 +6,7 @@ use App\Core\Activity;
 use App\Core\AppLog;
 use App\Core\Auth;
 use App\Core\Csrf;
+use App\Core\FormOnce;
 use App\Core\Database;
 use App\Core\Money;
 use App\Core\NotificationQueue;
@@ -150,6 +151,8 @@ class DebtController
         Csrf::requireValid();
 
         $redirectBack = self::safeRedirect($_POST['redirect'] ?? '/debts');
+        // Повтор той же формы платежа не записывает платёж второй раз (найдено аудитом 5.4).
+        FormOnce::redirectIfReplayed();
 
         try {
             $result = (new PaymentService(Database::connection()))->accept(
@@ -176,6 +179,7 @@ class DebtController
             exit;
         }
         $amount = $result['amount'];
+        FormOnce::remember($redirectBack);
         Activity::log('payment', 'installment_plan', $planId, "amount={$amount}");
         $_SESSION['flash_success'] = t('flash.payment_accepted', ['amount' => number_format($amount, 0, '.', ' ') . ' ' . t('common.currency')]);
 
