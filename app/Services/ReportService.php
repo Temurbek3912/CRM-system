@@ -190,4 +190,58 @@ final class ReportService
         $stmt->execute($params);
         return $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
     }
+
+    /** Самые продаваемые товары за период (за вычетом возвратов) — отчёты, этап 6: из ReportController. */
+    public function topProducts(int $branchId, string $from, string $to, int $limit = 8): array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT p.model, SUM(si.quantity - COALESCE(rt.qty,0)) AS qty, SUM(si.line_total - COALESCE(rt.amount,0)) AS total
+             FROM sale_items si
+             JOIN sales s ON s.id = si.sale_id
+             JOIN products p ON p.id = si.product_id
+             LEFT JOIN (SELECT sale_item_id, SUM(quantity) AS qty, SUM(amount) AS amount FROM returns GROUP BY sale_item_id) rt
+                    ON rt.sale_item_id = si.id
+             WHERE s.branch_id = :b AND s.created_at BETWEEN :from AND :to
+             GROUP BY si.product_id, p.model
+             HAVING qty > 0
+             ORDER BY qty DESC
+             LIMIT :lim'
+        );
+        $stmt->bindValue('b', $branchId, PDO::PARAM_INT);
+        $stmt->bindValue('from', $from . ' 00:00:00');
+        $stmt->bindValue('to', $to . ' 23:59:59');
+        $stmt->bindValue('lim', $limit, PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->fetchAll();
+    }
+
+    public function topClients(int $branchId, string $from, string $to, int $limit = 8): array
+    {
+        $stmt = $this->db->prepare(
+            "SELECT c.full_name AS full_name, c.id, SUM(s.total_amount - COALESCE(rt.amount,0)) AS total
+             FROM sales s
+             LEFT JOIN clients c ON c.id = s.client_id
+             LEFT JOIN (
+                 SELECT si.sale_id, SUM(r.amount) AS amount FROM returns r JOIN sale_items si ON si.id = r.sale_item_id GROUP BY si.sale_id
+             ) rt ON rt.sale_id = s.id
+             WHERE s.branch_id = :b AND s.created_at BETWEEN :from AND :to
+             GROUP BY s.client_id, c.full_name
+             ORDER BY total DESC
+             LIMIT :lim"
+        );
+        $stmt->bindValue('b', $branchId, PDO::PARAM_INT);
+        $stmt->bindValue('from', $from . ' 00:00:00');
+        $stmt->bindValue('to', $to . ' 23:59:59');
+        $stmt->bindValue('lim', $limit, PDO::PARAM_INT);
+        $stmt->execute();
+        $rows = $stmt->fetchAll();
+
+        // Продажи без клиента (NULL) подписываем на языке интерфейса.
+        foreach ($rows as &$row) {
+            $row['full_name'] = $row['full_name'] ?? t('common.no_client');
+        }
+        unset($row);
+
+        return $rows;
+    }
 }

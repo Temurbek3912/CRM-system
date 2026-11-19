@@ -38,3 +38,6 @@ desktop.ini
 
 # Замки фонового процесса бота
 storage/run/
+
+# Браузерный прогон (tests/e2e): зависимости ставит npm install
+node_modules/
