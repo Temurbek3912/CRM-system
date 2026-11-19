@@ -164,6 +164,69 @@ class ClientController
         exit;
     }
 
+    /**
+     * GET /uploads/clients/{file} — фото клиента (бывают снимки паспорта). Отдаётся только вошедшему сотруднику
+     * филиала этого клиента — по тому же правилу, что и карточка (show). Файлы лежат вне public/.
+     */
+    public function photo(string $file): void
+    {
+        header('X-Content-Type-Options: nosniff');
+        [$code, $path, $mime] = self::resolvePhoto($file);
+        if ($path === null) {
+            // Без входа — 403; чужой филиал, фото не этого магазина или нет файла — одинаковый 404,
+            // чтобы не подтверждать, что такой файл есть.
+            http_response_code($code);
+            header('Cache-Control: no-store');
+            header('Content-Type: text/plain; charset=utf-8');
+            echo $code === 403 ? 'Forbidden' : 'Not found';
+            return;
+        }
+
+        // Кешировать можно только в браузере этого сотрудника и только с проверкой (ETag → 304 без тела):
+        // общие кеши и прокси фото не сохранят, а после выхода повторный запрос снова проходит проверку входа.
+        $etag = '"' . sha1(basename($path) . '|' . filesize($path) . '|' . filemtime($path)) . '"';
+        header('Cache-Control: private, no-cache');
+        header('Vary: Cookie');
+        header('ETag: ' . $etag);
+        if (trim((string) ($_SERVER['HTTP_IF_NONE_MATCH'] ?? '')) === $etag) {
+            http_response_code(304);
+            return;
+        }
+        header('Content-Type: ' . $mime);
+        header('Content-Length: ' . filesize($path));
+        header('Content-Disposition: inline; filename="' . basename($path) . '"');
+        readfile($path);
+    }
+
+    /**
+     * Решение по запросу фото без вывода (его проверяет tests/security_test.php).
+     * @return array{0:int, 1:?string, 2:?string} [код ответа, путь к файлу или null, MIME-тип]
+     */
+    public static function resolvePhoto(string $file): array
+    {
+        if (!Auth::check()) {
+            return [403, null, null];
+        }
+        $name = Upload::safeName($file);
+        if ($name === null) {
+            return [404, null, null];
+        }
+        $stmt = Database::connection()->prepare('SELECT id FROM clients WHERE photo = :photo AND branch_id = :b LIMIT 1');
+        $stmt->execute(['photo' => '/uploads/clients/' . $name, 'b' => Auth::branchId()]);
+        if (!$stmt->fetch()) {
+            return [404, null, null];
+        }
+        $path = Upload::clientPhotoPath($name);
+        $info = $path !== null ? @getimagesize($path) : false;
+        $mime = match ($info[2] ?? null) {
+            IMAGETYPE_JPEG => 'image/jpeg',
+            IMAGETYPE_PNG  => 'image/png',
+            IMAGETYPE_WEBP => 'image/webp',
+            default        => null,
+        };
+        return $mime === null ? [404, null, null] : [200, $path, $mime];
+    }
+
     public function show(int $id): void
     {
         Auth::requireLogin();

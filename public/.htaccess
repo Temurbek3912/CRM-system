@@ -9,6 +9,9 @@ RewriteEngine On
 # RewriteCond %{HTTPS} off
 # RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
+# Фото клиентов — только через index.php (проверка входа), даже если файл остался в public/uploads/clients.
+RewriteRule ^uploads/clients/ index.php [L]
+
 # Если запрошенный файл или папка реально существуют (css, js, картинки,
 # загруженные фото) — отдаём их напрямую, не трогая роутер.
 RewriteCond %{REQUEST_FILENAME} -f [OR]

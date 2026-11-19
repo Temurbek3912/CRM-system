@@ -77,6 +77,45 @@ grep -q 'href="/returns"' <<<"$page" && bad "кассиру видна ссыл�
 page="$(curl -s -b "$CJAR" "$BASE/settings")"
 grep -q 'SECRET\|bot_token" value="[^"]' <<<"$page" && bad "кассиру видны токены ботов" || ok "кассиру не видны токены ботов"
 
+echo "== Фото клиентов только после входа (этап 5.5)"
+qsql() { docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "$1" 2>/dev/null | tr -d '\r'; }
+PHOTO="$(qsql "SELECT photo FROM clients WHERE photo LIKE '/uploads/clients/%' AND branch_id=1 ORDER BY id LIMIT 1")"
+if [ -z "$PHOTO" ]; then bad "в демо-базе нет клиента с фото"; else
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE$PHOTO")
+  [ "$code" = "403" ] && ok "фото клиента без входа → 403" || bad "фото клиента без входа → $code (ожидалось 403)"
+  hdr="$(curl -s -D - -o /dev/null -b "$JAR" "$BASE$PHOTO" | tr -d '\r')"
+  grep -q '^HTTP/[0-9.]* 200' <<<"$hdr" && grep -qi '^content-type: image/jpeg' <<<"$hdr" && ok "владельцу фото отдаётся (200, image/jpeg)" || bad "владелец не получил фото: $(head -1 <<<"$hdr")"
+  grep -qi '^x-content-type-options: nosniff' <<<"$hdr" && grep -qi '^cache-control: private, no-cache' <<<"$hdr" \
+    && ok "заголовки фото: nosniff, Cache-Control: private, no-cache" || bad "заголовки фото: $(grep -iE '^(x-content|cache-control)' <<<"$hdr" | tr '\n' ' ')"
+  code=$(curl -s -o /dev/null -w '%{http_code}' -b "$CJAR" "$BASE$PHOTO")
+  [ "$code" = "200" ] && ok "кассиру своего филиала фото отдаётся" || bad "кассир своего филиала → $code"
+  # Кассира временно переводим в другой филиал: филиал сеанса берётся из базы на каждом запросе (аудит 5.4).
+  qsql "INSERT IGNORE INTO branches (id, name) VALUES (9905, 'Smoke filial')"
+  qsql "UPDATE users SET branch_id=9905 WHERE username='$CASH_LOGIN'"
+  code=$(curl -s -o /dev/null -w '%{http_code}' -b "$CJAR" "$BASE$PHOTO")
+  [ "$code" = "404" ] && ok "кассиру чужого филиала фото не отдаётся (404)" || bad "кассир чужого филиала → $code (ожидалось 404)"
+  qsql "UPDATE users SET branch_id=1 WHERE username='$CASH_LOGIN'"
+  qsql "DELETE FROM branches WHERE id=9905"
+  [ "$(qsql "SELECT branch_id FROM users WHERE username='$CASH_LOGIN'")" = "1" ] && ok "кассир возвращён в свой филиал" || bad "кассир не возвращён в филиал 1"
+  [ -f "storage/uploads/clients/$(basename "$PHOTO")" ] && [ ! -e "public/uploads/clients/$(basename "$PHOTO")" ] \
+    && ok "файл фото лежит в storage/uploads/clients, не в public/" || bad "файл фото не перенесён из public/"
+  # Файл, оставшийся в старой публичной папке, веб-сервер (scripts/router.php) напрямую не отдаёт.
+  LEFT="smoke_left_$$.jpg"
+  cp "storage/uploads/clients/$(basename "$PHOTO")" "public/uploads/clients/$LEFT"
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/uploads/clients/$LEFT")
+  [ "$code" = "403" ] && ok "файл в public/uploads/clients без входа → 403" || bad "файл в public/uploads/clients без входа → $code"
+  code=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/uploads/clients/$LEFT")
+  [ "$code" = "404" ] && ok "фото, не привязанное к клиенту, не отдаётся и после входа (404)" || bad "непривязанное фото → $code"
+  rm -f "public/uploads/clients/$LEFT"
+  code=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/uploads/clients/..%2F..%2Fconfig%2Fconfig.php")
+  [ "$code" = "404" ] && ok "путь с ../ в имени фото → 404" || bad "путь с ../ → $code"
+fi
+PPHOTO="$(qsql "SELECT photo FROM products WHERE photo IS NOT NULL ORDER BY id LIMIT 1")"
+if [ -n "$PPHOTO" ]; then
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE$PPHOTO")
+  [ "$code" = "200" ] && ok "фото товара по-прежнему открывается без входа" || bad "фото товара → $code"
+fi
+
 echo "== Отключённый сотрудник выходит сразу (аудит 5.4)"
 CASH_ID="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT id FROM users WHERE username='$CASH_LOGIN'" 2>/dev/null | tr -d '\r')"
 TOKEN="$(csrf /settings)"

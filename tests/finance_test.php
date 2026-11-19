@@ -413,6 +413,90 @@ check('журнал денег по чеку = сумма плана', (string) 
 expectError('платёж по погашенному плану', 'err.payment_already_paid', fn() => $payments->accept($tPlan, 1, 0.01, 'cash', 1));
 
 // =====================================================================================================
+echo "== Этап 5.5: возврат наличными — не больше, чем в ящике; лимит долга под блокировкой клиента\n";
+// Второе подключение к той же базе — «второй кассир»: держит блокировку, пока первый пытается провести операцию.
+$other = new PDO("mysql:host={$host};dbname={$name};charset=utf8mb4", $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$db->exec('SET SESSION innodb_lock_wait_timeout = 1');
+$isLockWait = fn(\Throwable $e) => $e instanceof PDOException && str_contains($e->getMessage(), '1205');
+$shifts = new ShiftService($db);
+$db->exec("INSERT INTO products (id, branch_id, model, purchase_price, sale_price, qty_in_stock) VALUES (30, 1, 'Куртка', 20000, 50000, 20)");
+$itemOf = fn(array $s) => (int) val($db, 'SELECT id FROM sale_items WHERE sale_id = ?', [$s['sale_id']]);
+$returnsOf = fn(array $s) => (int) val($db, 'SELECT COUNT(*) FROM returns r JOIN sale_items si ON si.id = r.sale_item_id WHERE si.sale_id = ?', [$s['sale_id']]);
+
+$shift55 = $shifts->open(1, 1, 10000);
+$card1 = $sale([['product_id' => 30, 'quantity' => 1, 'payment_method' => 'cash']], ['client_id' => null, 'cash_method' => 'card']);
+check('в ящике 10 000 (продажа картой наличных не добавила)', same($shifts->expectedCash(1), 10000), $shifts->expectedCash(1));
+$stock30 = (int) val($db, 'SELECT qty_in_stock FROM products WHERE id = 30');
+expectError('возврат 50 000 наличными при 10 000 в ящике — нельзя', 'err.shift_not_enough_cash',
+    fn() => $returns->process($card1['sale_id'], 1, $itemOf($card1), 1, 'мал', 1, 'cash'));
+check('после отказа возврата нет, склад и ящик не тронуты', $returnsOf($card1) === 0
+    && (int) val($db, 'SELECT qty_in_stock FROM products WHERE id = 30') === $stock30 && same($shifts->expectedCash(1), 10000));
+$r55 = $returns->process($card1['sale_id'], 1, $itemOf($card1), 1, 'на карту', 1, 'card');
+check('тот же возврат на карту — проходит, ящик прежний', same($r55['refund_amount'], 50000) && $r55['refund_method'] === 'card' && same($shifts->expectedCash(1), 10000), $r55);
+
+$cash2 = $sale([['product_id' => 30, 'quantity' => 1, 'payment_method' => 'cash']], ['client_id' => null]);
+check('продажа наличными: в ящике 60 000', same($shifts->expectedCash(1), 60000));
+// Второй кассир держит блокировку филиала (как выдача из кассы) — возврат наличными ждёт его, а не проходит мимо.
+$other->beginTransaction();
+$other->query('SELECT id FROM branches WHERE id = 1 FOR UPDATE')->fetchAll();
+$waited = false;
+try {
+    $returns->process($cash2['sale_id'], 1, $itemOf($cash2), 1, '', 1, 'cash');
+} catch (\Throwable $e) {
+    $waited = $isLockWait($e);
+}
+$other->rollBack();
+check('возврат наличными идёт под блокировкой филиала (ждал второго кассира)', $waited && $returnsOf($cash2) === 0);
+$r55 = $returns->process($cash2['sale_id'], 1, $itemOf($cash2), 1, '', 1, 'cash');
+check('возврат 50 000 наличными при 60 000 в ящике — проходит, осталось 10 000', same($r55['refund_amount'], 50000) && same($shifts->expectedCash(1), 10000), $shifts->expectedCash(1));
+$shifts->close(1, 1, 10000);
+
+$card3 = $sale([['product_id' => 30, 'quantity' => 1, 'payment_method' => 'cash']], ['client_id' => null, 'cash_method' => 'card']);
+$r55 = $returns->process($card3['sale_id'], 1, $itemOf($card3), 1, '', 1, 'cash');
+check('без открытой смены возврат наличными разрешён (смена «мягкая»)', same($r55['refund_amount'], 50000) && $r55['refund_method'] === 'cash', $r55);
+
+// Переплата по плану наличными — та же проверка через guardCashPayout.
+$shifts->open(1, 1, 0);
+check('выдача из кассы и переплата: одна проверка (guardCashPayout)', (function () use ($shifts) {
+    try {
+        $shifts->guardCashPayout(1, 1);
+        return false;
+    } catch (FinanceException $e) {
+        return $e->key === 'err.shift_not_enough_cash';
+    }
+})());
+$shifts->close(1, 1, 0);
+
+// Лимит: проверка внутри транзакции продажи под блокировкой строки клиента.
+$db->exec("INSERT INTO clients (id, branch_id, full_name) VALUES (30, 1, 'Два кассира')");
+$credit55 = fn(int $qty) => $sale([['product_id' => 30, 'quantity' => $qty, 'payment_method' => 'installment']],
+    ['client_id' => 30, 'can_change_price' => false, 'can_exceed_limit' => false, 'default_credit_limit' => 100000]);
+$other->beginTransaction();
+$other->query('SELECT id FROM clients WHERE id = 30 FOR UPDATE')->fetchAll();
+$stock30 = (int) val($db, 'SELECT qty_in_stock FROM products WHERE id = 30');
+$waited = false;
+try {
+    $credit55(1);
+} catch (\Throwable $e) {
+    $waited = $isLockWait($e);
+}
+check('продажа в долг ждёт, пока другая продажа этому клиенту не закончится', $waited
+    && (int) val($db, 'SELECT qty_in_stock FROM products WHERE id = 30') === $stock30
+    && (int) val($db, 'SELECT COUNT(*) FROM installment_plans WHERE client_id = 30') === 0);
+$cashOnly = $sale([['product_id' => 30, 'quantity' => 1, 'payment_method' => 'cash']], ['client_id' => null]);
+check('продажа без клиента в это время проходит (блокируется только этот клиент)', $cashOnly['plan_id'] === null && $cashOnly['sale_id'] > 0);
+// «Второй кассир» успел продать в долг на 100 000 (весь лимит) и закончил — первый видит его долг внутри своей транзакции.
+$other->exec("INSERT INTO sales (id, branch_id, client_id, user_id, receipt_number, sale_type, total_amount, profit_amount, cash_payment_method, status, created_at)
+              VALUES (5500, 1, 30, 1, 'MM-05500', 'installment', 100000, 0, 'cash', 'completed', NOW())");
+$other->exec("INSERT INTO installment_plans (sale_id, client_id, total_amount, down_payment, months, monthly_amount, start_date, status, created_at)
+              VALUES (5500, 30, 100000, 0, 2, 50000, CURDATE(), 'active', NOW())");
+$other->commit();
+expectError('после продажи второго кассира лимит исчерпан — кассиру нельзя', 'err.sale_over_limit', fn() => $credit55(1));
+check('долг клиента — ровно лимит 100 000', same($risk->debt(30), 100000), $risk->debt(30));
+$other = null;
+$db->exec('SET SESSION innodb_lock_wait_timeout = 50');
+
+// =====================================================================================================
 echo "== Миграция 009 на старой базе (данные в том виде, в каком их оставлял прежний код)\n";
 $db = freshDb($host, $user, $pass, $name);
 $m = new Migrator($db, $dir);

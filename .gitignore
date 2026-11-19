@@ -11,6 +11,10 @@ public/uploads/clients/*
 public/uploads/products/*
 !public/uploads/*/.gitkeep
 !public/uploads/*/demo_*.jpg
+# Фото клиентов — вне public/ (этап 5.5), отдаются только после входа
+storage/uploads/clients/*
+!storage/uploads/clients/.gitkeep
+!storage/uploads/clients/demo_*.jpg
 
 # Docker / локальная среда разработки
 docker/.env

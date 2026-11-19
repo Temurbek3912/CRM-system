@@ -190,6 +190,11 @@ try {
     $applied = $migrator->run();
     // Графики платежей для старых планов (после миграции 009) — равными частями от даты начала.
     (new App\Services\DebtService(connectPdo(DB_NAME)))->ensureSchedules();
+    // Фото клиентов из публичной папки public/uploads/clients — в storage/uploads/clients (этап 5.5).
+    $movedPhotos = App\Core\Upload::migrateLegacyClientPhotos();
+    if ($movedPhotos > 0) {
+        echo "  Фото клиентов перенесены в storage/uploads/clients: {$movedPhotos}\n";
+    }
 } catch (Throwable $e) {
     fatal('Не удалось обновить структуру базы: ' . $e->getMessage());
 }

@@ -322,8 +322,8 @@ final class ShiftService
             if ($over <= Amount::EPS) {
                 throw new FinanceException('err.shift_no_overpayment');
             }
-            if ($method === 'cash' && $this->current($branchId) && $over > $this->expectedCash($branchId) + Amount::EPS) {
-                throw new FinanceException('err.shift_not_enough_cash');
+            if ($method === 'cash') {
+                $this->guardCashPayout($branchId, $over);
             }
             $this->db->prepare(
                 "INSERT INTO installment_payments (plan_id, kind, amount, payment_method, paid_at, received_by, note)
@@ -340,6 +340,21 @@ final class ShiftService
             throw $e;
         }
         return $over;
+    }
+
+    /**
+     * Перед выдачей наличных клиенту (возврат, переплата) — внутри уже открытой транзакции. Блокирует строку филиала
+     * (как выдача из кассы, move) и, если смена открыта, проверяет, что в ящике по расчёту хватает денег.
+     * Без открытой смены выдача разрешена: смена «мягкая» (решение владельца), разница видна в Z-отчёте.
+     *
+     * @throws FinanceException err.shift_not_enough_cash
+     */
+    public function guardCashPayout(int $branchId, float $amount): void
+    {
+        $this->lockBranch($branchId);
+        if ($amount > Amount::EPS && $this->current($branchId) && $amount > $this->expectedCash($branchId) + Amount::EPS) {
+            throw new FinanceException('err.shift_not_enough_cash');
+        }
     }
 
     private function lockBranch(int $branchId): void

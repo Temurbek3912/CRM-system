@@ -57,6 +57,11 @@ try {
     if ($built > 0) {
         echo "  Построены графики платежей: {$built}\n";
     }
+    // Фото клиентов из публичной папки — в storage/uploads/clients (этап 5.5).
+    $movedPhotos = App\Core\Upload::migrateLegacyClientPhotos();
+    if ($movedPhotos > 0) {
+        echo "  Фото клиентов перенесены из public/uploads/clients: {$movedPhotos}\n";
+    }
 } catch (Throwable $e) {
     fwrite(STDERR, '[ОШИБКА] Миграция не выполнена: ' . $e->getMessage() . "\n");
     exit(1);

@@ -86,6 +86,11 @@ final class ReturnService
 
             // 2) Остальное — деньги клиенту из кассы.
             $refund = Amount::round($amount - $credit);
+            // Наличными при открытой смене — не больше, чем в ящике по расчёту; проверка и запись под блокировкой
+            // филиала, как у выдачи из кассы (ShiftService::move), — два возврата разом не уведут ящик в минус.
+            if ($refund > 0 && $refundMethod === 'cash') {
+                (new ShiftService($this->db))->guardCashPayout($branchId, $refund);
+            }
             if ($refund > 0) {
                 (new CashLedger($this->db))->record($branchId, 'refund', $refundMethod, -$refund, [
                     'sale_id' => $saleId, 'plan_id' => $planId, 'return_id' => $returnId, 'user_id' => $userId, 'note' => $reason,

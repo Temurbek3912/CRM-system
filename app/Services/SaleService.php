@@ -121,31 +121,35 @@ final class SaleService
             $downPayment = 0.0;
         }
 
-        // Лимит долга (этап 4.2): кассиру сверх лимита нельзя, менеджеру и владельцу можно — продажа помечается.
-        $overLimit = null;
-        if ($creditTotal > 0 && $clientId) {
-            $risk = new ClientRisk($this->db);
-            $default = isset($in['default_credit_limit']) && $in['default_credit_limit'] !== null ? (float) $in['default_credit_limit'] : null;
-            $limit = $risk->limitFor($clientId, $default);
-            if ($limit !== null) {
-                $debtAfter = Amount::round($risk->debt($clientId) + $creditTotal - $downPayment);
-                if ($debtAfter > $limit + Amount::EPS) {
-                    if (empty($in['can_exceed_limit'])) {
-                        throw new FinanceException('err.sale_over_limit', [
-                            'limit' => number_format($limit, 0, '.', ' '),
-                            'debt'  => number_format($debtAfter, 0, '.', ' '),
-                        ]);
-                    }
-                    $overLimit = ['limit' => $limit, 'debt_after' => $debtAfter];
-                }
-            }
-        }
-
         $saleType = $creditTotal > 0 ? ($cashTotal > 0 ? 'mixed' : 'installment') : 'cash';
         $cash = new CashLedger($this->db);
 
         $this->db->beginTransaction();
         try {
+            // Лимит долга (этап 4.2): кассиру сверх лимита нельзя, менеджеру и владельцу можно — продажа помечается.
+            // Проверка внутри транзакции под блокировкой строки клиента (этап 5.5): две одновременные продажи в долг
+            // одному клиенту идут по очереди, и вторая видит долг первой — вместе лимит не обойти.
+            $overLimit = null;
+            if ($creditTotal > 0 && $clientId) {
+                $lock = $this->db->prepare('SELECT id FROM clients WHERE id = :id FOR UPDATE');
+                $lock->execute(['id' => $clientId]);
+                $risk = new ClientRisk($this->db);
+                $default = isset($in['default_credit_limit']) && $in['default_credit_limit'] !== null ? (float) $in['default_credit_limit'] : null;
+                $limit = $risk->limitFor($clientId, $default);
+                if ($limit !== null) {
+                    $debtAfter = Amount::round($risk->debt($clientId) + $creditTotal - $downPayment);
+                    if ($debtAfter > $limit + Amount::EPS) {
+                        if (empty($in['can_exceed_limit'])) {
+                            throw new FinanceException('err.sale_over_limit', [
+                                'limit' => number_format($limit, 0, '.', ' '),
+                                'debt'  => number_format($debtAfter, 0, '.', ' '),
+                            ]);
+                        }
+                        $overLimit = ['limit' => $limit, 'debt_after' => $debtAfter];
+                    }
+                }
+            }
+
             $this->db->prepare(
                 "INSERT INTO sales (branch_id, client_id, user_id, receipt_number, sale_type, total_amount, profit_amount, cash_payment_method, status, created_at)
                  VALUES (:b, :client, :user, :receipt, :type, :total, :profit, :method, 'completed', NOW())"

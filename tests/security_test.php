@@ -599,6 +599,74 @@ check('подпись пароля: та же для того же хеша, д�
     && !str_contains($h1, Auth::passwordSignature($h1)) && strlen(Auth::passwordSignature($h1)) === 16);
 
 // =====================================================================================================
+echo "== Фото клиентов: только вошедшему сотруднику своего филиала (этап 5.5)\n";
+/** Решение маршрута GET /uploads/clients/{file} в этом же процессе: [код ответа, байты файла, который отдали бы]. */
+$fetchPhoto = function (string $file, ?array $session): array {
+    $saved = $_SESSION ?? [];
+    $_SESSION = $session ?? [];
+    [$code, $path, $mime] = App\Controllers\ClientController::resolvePhoto($file);
+    $_SESSION = $saved;
+    return [$code, $path !== null ? (string) file_get_contents($path) : '', $mime];
+};
+$jpeg = function (string $path): void {
+    $im = imagecreatetruecolor(4, 4);
+    imagejpeg($im, $path);
+    imagedestroy($im);
+};
+$storeDir = App\Core\Upload::dirFor('clients');
+$legacyDir = App\Core\Upload::legacyClientDir();
+@mkdir($storeDir, 0755, true);
+@mkdir($legacyDir, 0755, true);
+$tag = 'sectest_' . getmypid();
+$jpeg("{$storeDir}/{$tag}_a.jpg");
+$db->prepare('UPDATE clients SET photo = ? WHERE id = 1')->execute(["/uploads/clients/{$tag}_a.jpg"]);
+$cashierSess = ['user_id' => 2, 'role' => 'cashier', 'branch_id' => 1];
+$otherBranch = ['user_id' => 3, 'role' => 'manager', 'branch_id' => 2];
+
+check('фото клиентов сохраняются вне public/', !str_contains(str_replace('\\', '/', $storeDir), '/public/') && str_ends_with(str_replace('\\', '/', $storeDir), '/storage/uploads/clients'));
+check('фото товаров остаются в public/uploads/products', str_ends_with(str_replace('\\', '/', App\Core\Upload::dirFor('products')), '/public/uploads/products'));
+[$c, $b] = $fetchPhoto("{$tag}_a.jpg", null);
+check('без входа → 403, файл не отдан', $c === 403 && !str_starts_with($b, "\xFF\xD8"), $c);
+[$c, $b] = $fetchPhoto("{$tag}_a.jpg", $cashierSess);
+check('кассиру своего филиала → 200, это JPEG', $c === 200 && str_starts_with($b, "\xFF\xD8"), $c);
+[$c, $b] = $fetchPhoto("{$tag}_a.jpg", $otherBranch);
+check('сотруднику чужого филиала → 404', $c === 404 && !str_starts_with($b, "\xFF\xD8"), $c);
+$jpeg("{$storeDir}/{$tag}_free.jpg");
+[$c] = $fetchPhoto("{$tag}_free.jpg", $cashierSess);
+check('файл, не привязанный ни к одному клиенту, → 404', $c === 404, $c);
+foreach (['../../config/config.php', '..\\..\\x.jpg', "{$tag}_a.php", "{$tag}_a.jpg.php", '.htaccess', ''] as $bad) {
+    [$c] = $fetchPhoto($bad, $cashierSess);
+    check('имя «' . $bad . '» не принимается → 404', $c === 404, $c);
+}
+check('Upload::safeName — только имена, которые создаёт загрузка', App\Core\Upload::safeName('a1b2c3.jpg') === 'a1b2c3.jpg'
+    && App\Core\Upload::safeName('demo_01.webp') === 'demo_01.webp' && App\Core\Upload::safeName('a/b.jpg') === null && App\Core\Upload::safeName('x.svg') === null);
+// Файл, оставшийся в старой публичной папке: при первом показе переносится в storage и больше не лежит в public/.
+$jpeg("{$legacyDir}/{$tag}_old.jpg");
+$db->prepare('UPDATE clients SET photo = ? WHERE id = 2')->execute(["/uploads/clients/{$tag}_old.jpg"]);
+[$c, $b] = $fetchPhoto("{$tag}_old.jpg", $cashierSess);
+check('старое фото из public/uploads/clients отдаётся и переносится в storage', $c === 200 && str_starts_with($b, "\xFF\xD8")
+    && is_file("{$storeDir}/{$tag}_old.jpg") && !is_file("{$legacyDir}/{$tag}_old.jpg"), $c);
+$jpeg("{$legacyDir}/{$tag}_m1.jpg");
+$jpeg("{$legacyDir}/{$tag}_m2.png");
+file_put_contents("{$legacyDir}/{$tag}_evil.php", '<?php echo 1;');
+$moved = App\Core\Upload::migrateLegacyClientPhotos();
+check('перенос при запуске (migrate.php/setup.php): фото переехали, чужие файлы не тронуты', $moved === 2
+    && is_file("{$storeDir}/{$tag}_m1.jpg") && is_file("{$storeDir}/{$tag}_m2.png") && !is_file("{$legacyDir}/{$tag}_m1.jpg")
+    && is_file("{$legacyDir}/{$tag}_evil.php") && !is_file("{$storeDir}/{$tag}_evil.php"), $moved);
+check('повторный перенос ничего не делает', App\Core\Upload::migrateLegacyClientPhotos() === 0);
+@unlink("{$legacyDir}/{$tag}_evil.php");
+$routerSrc = (string) file_get_contents(dirname(__DIR__) . '/scripts/router.php');
+check('scripts/router.php не отдаёт /uploads/clients/ как статический файл', str_contains($routerSrc, "'/uploads/clients/'") && str_contains($routerSrc, '!$isClientPhoto'));
+check('.htaccess и web.config ведут /uploads/clients/ в index.php',
+    str_contains((string) file_get_contents(dirname(__DIR__) . '/public/.htaccess'), 'RewriteRule ^uploads/clients/ index.php')
+    && str_contains((string) file_get_contents(dirname(__DIR__) . '/public/web.config'), '<match url="^uploads/clients/.*" />'));
+check('путь в базе прежний — бэкап и восстановление не меняются', str_starts_with((string) val($db, 'SELECT photo FROM clients WHERE id = 1'), '/uploads/clients/'));
+foreach (glob("{$storeDir}/{$tag}_*") ?: [] as $f) {
+    @unlink($f);
+}
+$db->exec('UPDATE clients SET photo = NULL WHERE id IN (1, 2)');
+
+// =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {
     @unlink($f);
 }

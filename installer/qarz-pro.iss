@@ -54,8 +54,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [CustomMessages]
 russian.PathWarn=Путь установки не должен содержать пробелов и русских букв (иначе PHP и база данных могут не запуститься).%n%nВыберите, например: C:\QarzPro
 english.PathWarn=The install path must not contain spaces or non-English letters (PHP and the database may fail to start).%n%nFor example: C:\QarzPro
-russian.DataKept=Программа удалена, но ваши данные СОХРАНЕНЫ:%n%n  %1\data  - база данных, копии, журналы%n  %1\qarz-pro\public\uploads  - фотографии%n%nЕсли они больше не нужны, удалите папку %1 вручную.
-english.DataKept=The program was removed, but your data was KEPT:%n%n  %1\data  - database, backups, logs%n  %1\qarz-pro\public\uploads  - photos%n%nIf you no longer need it, delete the folder %1 manually.
+russian.DataKept=Программа удалена, но ваши данные СОХРАНЕНЫ:%n%n  %1\data  - база данных, копии, журналы%n  %1\qarz-pro\storage\uploads  - фото клиентов%n  %1\qarz-pro\public\uploads  - фото товаров%n%nЕсли они больше не нужны, удалите папку %1 вручную.
+english.DataKept=The program was removed, but your data was KEPT:%n%n  %1\data  - database, backups, logs%n  %1\qarz-pro\storage\uploads  - client photos%n  %1\qarz-pro\public\uploads  - product photos%n%nIf you no longer need it, delete the folder %1 manually.
 russian.VcRedistStatus=Установка компонентов Microsoft Visual C++...
 english.VcRedistStatus=Installing Microsoft Visual C++ components...
 russian.StopLink=Остановить Qarz Pro
@@ -72,6 +72,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; Папки с данными пользователя: создаём, но при удалении программы НИКОГДА не трогаем.
 Name: "{app}\data"; Flags: uninsneveruninstall
 Name: "{app}\qarz-pro\public\uploads\clients"; Flags: uninsneveruninstall
+; Фото клиентов с этапа 5.5 — вне public (отдаются только после входа); старые переносятся из public\uploads\clients сами.
+Name: "{app}\qarz-pro\storage\uploads\clients"; Flags: uninsneveruninstall
 Name: "{app}\qarz-pro\public\uploads\products"; Flags: uninsneveruninstall
 Name: "{app}\qarz-pro\storage\logs"; Flags: uninsneveruninstall
 

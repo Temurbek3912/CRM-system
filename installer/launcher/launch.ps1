@@ -22,7 +22,7 @@
       -Check   проверить компьютер и записать отчёт в data\logs\check.txt (ярлык «Проверка Qarz Pro»)
 
     Где что лежит (папка установки, по умолчанию C:\QarzPro):
-      qarz-pro\   сама программа (код, config\config.php, public\uploads — фото)
+      qarz-pro\   сама программа (код, config\config.php, storage\uploads — фото клиентов, public\uploads — фото товаров)
       runtime\    PHP и MariaDB
       data\       ВАШИ ДАННЫЕ: mysql (база), backups (копии), logs, db.secret (пароль базы)
 

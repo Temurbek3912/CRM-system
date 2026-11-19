@@ -63,7 +63,7 @@ class Upload
 
         $ext = self::ALLOWED[$outputType];
         $filename = bin2hex(random_bytes(12)) . '.' . $ext;
-        $destDir = dirname(__DIR__, 2) . '/public/uploads/' . $subdir;
+        $destDir = self::dirFor($subdir);
 
         if (!is_dir($destDir)) {
             mkdir($destDir, 0755, true);
@@ -85,7 +85,98 @@ class Upload
             }
         }
 
+        // Адрес в базе прежний (/uploads/clients/…): фото клиента отдаёт маршрут с проверкой входа
+        // (ClientController::photo), а не веб-сервер, поэтому старые записи и резервные копии работают как раньше.
         return [true, '/uploads/' . $subdir . '/' . $filename];
+    }
+
+    /**
+     * Папка для файлов раздела. Фото клиентов (там бывают снимки паспортов) лежат вне public/ — в
+     * storage/uploads/clients, их по прямой ссылке не открыть. Фото товаров остаются публичными.
+     */
+    public static function dirFor(string $subdir): string
+    {
+        $root = dirname(__DIR__, 2);
+        return $subdir === 'clients'
+            ? $root . '/storage/uploads/clients'
+            : $root . '/public/uploads/' . $subdir;
+    }
+
+    /** Старая публичная папка фото клиентов (до этапа 5.5) — файлы оттуда переносятся в dirFor('clients'). */
+    public static function legacyClientDir(): string
+    {
+        return dirname(__DIR__, 2) . '/public/uploads/clients';
+    }
+
+    /** Имя файла фото, как его создаёт image(): буквы, цифры, «_», расширение картинки. Иначе — null. */
+    public static function safeName(string $name): ?string
+    {
+        return preg_match('/^[A-Za-z0-9_]{1,64}\.(jpg|jpeg|png|webp)$/', $name) ? $name : null;
+    }
+
+    /**
+     * Путь к фото клиента на диске; если файл ещё в старой публичной папке — сначала переносит его.
+     * null — нет такого файла.
+     */
+    public static function clientPhotoPath(string $name): ?string
+    {
+        if (self::safeName($name) === null) {
+            return null;
+        }
+        $path = self::dirFor('clients') . '/' . $name;
+        if (is_file($path)) {
+            return $path;
+        }
+        $legacy = self::legacyClientDir() . '/' . $name;
+        if (is_file($legacy)) {
+            self::moveLegacyFile($legacy, $path);
+            return is_file($path) ? $path : $legacy;
+        }
+        return null;
+    }
+
+    /**
+     * Переносит все фото клиентов из public/uploads/clients в storage/uploads/clients (запускается из
+     * scripts/migrate.php и scripts/setup.php при каждом старте; повторный запуск ничего не делает).
+     * @return int сколько файлов перенесено
+     */
+    public static function migrateLegacyClientPhotos(): int
+    {
+        $legacyDir = self::legacyClientDir();
+        if (!is_dir($legacyDir)) {
+            return 0;
+        }
+        $moved = 0;
+        foreach (scandir($legacyDir) ?: [] as $name) {
+            if (self::safeName($name) === null || !is_file($legacyDir . '/' . $name)) {
+                continue;
+            }
+            if (self::moveLegacyFile($legacyDir . '/' . $name, self::dirFor('clients') . '/' . $name)) {
+                $moved++;
+            }
+        }
+        return $moved;
+    }
+
+    private static function moveLegacyFile(string $from, string $to): bool
+    {
+        $dir = dirname($to);
+        if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+            return false;
+        }
+        if (is_file($to)) {
+            // Уже перенесён (например, копия осталась после ручного восстановления) — убираем публичный дубль.
+            return @unlink($from);
+        }
+        if (@rename($from, $to)) {
+            return true;
+        }
+        // rename между дисками/томами может не сработать — копируем и удаляем исходник.
+        if (@copy($from, $to)) {
+            @unlink($from);
+            return true;
+        }
+        return false;
     }
 
     /** @return bool true, если файл уже записан на диск через GD (и move_uploaded_file делать не нужно) */

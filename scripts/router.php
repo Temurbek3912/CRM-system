@@ -14,7 +14,11 @@
 $public = realpath(__DIR__ . '/../public');
 $path = rawurldecode((string) parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH));
 
-if ($path !== '/' && !str_ends_with(strtolower($path), '.php')) {
+// Фото клиентов (бывают снимки паспортов) веб-сервер сам не отдаёт, даже если файл остался в старой папке
+// public/uploads/clients: только маршрут /uploads/clients/{file} с проверкой входа (ClientController::photo).
+$isClientPhoto = str_starts_with(strtolower(str_replace('\\', '/', $path)), '/uploads/clients/');
+
+if ($path !== '/' && !$isClientPhoto && !str_ends_with(strtolower($path), '.php')) {
     $file = realpath($public . $path);
     if ($file !== false && is_file($file) && str_starts_with($file, $public . DIRECTORY_SEPARATOR)) {
         return false; // встроенный сервер отдаст файл сам, с правильным типом
