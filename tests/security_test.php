@@ -667,6 +667,32 @@ foreach (glob("{$storeDir}/{$tag}_*") ?: [] as $f) {
 $db->exec('UPDATE clients SET photo = NULL WHERE id IN (1, 2)');
 
 // =====================================================================================================
+echo "\n== Этап 5.6: предупреждение о HTTP в локальной сети\n";
+$srvBackup = $_SERVER;
+$lan = function (string $host, ?string $https = null): bool {
+    $_SERVER['HTTP_HOST'] = $host;
+    unset($_SERVER['HTTPS']);
+    if ($https !== null) {
+        $_SERVER['HTTPS'] = $https;
+    }
+    return App\Core\Auth::insecureNetworkAccess();
+};
+check('HTTP с этого же компьютера (localhost, 127.0.0.1, [::1], порт) — без предупреждения',
+    !$lan('localhost') && !$lan('localhost:8080') && !$lan('127.0.0.1:8000') && !$lan('[::1]:8080') && !$lan('qarz.localhost'));
+check('HTTP по адресу в сети (192.168.1.50, имя компьютера) — предупреждение', $lan('192.168.1.50') && $lan('192.168.1.50:8080') && $lan('shop-pc'));
+check('HTTPS по сети — без предупреждения; HTTPS=off считается HTTP', !$lan('192.168.1.50', 'on') && $lan('192.168.1.50', 'off'));
+check('командная строка без Host — без предупреждения', !$lan(''));
+check('cookie сеанса Secure — тот же признак HTTPS', (function () use ($lan) { $lan('192.168.1.50', 'on'); return App\Core\Auth::isSecureRequest(); })()
+    && (function () use ($lan) { $lan('192.168.1.50'); return !App\Core\Auth::isSecureRequest(); })());
+$_SERVER = $srvBackup;
+$loginView = (string) file_get_contents(dirname(__DIR__) . '/app/Views/auth/login.php');
+$layoutView = (string) file_get_contents(dirname(__DIR__) . '/app/Views/layout.php');
+check('предупреждение на странице входа и владельцу на главной/настройках', str_contains($loginView, 'insecureNetworkAccess()')
+    && str_contains($layoutView, "Auth::role() === 'owner' && Auth::insecureNetworkAccess()"));
+check('открытие смены из баннера — с одноразовым ключом формы',
+    (bool) preg_match('#action="/cash/open" class="alert[^"]*shift-banner[^>]*>.*?FormOnce::field\(\)#s', $layoutView));
+
+// =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {
     @unlink($f);
 }

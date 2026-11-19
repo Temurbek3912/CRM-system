@@ -292,6 +292,15 @@ curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$TOKEN" --data-
 [ -z "$(sql "SELECT IFNULL(setting_value, '') FROM app_settings WHERE setting_key='contract_template_ru'")" ] && ! curl -s -b "$JAR" "$BASE/sales/$PLAN_SALE/contract" | grep -q 'doc-custom' \
   && ok "пустое поле — снова текст по умолчанию" || bad "текст договора не сбросился"
 
+echo "== Уборка: тестовая продажа и смена не остаются в базе"
+# Иначе каждый прогон оставлял в демо-базе чек, возврат и закрытую смену (этап 5.6). QARZ_SMOKE_KEEP=1 — оставить.
+if [ "${QARZ_SMOKE_KEEP:-0}" = "1" ]; then
+  echo "  [SKIP] QARZ_SMOKE_KEEP=1 — продажа №${SALE_ID:-—} и смена №${SHIFT:-—} оставлены"
+elif [ -n "${SALE_ID:-}${SHIFT:-}" ]; then
+  out="$(docker compose exec -T app php tests/purge_test_traces.php --sales="${SALE_ID:-}" --shifts="${SHIFT:-}" --apply 2>&1)"
+  grep -q 'Удалено' <<<"$out" && ok "продажа №${SALE_ID:-—} и смена №${SHIFT:-—} удалены, база сходится" || bad "уборка: $out"
+fi
+
 echo "== Лог PHP"
 if docker compose logs app 2>&1 | grep -qiE 'PHP (Warning|Notice|Deprecated|Fatal)'; then
   bad "в логе есть предупреждения PHP:"; docker compose logs app 2>&1 | grep -iE 'PHP (Warning|Notice|Deprecated|Fatal)' | sort | uniq -c | head -20

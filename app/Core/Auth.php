@@ -27,6 +27,34 @@ class Auth
         return $lastActivity !== null && ($now - $lastActivity) > $timeoutSeconds;
     }
 
+    /** Запрос пришёл по HTTPS (или владелец сервера указал это вручную: force_https_cookies — для прокси). */
+    public static function isSecureRequest(): bool
+    {
+        return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || (bool) Config::get('force_https_cookies', false);
+    }
+
+    /**
+     * Программу открыли по обычному HTTP не с этого же компьютера (адрес вида 192.168.1.50): пароль и данные
+     * клиентов идут по Wi-Fi открытым текстом. Только для предупреждения — ничего не запрещает.
+     * Смотрим на адрес в строке браузера (Host), а не на IP клиента: в Docker и за прокси IP — не браузера.
+     * Лаунчер Windows и Docker слушают только 127.0.0.1, поэтому там предупреждения не бывает.
+     */
+    public static function insecureNetworkAccess(): bool
+    {
+        if (self::isSecureRequest()) {
+            return false;
+        }
+        $host = strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
+        if ($host === '') {
+            return false; // командная строка, тесты
+        }
+        // Убрать порт: «localhost:8080», «[::1]:8080».
+        $name = preg_match('/^\[([^\]]+)\]/', $host, $m) ? $m[1] : preg_replace('/:\d+$/', '', $host);
+        return !($name === 'localhost' || str_ends_with($name, '.localhost') || $name === '::1'
+            || preg_match('/^127\.\d+\.\d+\.\d+$/', $name));
+    }
+
     public static function start(): void
     {
         if (session_status() === PHP_SESSION_NONE) {
@@ -34,13 +62,10 @@ class Auth
             // по HTTPS — не нужно вручную помнить переключить это в конфиге.
             // Config::get('force_https_cookies') остаётся как ручной override
             // на случай прокси/нестандартной настройки сервера.
-            $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-                || (bool) Config::get('force_https_cookies', false);
-
             session_set_cookie_params([
                 'httponly' => true,
                 'samesite' => 'Lax',
-                'secure'   => $isHttps,
+                'secure'   => self::isSecureRequest(),
             ]);
             // Иначе PHP может удалить файл сессии раньше тайм-аута (по умолчанию gc_maxlifetime = 24 мин).
             ini_set('session.gc_maxlifetime', (string) (self::idleTimeoutSeconds() + 600));

@@ -108,6 +108,12 @@ $documentTitle = $pageHeading !== '' ? $pageHeading . ' — Made in Moda' : 'Mad
                 <span><?= t('security.weak_password') ?> <a href="/settings" style="font-weight:700; text-decoration:underline;"><?= t('security.weak_password_action') ?></a></span>
             </div>
         <?php endif; ?>
+        <?php if (in_array($path, ['/dashboard', '/settings'], true) && Auth::role() === 'owner' && Auth::insecureNetworkAccess()): ?>
+            <div class="alert alert-warning no-print" role="note">
+                <?= Icon::svg('alert') ?>
+                <span><?= t('security.http_lan_owner') ?></span>
+            </div>
+        <?php endif; ?>
         <?php
         // Смена «мягкая» (этап 4): на главной и в «Новой продаже» просим открыть её, но продавать не мешаем.
         $shiftMissing = in_array($path, ['/dashboard', '/sales/create'], true) && Auth::check()
@@ -117,7 +123,7 @@ $documentTitle = $pageHeading !== '' ? $pageHeading . ' — Made in Moda' : 'Mad
             <form method="post" action="/cash/open" class="alert alert-warning shift-banner no-print">
                 <?= Icon::svg('cash') ?>
                 <span><?= t('shift.banner') ?></span>
-                <?= Csrf::field() ?>
+                <?= Csrf::field() ?><?= \App\Core\FormOnce::field() ?>
                 <input type="hidden" name="redirect" value="<?= htmlspecialchars($path, ENT_QUOTES, 'UTF-8') ?>">
                 <label class="sr-only" for="bannerOpening"><?= t('shift.opening_cash') ?></label>
                 <input type="text" inputmode="decimal" data-money id="bannerOpening" name="opening_cash" required placeholder="<?= t('shift.opening_short') ?>" class="shift-banner-input">

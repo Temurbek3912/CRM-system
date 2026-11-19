@@ -42,6 +42,9 @@ use App\Core\View;
             <h1><?= t('login.title') ?></h1>
             <p class="login-sub"><?= t('login.subtitle') ?></p>
 
+            <?php if (\App\Core\Auth::insecureNetworkAccess()): ?>
+                <div class="alert alert-warning" role="note"><?= Icon::svg('alert') ?> <span><?= t('security.http_lan_login') ?></span></div>
+            <?php endif; ?>
             <?php if ($error): ?>
                 <div class="alert alert-danger"><?= Icon::svg('alert') ?> <?= View::e($error) ?></div>
             <?php endif; ?>

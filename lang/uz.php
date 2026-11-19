@@ -547,6 +547,8 @@ return [
     'err.payment_already_paid' => "Bu qarz allaqachon to'langan — to'lov yozilmadi.",
     'security.weak_password' => "Siz standart parol bilan kirdingiz — uni qo'llanmani o'qigan har kim biladi. Parolni almashtiring: bu mijozlaringiz ma'lumotlari va qarzlarini himoya qiladi.",
     'security.weak_password_action' => "Parolni almashtirish",
+    'security.http_lan_login' => "Ulanish himoyalanmagan (http://): parol tarmoq orqali ochiq matnda ketadi. Umumiy Wi-Fi bo'lsa, do'kon egasidan HTTPS yoqishni so'rang.",
+    'security.http_lan_owner' => "Dastur tarmoq orqali shifrlashsiz ochilgan (http://). Wi-Fi butun bino uchun umumiy bo'lsa, parollar va mijozlar ma'lumotlari ushlab olinishi mumkin: HTTPS yoqing yoki o'z routeringizni qo'ying — yo'riqnoma docs/SETUP.md, 4.2-bo'lim.",
 
 
     // Доступность.
