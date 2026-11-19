@@ -1,7 +1,7 @@
 @echo off
 setlocal enabledelayedexpansion
 REM =====================================================================
-REM  ShopBase / Made in Moda — установка и запуск в один клик.
+REM  ShopBase — установка и запуск в один клик (ручная установка; магазину — установщик, docs/INSTALLER.md).
 REM
 REM  Что делает по порядку:
 REM    1) Запускает scripts\setup.php — тот создаёт базу данных (если её

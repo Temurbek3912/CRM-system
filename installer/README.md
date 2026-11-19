@@ -7,9 +7,11 @@ MariaDB и всё остальное и соберёт `output\ShopBase-Setup-<�
 
 | Файл | Что это |
 |---|---|
-| `make_installer.cmd` / `make_installer.ps1` | сборка «одной кнопкой» (скачивает всё нужное) |
+| `make_installer.cmd` / `make_installer.ps1` | сборка «одной кнопкой» (скачивает всё нужное, Inno Setup — через winget) |
 | `build_installer.ps1` | сборка из заранее скачанных файлов (ручной вариант) |
-| `qarz-pro.iss` | скрипт Inno Setup: мастер установки, ярлыки, обновление, удаление |
-| `launcher\launch.ps1` | то, что запускает значок: база, сервер, окно, копия при выходе |
+| `shopbase.iss` | скрипт Inno Setup: мастер установки, ярлыки, автозапуск, обновление поверх работающей программы, удаление (данные остаются) |
+| `launcher\ShopBase.cs` | `ShopBase.exe` — запуск без окна консоли (собирается при сборке штатным `csc.exe`) |
+| `launcher\launch.ps1` | то, что запускает значок: папка данных `C:\ProgramData\ShopBase`, база, сервер, бот, окно, трей, копия при выходе |
+| `launcher\app_icon.ico` | значок программы; рисует `tools\make_icon.php` (нужен PHP с GD) |
 
 Папки `stage`, `downloads`, `output` появляются при сборке и в поставку не входят.
