@@ -514,7 +514,7 @@ check('свой текст: подстановки на месте', str_contain
     && str_contains($own, date('d.m.Y', strtotime($docData['sale']['created_at']))) && str_contains($own, 'мес., ИНН ____________'), strip_tags($own));
 check('свой текст: HTML владельца экранирован', !str_contains($own, '<script>alert') && str_contains($own, '&lt;script&gt;alert(1)&lt;/script&gt;')
     && str_contains($own, '<h3>Раздел &lt;b&gt;жирный&lt;/b&gt;</h3>'));
-check('свой текст: имя клиента экранировано и не раскрывает подстановки', !str_contains($own, '<img') && str_contains($own, '&lt;img src=x onerror=alert(2)&gt;{receipt}'));
+check('свой текст: имя клиента экранировано и не раскрывает подстановки', !str_contains($own, '<img src=x') && str_contains($own, '&lt;img src=x onerror=alert(2)&gt;{receipt}'));
 check('свой текст: неизвестная подстановка остаётся как есть', str_contains($own, '{unknown}'));
 check('свой текст: график на месте строки {schedule}, таблица товаров добавлена в конец', strpos($own, 'Раздел') < strpos($own, '<th>№</th>')
     && strpos($own, '<th>№</th>') < strpos($own, 'Сумма') && strpos($own, 'Сумма') < strpos($own, 'Платье'));
@@ -691,6 +691,138 @@ check('предупреждение на странице входа и влад
     && str_contains($layoutView, "Auth::role() === 'owner' && Auth::insecureNetworkAccess()"));
 check('открытие смены из баннера — с одноразовым ключом формы',
     (bool) preg_match('#action="/cash/open" class="alert[^"]*shift-banner[^>]*>.*?FormOnce::field\(\)#s', $layoutView));
+
+// =====================================================================================================
+echo "\n== Этап 6: white-label (название, логотип, валюта, пояс) и данные вне папки программы\n";
+use App\Core\Brand;
+use App\Core\Clock;
+use App\Core\Paths;
+use App\Core\Settings;
+use App\Core\Upload;
+
+$uploadsTmp = $tmpDir . '/uploads';
+@mkdir($uploadsTmp, 0775, true);
+putenv('QARZ_UPLOADS_DIR=' . $uploadsTmp);
+check('Paths: загрузки из QARZ_UPLOADS_DIR (desktop держит их вне программы)', Paths::uploads() === str_replace('\\', '/', $uploadsTmp)
+    && Paths::uploadsOutsidePublic() && Upload::dirFor('products') === Paths::uploads() . '/products');
+putenv('QARZ_STORAGE_DIR=' . $tmpDir . '/storage');
+check('Paths: storage и фото клиентов из QARZ_STORAGE_DIR', Upload::dirFor('clients') === str_replace('\\', '/', $tmpDir) . '/storage/uploads/clients');
+putenv('QARZ_STORAGE_DIR');
+
+$db->exec("DELETE FROM app_settings WHERE setting_key IN ('shop_name', 'shop_logo', 'currency_label', 'timezone')");
+Brand::reset();
+I18n::resetCurrency();
+check('по умолчанию — нейтральное название продукта, не чужой магазин', Brand::name() === 'ShopBase' || Brand::name() === (string) (App\Core\Config::get('company', [])['name'] ?? ''), Brand::name());
+check('по умолчанию — значок программы', Brand::customLogo() === null && Brand::logoUrl() === Brand::DEFAULT_LOGO && is_file(dirname(__DIR__) . '/public' . Brand::DEFAULT_LOGO));
+Settings::set('shop_name', 'Лавка «Ромашка»');
+Brand::reset();
+check('название из настроек — Brand::name()', Brand::name() === 'Лавка «Ромашка»');
+check('{shop} в текстах ботов подставляется сам (ru и uz)', str_contains(I18n::tIn('ru', 'tg.client.reminder_default', ['name' => 'Али']), 'Лавка «Ромашка»')
+    && str_contains(I18n::tIn('uz', 'tg.client.overdue', ['name' => 'Ali', 'remaining' => '1', 'cur' => 'x']), 'Лавка «Ромашка»'));
+check('явно переданный shop важнее', str_contains(I18n::tIn('ru', 'tg.bot.menu', ['shop' => 'Другой']), 'Другой'));
+check('manifest — название и значок магазина', Brand::manifest()['name'] === 'Лавка «Ромашка»' && Brand::manifest()['icons'][0]['src'] === Brand::DEFAULT_ICON);
+
+// Нигде в программе не зашит чужой магазин.
+$hard = [];
+foreach (array_merge(glob(dirname(__DIR__) . '/app/Views/*/*.php') ?: [], glob(dirname(__DIR__) . '/app/Views/*.php') ?: [],
+                     glob(dirname(__DIR__) . '/lang/*.php') ?: [], glob(dirname(__DIR__) . '/app/Core/*.php') ?: []) as $f) {
+    $txt = (string) file_get_contents($f);
+    if (stripos($txt, 'made in moda') !== false || stripos($txt, 'madeinmoda') !== false || str_contains($txt, 'logo.gif')) {
+        $hard[] = basename($f);
+    }
+}
+check('«Made in Moda» и logo.gif не зашиты в шаблонах, переводах и ядре', $hard === [], $hard);
+$viewsUsingBrand = 0;
+foreach (['layout.php', 'auth/login.php', 'auth/setup.php', 'sales/receipt.php', 'sales/contract.php', 'sales/schedule.php', 'cash/report.php'] as $v) {
+    $txt = (string) file_get_contents(dirname(__DIR__) . '/app/Views/' . $v);
+    $viewsUsingBrand += (str_contains($txt, 'Brand::') || str_contains($txt, "\$shop['shop_name']")) ? 1 : 0;
+}
+check('шапка, вход, мастер, чек, договор, график и Z-отчёт берут название/логотип магазина', $viewsUsingBrand === 7, $viewsUsingBrand);
+
+// Валюта и часовой пояс.
+check('валюта по умолчанию — из языкового файла', I18n::t('common.currency') === I18n::defaultCurrency());
+Settings::set('currency_label', '₸');
+I18n::resetCurrency();
+check('своя валюта — во всём интерфейсе и в сообщениях', I18n::t('common.currency') === '₸' && I18n::tIn('uz', 'common.currency') === '₸'
+    && View::money(1500) === '1 500 ₸');
+Settings::set('currency_label', null);
+I18n::resetCurrency();
+Settings::set('timezone', 'Asia/Almaty');
+Clock::apply($db);
+check('часовой пояс из настроек — для PHP и сессии базы', date_default_timezone_get() === 'Asia/Almaty'
+    && $db->query('SELECT @@session.time_zone')->fetchColumn() === (new DateTimeImmutable('now', new DateTimeZone('Asia/Almaty')))->format('P'));
+Settings::set('timezone', 'Mars/Olympus');
+Clock::apply($db);
+check('неизвестный пояс в базе — не применяется (пояс по умолчанию)', date_default_timezone_get() === Clock::DEFAULT);
+$db->exec("DELETE FROM app_settings WHERE setting_key = 'timezone'");
+Clock::apply($db);
+$db->exec("SET time_zone = '+05:00'");
+
+// Загрузка логотипа: проверка содержимого, размеры, перекодирование в PNG, SVG — нет.
+$mkFile = function (string $name, string $bytes) use ($tmpDir): array {
+    $path = $tmpDir . '/' . $name;
+    file_put_contents($path, $bytes);
+    return ['name' => $name, 'type' => 'image/png', 'tmp_name' => $path, 'error' => UPLOAD_ERR_OK, 'size' => strlen($bytes)];
+};
+$png = function (int $w, int $h): string {
+    $im = imagecreatetruecolor($w, $h);
+    imagefilledrectangle($im, 0, 0, $w, $h, imagecolorallocate($im, 20, 120, 60));
+    ob_start();
+    imagepng($im);
+    return (string) ob_get_clean();
+};
+[$ok, $url] = Upload::logo($mkFile('wide.png', $png(1200, 400)));
+$saved = $ok ? $uploadsTmp . '/brand/' . basename($url) : '';
+$sz = $ok ? getimagesize($saved) : false;
+check('PNG принимается: /uploads/brand/logo_….png, уменьшен до 512 px', $ok && (bool) preg_match('#^/uploads/brand/logo_[0-9a-f]{20}\.png$#', $url)
+    && $sz !== false && $sz[0] === 512 && $sz[1] === 171 && $sz[2] === IMAGETYPE_PNG, [$ok, $url, $sz]);
+$svg = '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(2)</script><rect width="10" height="10"/></svg>';
+[$ok2, $err2] = Upload::logo($mkFile('logo.svg', $svg));
+check('SVG (может нести скрипт) не принимается', !$ok2 && $err2 === I18n::t('upload.logo_bad_type'), $err2);
+[$ok3] = Upload::logo($mkFile('fake.png', "<?php echo 'pwned'; ?>"));
+check('PHP-код под видом .png не принимается', !$ok3);
+$gifPoly = "GIF89a\x10\x00\x10\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x10\x00\x10\x00\x00\x02\x0e\x84\x8f\xa9\xcb\xed\x0f\xa3\x9c\xb4\xda\x8b\xb3\xde\xbc\x00;"
+    . "<?php system('id'); ?>";
+[$ok4, $url4] = Upload::logo($mkFile('poly.gif', $gifPoly));
+$bytes4 = $ok4 ? (string) file_get_contents($uploadsTmp . '/brand/' . basename($url4)) : '';
+check('GIF с приклеенным PHP — перерисован в чистый PNG, кода в файле нет', $ok4 && str_starts_with($bytes4, "\x89PNG") && !str_contains($bytes4, '<?php'), [$ok4, $url4]);
+[$ok5, $err5] = Upload::logo($mkFile('tiny.png', $png(8, 8)));
+check('слишком маленькая картинка — отказ', !$ok5 && $err5 === I18n::t('upload.logo_bad_size'));
+$big = $mkFile('big.png', $png(20, 20));
+$big['size'] = 3 * 1024 * 1024;
+[$ok6, $err6] = Upload::logo($big);
+check('больше 2 МБ — отказ', !$ok6 && $err6 === I18n::t('upload.logo_too_big'));
+[$ok7] = Upload::logo(['error' => UPLOAD_ERR_NO_FILE]);
+check('без файла — не «успех»', !$ok7);
+
+Settings::set('shop_logo', $url);
+Brand::reset();
+check('логотип из настроек — в шапке, favicon и manifest', Brand::logoUrl() === $url && Brand::iconUrl() === $url && Brand::iconType() === 'image/png'
+    && Brand::manifest()['icons'][0]['src'] === $url);
+foreach (['/uploads/brand/../../config/config.php', '/uploads/brand/x.php', 'https://evil.example/logo.png', '/uploads/clients/a.png',
+          'javascript:alert(1)', '/assets/img/../../../config/config.php', '/uploads/brand/nope_missing.png'] as $badUrl) {
+    Settings::set('shop_logo', $badUrl);
+    Brand::reset();
+    if (Brand::customLogo() !== null) {
+        check('чужой/опасный адрес логотипа отброшен: ' . $badUrl, false);
+    }
+}
+check('чужие и опасные адреса логотипа в настройках не используются (подставляется значок программы)', Brand::logoUrl() === Brand::DEFAULT_LOGO);
+check('файл старого логотипа находится для удаления, чужой путь — нет', Brand::uploadedFile($url) !== null && Brand::uploadedFile('/uploads/brand/../x.png') === null);
+
+// Роутер desktop-версии отдаёт загрузки из папки данных, но только картинки и только из неё.
+$router = (string) file_get_contents(dirname(__DIR__) . '/scripts/router.php');
+check('роутер: /uploads/ из QARZ_UPLOADS_DIR, только картинки, без выхода из папки, фото клиентов — мимо',
+    str_contains($router, "getenv('QARZ_UPLOADS_DIR')") && str_contains($router, '!$isClientPhoto') && str_contains($router, "str_starts_with(\$file, \$base . DIRECTORY_SEPARATOR)")
+    && !str_contains($router, "'svg'"));
+putenv('QARZ_UPLOADS_DIR');
+$db->exec("DELETE FROM app_settings WHERE setting_key IN ('shop_name', 'shop_logo')");
+Brand::reset();
+foreach (glob($uploadsTmp . '/brand/*') ?: [] as $f) {
+    @unlink($f);
+}
+@rmdir($uploadsTmp . '/brand');
+@rmdir($uploadsTmp);
 
 // =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {

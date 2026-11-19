@@ -92,7 +92,7 @@ final class BackupService
     public function export(string $comment = ''): string
     {
         $out = [
-            '-- Qarz Pro backup',
+            '-- ShopBase backup',
             '-- qarz-backup-format: ' . self::FORMAT,
             '-- qarz-schema: ' . $this->schemaVersion(),
             '-- created: ' . date('Y-m-d H:i:s'),

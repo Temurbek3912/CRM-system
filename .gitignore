@@ -11,6 +11,8 @@ public/uploads/clients/*
 public/uploads/products/*
 !public/uploads/*/.gitkeep
 !public/uploads/*/demo_*.jpg
+# Логотип магазина (этап 6) — загружает владелец
+public/uploads/brand/
 # Фото клиентов — вне public/ (этап 5.5), отдаются только после входа
 storage/uploads/clients/*
 !storage/uploads/clients/.gitkeep
@@ -23,6 +25,8 @@ docker/data/
 # Сборка установщика
 installer/output/
 installer/build/
+installer/stage/
+installer/downloads/
 *.exe
 
 # Редакторы и ОС

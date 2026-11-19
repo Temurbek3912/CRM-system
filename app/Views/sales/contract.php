@@ -66,7 +66,7 @@ ob_start(); ?>
             @media screen and (max-width: 820px) { html[data-paper="a4"] .print-doc { padding: 6mm; } }
         </style>
     <?php else: ?>
-        <link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png">
+        <?php require __DIR__ . '/../partials/head_brand.php'; ?>
         <link rel="stylesheet" href="/assets/css/app.css">
         <link rel="stylesheet" href="/assets/css/print.css">
     <?php endif; ?>
@@ -81,6 +81,7 @@ ob_start(); ?>
     </nav>
 <?php endif; ?>
 <main class="print-doc contract">
+    <img src="<?= View::e(\App\Core\Brand::logoUrl()) ?>" alt="" class="doc-logo">
     <h2><?= View::e($T('contract.title', ['n' => $sale['receipt_number']])) ?></h2>
     <div class="doc-sub"><?= View::e(trim($shop['shop_address'] !== '' ? $shop['shop_address'] . ', ' : '') . date('d.m.Y', strtotime($sale['created_at']))) ?></div>
 

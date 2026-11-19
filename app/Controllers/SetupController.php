@@ -40,12 +40,16 @@ class SetupController
     {
         Csrf::requireValid();
 
+        $shopName = mb_substr(trim((string) preg_replace('/[\x00-\x1F]/u', '', (string) ($_POST['shop_name'] ?? ''))), 0, 100);
         $fullName = trim((string) ($_POST['full_name'] ?? ''));
         $username = trim((string) ($_POST['username'] ?? ''));
         $password = (string) ($_POST['password'] ?? '');
         $confirm  = (string) ($_POST['password_confirm'] ?? '');
 
         $errors = [];
+        if ($shopName === '') {
+            $errors[] = t('err.setup_shop_name');
+        }
         if ($fullName === '' || $username === '') {
             $errors[] = t('err.staff_name_login_required');
         }
@@ -60,7 +64,7 @@ class SetupController
 
         if ($errors) {
             $_SESSION['setup_errors'] = $errors;
-            $_SESSION['setup_old'] = ['full_name' => $fullName, 'username' => $username];
+            $_SESSION['setup_old'] = ['full_name' => $fullName, 'username' => $username, 'shop_name' => $shopName];
             header('Location: /setup');
             exit;
         }
@@ -76,11 +80,19 @@ class SetupController
                 exit;
             }
 
+            // Название магазина (white-label, этап 6): в настройки и первому филиалу (у новой базы он безымянный).
             $branchId = (int) $db->query('SELECT id FROM branches ORDER BY id LIMIT 1')->fetchColumn();
             if ($branchId === 0) {
-                $db->exec("INSERT INTO branches (name) VALUES ('Made in Moda')");
+                $db->prepare('INSERT INTO branches (name) VALUES (:n)')->execute(['n' => $shopName]);
                 $branchId = (int) $db->lastInsertId();
+            } else {
+                $db->prepare("UPDATE branches SET name = :n WHERE id = :id AND name IN ('', 'ShopBase', 'Qarz Pro', 'Made in Moda')")
+                    ->execute(['n' => $shopName, 'id' => $branchId]);
             }
+            $db->prepare(
+                'INSERT INTO app_settings (setting_key, setting_value) VALUES (\'shop_name\', :v)
+                 ON DUPLICATE KEY UPDATE setting_value = :v2'
+            )->execute(['v' => $shopName, 'v2' => $shopName]);
 
             $db->prepare(
                 "INSERT INTO users (branch_id, full_name, username, phone, password_hash, role, is_active, created_at)
@@ -98,10 +110,11 @@ class SetupController
             }
             AppLog::write('Setup failed: ' . $e->getMessage());
             $_SESSION['setup_errors'] = [t('err.setup_failed')];
-            $_SESSION['setup_old'] = ['full_name' => $fullName, 'username' => $username];
+            $_SESSION['setup_old'] = ['full_name' => $fullName, 'username' => $username, 'shop_name' => $shopName];
             header('Location: /setup');
             exit;
         }
+        \App\Core\Brand::reset();
 
         // Сразу входим под новым владельцем — тем же путём, что и обычный вход.
         Auth::attempt($username, $password);

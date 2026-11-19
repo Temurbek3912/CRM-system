@@ -1,9 +1,9 @@
-# installer — установка Qarz Pro как обычной программы
+# installer — установка ShopBase как обычной программы
 
 Полная инструкция (для владельца магазина и для разработчика): **`docs/INSTALLER.md`**.
 
 Коротко: на компьютере с Windows и интернетом дважды кликните **`make_installer.cmd`** — он сам скачает PHP,
-MariaDB и всё остальное и соберёт `output\QarzPro-Setup-<версия>.exe`.
+MariaDB и всё остальное и соберёт `output\ShopBase-Setup-<версия>.exe`.
 
 | Файл | Что это |
 |---|---|

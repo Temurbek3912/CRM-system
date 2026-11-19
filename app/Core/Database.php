@@ -44,6 +44,8 @@ class Database
                 http_response_code(500);
                 die(I18n::t('fatal.db_connect'));
             }
+            // Часовой пояс магазина — для PHP и для этой сессии базы (этап 6).
+            Clock::apply(self::$instance);
         }
 
         return self::$instance;

@@ -13,8 +13,7 @@ return [
         'charset'  => 'utf8mb4',
     ],
     'company' => [
-        'name' => 'Made in Moda',
-        'logo' => '/assets/img/logo.gif',
+        'name' => 'ShopBase', // своё название владелец задаёт в «Настройки → Магазин»
     ],
     'force_https_cookies'   => false,
     'login_max_attempts'    => 5,

@@ -116,6 +116,43 @@ class SettingsController
                 $changed[] = $key;
             }
         }
+        // Валюта и часовой пояс (этап 6): программа не привязана к Узбекистану.
+        if (array_key_exists('currency_label', $_POST)) {
+            $cur = mb_substr(trim(preg_replace('/[\x00-\x1F<>]/u', '', (string) $_POST['currency_label'])), 0, 12);
+            if ($cur !== (string) Settings::get('currency_label', '')) {
+                Settings::set('currency_label', $cur !== '' ? $cur : null);
+                $changed[] = 'currency_label';
+            }
+        }
+        if (isset($_POST['timezone']) && is_string($_POST['timezone']) && in_array($_POST['timezone'], \App\Core\Clock::CHOICES, true)
+            && $_POST['timezone'] !== \App\Core\Clock::zone()) {
+            Settings::set('timezone', $_POST['timezone']);
+            $changed[] = 'timezone';
+        }
+        // Логотип магазина (этап 6): новый файл заменяет старый, галочка «Убрать» возвращает значок программы.
+        $oldLogo = (string) Settings::get(\App\Core\Brand::SETTING_LOGO, '');
+        $logoFile = $_FILES['shop_logo'] ?? null;
+        if (is_array($logoFile) && ($logoFile['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            [$ok, $result] = \App\Core\Upload::logo($logoFile);
+            if (!$ok) {
+                if ($changed) {
+                    Activity::log('update', 'settings', null, implode(',', $changed));
+                }
+                $_SESSION['flash_error'] = $result;
+                header('Location: /settings?tab=shop');
+                exit;
+            }
+            Settings::set(\App\Core\Brand::SETTING_LOGO, $result);
+            $changed[] = 'shop_logo';
+        } elseif (!empty($_POST['shop_logo_remove']) && $oldLogo !== '') {
+            Settings::set(\App\Core\Brand::SETTING_LOGO, null);
+            $changed[] = 'shop_logo';
+        }
+        if (in_array('shop_logo', $changed, true) && ($oldFile = \App\Core\Brand::uploadedFile($oldLogo)) !== null) {
+            @unlink($oldFile);
+        }
+        \App\Core\Brand::reset();
+        \App\Core\I18n::resetCurrency();
         if ($changed) {
             Activity::log('update', 'settings', null, implode(',', $changed));
         }

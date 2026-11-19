@@ -139,7 +139,7 @@ class TelegramNotifier
     /** @return resource|null замок опроса бота; null — его держит другой процесс прямо сейчас */
     private static function lock(string $bot)
     {
-        $dir = dirname(__DIR__, 2) . '/storage/run';
+        $dir = Paths::storage() . '/run';
         if (!is_dir($dir)) {
             @mkdir($dir, 0775, true);
         }

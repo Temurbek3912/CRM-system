@@ -62,11 +62,11 @@ class I18n
         if (self::$lang === null) {
             self::init();
         }
-        $text = self::$strings[$key] ?? self::$fallback[$key] ?? $key;
-        foreach ($params as $k => $v) {
-            $text = str_replace('{' . $k . '}', (string) $v, $text);
+        if ($key === 'common.currency' && ($custom = self::currencyOverride()) !== null) {
+            return $custom;
         }
-        return $text;
+        $text = self::$strings[$key] ?? self::$fallback[$key] ?? $key;
+        return self::fill($text, $params);
     }
 
     /**
@@ -94,11 +94,60 @@ class I18n
     public static function tIn(string $lang, string $key, array $params = []): string
     {
         $lang = self::normalize($lang);
+        if ($key === 'common.currency' && ($custom = self::currencyOverride()) !== null) {
+            return $custom;
+        }
         $text = self::loadFile($lang)[$key] ?? self::loadFile(self::DEFAULT)[$key] ?? $key;
+        return self::fill($text, $params);
+    }
+
+    /**
+     * Подстановка {параметров}. {shop} — название магазина (white-label, этап 6): тексты ботов и интерфейса
+     * пишутся с {shop}, а не с названием конкретного магазина; явно переданный 'shop' важнее.
+     */
+    private static function fill(string $text, array $params): string
+    {
+        if (!array_key_exists('shop', $params) && str_contains($text, '{shop}')) {
+            $params['shop'] = Brand::name();
+        }
         foreach ($params as $k => $v) {
             $text = str_replace('{' . $k . '}', (string) $v, $text);
         }
         return $text;
+    }
+
+    /** Валюта из языкового файла (сум / so'm) — то, что показывается, пока владелец не задал свою. */
+    public static function defaultCurrency(): string
+    {
+        if (self::$lang === null) {
+            self::init();
+        }
+        return (string) (self::$strings['common.currency'] ?? self::$fallback['common.currency'] ?? '');
+    }
+
+    private static ?string $currency = null;
+    private static bool $currencyLoaded = false;
+
+    /** Своя валюта магазина («Настройки → Магазин»): одна на все языки, например «₸», «руб.», «$». */
+    private static function currencyOverride(): ?string
+    {
+        if (!self::$currencyLoaded) {
+            self::$currencyLoaded = true;
+            try {
+                $value = trim((string) Settings::get('currency_label', ''));
+                self::$currency = $value !== '' ? $value : null;
+            } catch (\Throwable $e) {
+                self::$currency = null;
+            }
+        }
+        return self::$currency;
+    }
+
+    /** Забыть запомненную валюту (после сохранения настроек и в тестах). */
+    public static function resetCurrency(): void
+    {
+        self::$currency = null;
+        self::$currencyLoaded = false;
     }
 
     /** @return array<string,string> */

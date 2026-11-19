@@ -1,0 +1,47 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Core;
+
+/**
+ * Где программа хранит изменяемые данные (этап 6).
+ *
+ * На сервере и в Docker всё как раньше — рядом с кодом (storage/, public/uploads/). Установленная desktop-версия
+ * держит данные ВНЕ папки программы, чтобы они переживали переустановку и обновление: лаунчер задаёт
+ * QARZ_STORAGE_DIR и QARZ_UPLOADS_DIR (а config.php — через QARZ_CONFIG), см. installer/launcher/launch.ps1.
+ */
+final class Paths
+{
+    public static function root(): string
+    {
+        return dirname(__DIR__, 2);
+    }
+
+    /** storage/: журналы, замки бота, резервные копии, фото клиентов (закрытые). */
+    public static function storage(): string
+    {
+        return self::fromEnv('QARZ_STORAGE_DIR') ?? self::root() . '/storage';
+    }
+
+    /** Публичные загрузки (фото товаров, логотип магазина) — адреса /uploads/… */
+    public static function uploads(): string
+    {
+        return self::fromEnv('QARZ_UPLOADS_DIR') ?? self::root() . '/public/uploads';
+    }
+
+    /** Загрузки лежат вне public/ (desktop): тогда их отдаёт scripts/router.php, а не веб-сервер сам. */
+    public static function uploadsOutsidePublic(): bool
+    {
+        return self::fromEnv('QARZ_UPLOADS_DIR') !== null;
+    }
+
+    private static function fromEnv(string $name): ?string
+    {
+        $value = getenv($name);
+        if ($value === false || trim($value) === '') {
+            return null;
+        }
+        return rtrim(str_replace('\\', '/', $value), '/');
+    }
+}

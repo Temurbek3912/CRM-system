@@ -170,7 +170,7 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
                 </div>
                 <div class="field">
                     <label for="client_bot_user"><?= t('settings.bot_username') ?></label>
-                    <input type="text" id="client_bot_user" name="telegram_bot_username" value="<?= View::e($clientBotUser) ?>" placeholder="MadeInModaClientBot">
+                    <input type="text" id="client_bot_user" name="telegram_bot_username" value="<?= View::e($clientBotUser) ?>" placeholder="MyShopClientBot">
                 </div>
                 <button type="submit" class="btn btn-primary"><?= t('common.save') ?></button>
             </form>
@@ -205,7 +205,7 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
                 </div>
                 <div class="field">
                     <label for="staff_bot_user"><?= t('settings.bot_username') ?></label>
-                    <input type="text" id="staff_bot_user" name="telegram_bot_username" value="<?= View::e($staffBotUser) ?>" placeholder="MadeInModaStaffBot">
+                    <input type="text" id="staff_bot_user" name="telegram_bot_username" value="<?= View::e($staffBotUser) ?>" placeholder="MyShopStaffBot">
                 </div>
                 <div class="field">
                     <label for="staff_bot_lang"><?= t('settings.staff_bot_lang_label') ?></label>
@@ -387,9 +387,22 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
 
 <?php if ($isOwner): ?>
 <div data-tab-panel="shop" style="display:none;">
-    <form method="post" action="/settings/shop" class="card settings-shop">
+    <form method="post" action="/settings/shop" class="card settings-shop" enctype="multipart/form-data">
         <?= Csrf::field() ?>
-        <div class="section-title"><?= t('settings.shop_contacts') ?></div>
+        <div class="section-title"><?= t('settings.brand_title') ?></div>
+        <p class="field-hint"><?= t('settings.brand_hint') ?></p>
+        <div class="brand-setting">
+            <img src="<?= View::e(\App\Core\Brand::logoUrl()) ?>" alt="" class="brand-preview">
+            <div class="field">
+                <label for="shop_logo"><?= t('settings.brand_logo') ?></label>
+                <input type="file" id="shop_logo" name="shop_logo" accept="image/png,image/jpeg,image/webp,image/gif">
+                <p class="field-hint"><?= t('settings.brand_logo_hint') ?></p>
+                <?php if (\App\Core\Brand::customLogo() !== null): ?>
+                    <label style="display:flex; gap:6px; align-items:center; font-weight:400;"><input type="checkbox" name="shop_logo_remove" value="1"> <?= t('settings.brand_logo_remove') ?></label>
+                <?php endif; ?>
+            </div>
+        </div>
+        <div class="section-title" style="margin-top:1rem;"><?= t('settings.shop_contacts') ?></div>
         <p class="field-hint"><?= t('settings.shop_contacts_hint') ?></p>
         <?php foreach (\App\Core\ShopInfo::FIELDS as $key => $labelKey): ?>
             <?php if ($key === 'shop_legal_name'): ?>
@@ -401,6 +414,22 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
                 <input type="text" id="<?= $key ?>" name="<?= $key ?>" maxlength="255" value="<?= View::e($key === 'shop_name' ? (string) \App\Core\Settings::get('shop_name', '') : $shopInfo[$key]) ?>"<?= $key === 'shop_name' ? ' placeholder="' . View::e($shopInfo['shop_name']) . '"' : '' ?>>
             </div>
         <?php endforeach; ?>
+        <div class="section-title" style="margin-top:1rem;"><?= t('settings.regional_title') ?></div>
+        <p class="field-hint"><?= t('settings.regional_hint') ?></p>
+        <div class="field">
+            <label for="currency_label"><?= t('settings.currency_label') ?></label>
+            <input type="text" id="currency_label" name="currency_label" maxlength="12" value="<?= View::e((string) \App\Core\Settings::get('currency_label', '')) ?>" placeholder="<?= View::e(\App\Core\I18n::defaultCurrency()) ?>">
+        </div>
+        <div class="field">
+            <label for="timezone"><?= t('settings.timezone') ?></label>
+            <select id="timezone" name="timezone">
+                <?php $tzNow = \App\Core\Clock::zone(); ?>
+                <?php foreach (\App\Core\Clock::CHOICES as $tz): ?>
+                    <option value="<?= View::e($tz) ?>"<?= $tz === $tzNow ? ' selected' : '' ?>><?= View::e(\App\Core\Clock::label($tz)) ?></option>
+                <?php endforeach; ?>
+            </select>
+            <p class="field-hint"><?= t('settings.timezone_hint') ?></p>
+        </div>
         <div class="section-title" style="margin-top:1rem;"><?= t('settings.contract_text') ?></div>
         <p class="field-hint"><?= View::e(t('settings.contract_text_hint', ['items' => '{items}', 'schedule' => '{schedule}'])) ?></p>
         <details class="contract-placeholders">

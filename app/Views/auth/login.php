@@ -10,18 +10,17 @@ use App\Core\View;
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png">
-    <link rel="apple-touch-icon" href="/assets/img/app-icon-192.png">
-    <link rel="manifest" href="/manifest.json">
+    <?php require __DIR__ . '/../partials/head_brand.php'; ?>
     <meta name="theme-color" content="#6d2c5e">
-    <title><?= t('login.title') ?> — Made in Moda</title>
+    <title><?= t('login.title') ?> — <?= \App\Core\View::e(\App\Core\Brand::name()) ?></title>
     <link rel="stylesheet" href="/assets/css/app.css">
 </head>
 <body>
 <div class="login-screen">
     <div class="login-shell">
         <div class="login-brand">
-            <img src="/assets/img/logo.gif" alt="Made in Moda">
+            <img src="<?= \App\Core\View::e(\App\Core\Brand::logoUrl()) ?>" alt="">
+            <div class="brand-name"><?= \App\Core\View::e(\App\Core\Brand::name()) ?></div>
             <div class="tagline">
                 <h2><?= t('login.tagline_h') ?></h2>
                 <p><?= t('login.tagline_p') ?></p>

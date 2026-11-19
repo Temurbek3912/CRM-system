@@ -1,6 +1,6 @@
 <?php
 /**
- * Полная автоматическая настройка Qarz Pro / Made in Moda.
+ * Полная автоматическая настройка ShopBase.
  *
  * Запускать ТОЛЬКО через CLI (двойным кликом по scripts\setup_and_run.bat,
  * который вызывает этот файл первым шагом) — не открывать в браузере,
@@ -133,7 +133,7 @@ function connectPdo(string $database): PDO
 }
 
 echo "=====================================================================\n";
-echo " Qarz Pro / Made in Moda — автоматическая настройка\n";
+echo " ShopBase — автоматическая настройка\n";
 echo "=====================================================================\n";
 
 // --- Проверка окружения -------------------------------------------------
@@ -159,7 +159,8 @@ if (!extension_loaded('gd')) {
 
 $schemaPath      = PROJECT_DIR . '\\database\\schema.sql';
 $configExample   = PROJECT_DIR . '\\config\\config.example.php';
-$configPath      = PROJECT_DIR . '\\config\\config.php';
+// Desktop-версия (этап 6) держит config.php в папке данных вне программы — путь приходит в QARZ_CONFIG.
+$configPath      = qarzEnv('QARZ_CONFIG', PROJECT_DIR . '\\config\\config.php');
 
 if (!is_file($schemaPath)) {
     fatal("Не найден {$schemaPath} — проверьте константу PROJECT_DIR в этом файле.");
@@ -256,8 +257,7 @@ return [
     ],
 
     'company' => [
-        'name' => 'Made in Moda',
-        'logo' => '/assets/img/logo.gif',
+        'name' => 'ShopBase', // своё название владелец задаёт в «Настройки → Магазин»
     ],
 
     'force_https_cookies' => false,

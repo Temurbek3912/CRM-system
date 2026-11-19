@@ -13,6 +13,11 @@
 
 SET NAMES utf8mb4;
 
+-- Демо-магазин (white-label, этап 6): своё название и логотип — как их задал бы владелец в «Настройки → Магазин».
+UPDATE branches SET name = 'Made in Moda' WHERE id = 1;
+INSERT INTO app_settings (setting_key, setting_value) VALUES ('shop_name', 'Made in Moda'), ('shop_logo', '/assets/img/logo.gif')
+  ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value);
+
 -- Филиал (id=1) уже создан в schema.sql. Демо-владелец nishonova/543210 создаётся
 -- ТОЛЬКО здесь (в рабочей установке без демо-данных владельца создаёт мастер /setup).
 -- INSERT IGNORE: если владелец с id=1 уже создан через мастер, он не перезаписывается.

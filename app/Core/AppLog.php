@@ -11,18 +11,26 @@ namespace App\Core;
  */
 class AppLog
 {
-    private const PATH = __DIR__ . '/../../storage/logs/app.log';
     private const MAX_BYTES = 2 * 1024 * 1024; // 2 МБ — после этого начинаем заново, не даём расти бесконечно
+
+    private static function path(): string
+    {
+        $dir = Paths::storage() . '/logs';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        return $dir . '/app.log';
+    }
 
     public static function write(string $message): void
     {
         $message = self::redact($message);
         try {
-            if (file_exists(self::PATH) && filesize(self::PATH) > self::MAX_BYTES) {
-                @unlink(self::PATH);
+            if (file_exists(self::path()) && filesize(self::path()) > self::MAX_BYTES) {
+                @unlink(self::path());
             }
             $line = '[' . date('Y-m-d H:i:s') . '] ' . $message . PHP_EOL;
-            @file_put_contents(self::PATH, $line, FILE_APPEND | LOCK_EX);
+            @file_put_contents(self::path(), $line, FILE_APPEND | LOCK_EX);
         } catch (\Throwable $e) {
             // Логирование не должно само по себе ронять программу.
         }
@@ -44,11 +52,11 @@ class AppLog
     /** @return string[] Последние $limit строк лога, самые новые первыми. */
     public static function recentLines(int $limit = 30): array
     {
-        if (!file_exists(self::PATH)) {
+        if (!file_exists(self::path())) {
             return [];
         }
 
-        $lines = @file(self::PATH, FILE_IGNORE_NEW_LINES);
+        $lines = @file(self::path(), FILE_IGNORE_NEW_LINES);
         if (!$lines) {
             return [];
         }

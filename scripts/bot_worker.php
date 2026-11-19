@@ -39,7 +39,7 @@ const HEARTBEAT_SECONDS = 60;
 $once = in_array('--once', $argv, true);
 
 // QARZ_RUN_DIR — другая папка замка (тесты запускают второй экземпляр рядом с работающим ботом); обычно не задана.
-$runDir = getenv('QARZ_RUN_DIR') ?: dirname(__DIR__) . '/storage/run';
+$runDir = getenv('QARZ_RUN_DIR') ?: \App\Core\Paths::storage() . '/run';
 if (!is_dir($runDir)) {
     @mkdir($runDir, 0775, true);
 }

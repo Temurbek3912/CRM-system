@@ -21,7 +21,7 @@ $sid = (int) $sale['id'];
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= View::e($T('print.schedule_title')) ?> <?= View::e($sale['receipt_number']) ?></title>
-    <link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png">
+    <?php require __DIR__ . '/../partials/head_brand.php'; ?>
     <link rel="stylesheet" href="/assets/css/app.css">
     <link rel="stylesheet" href="/assets/css/print.css">
 </head>
@@ -32,6 +32,7 @@ $sid = (int) $sale['id'];
         <a href="/sales/<?= $sid ?>/schedule?lang=uz" class="btn btn-ghost btn-sm<?= $docLang === 'uz' ? ' active' : '' ?>">UZ</a>
     </nav>
     <main class="print-doc">
+        <img src="<?= View::e(\App\Core\Brand::logoUrl()) ?>" alt="" class="doc-logo">
         <h2><?= View::e($shop['shop_name']) ?></h2>
         <?php if ($shop['shop_phone'] !== '' || $shop['shop_address'] !== ''): ?>
             <div class="doc-sub"><?= View::e(trim($shop['shop_address'] . ' ' . $shop['shop_phone'])) ?></div>

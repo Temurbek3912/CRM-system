@@ -1,4 +1,4 @@
-/* Печатные формы Qarz Pro: чек, график платежей, договор (этап 4.6).
+/* Печатные формы ShopBase: чек, график платежей, договор (этап 4.6).
    Подключается рядом с app.css; договор, отправляемый клиенту в Telegram, встраивает этот файл целиком
    (SaleController::contractHtml), поэтому здесь только самодостаточные правила с запасными цветами. */
 /* ---------- Печатные формы: чек, график, договор (этап 4.6) ----------
@@ -11,6 +11,8 @@ html[data-paper="58"] .print-doc { width: 58mm; padding: 2mm 2.5mm; font-size: 1
 html[data-paper="80"] .print-doc { width: 80mm; padding: 3mm 4mm; font-size: 12px; }
 html[data-paper="a4"] .print-doc { width: 210mm; padding: 16mm 18mm; font-size: 13px; }
 .print-doc h2 { font-size: 1.25em; text-align: center; margin: 0 0 2px; }
+.print-doc .doc-logo { display: block; max-width: 45%; max-height: 22mm; margin: 0 auto 4px; object-fit: contain; }
+.print-doc .doc-shop { text-align: center; font-weight: 700; margin-bottom: 2px; }
 .print-doc h3 { font-size: 1.05em; margin: 1em 0 .4em; }
 .print-doc .doc-sub { text-align: center; color: #555; font-size: .9em; margin-bottom: 1em; }
 .print-doc table { width: 100%; border-collapse: collapse; }

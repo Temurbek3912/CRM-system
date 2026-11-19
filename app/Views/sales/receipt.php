@@ -7,6 +7,7 @@ use App\Core\View;
 /** @var array $items */
 /** @var array|null $plan */
 /** @var array $schedule */
+$shop = \App\Core\ShopInfo::all();
 ?>
 <!doctype html>
 <html lang="<?= I18n::lang() ?>">
@@ -14,11 +15,13 @@ use App\Core\View;
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= t('sales.receipt') ?> <?= View::e($sale['receipt_number']) ?></title>
-    <link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png">
+    <?php require __DIR__ . '/../partials/head_brand.php'; ?>
     <link rel="stylesheet" href="/assets/css/app.css">
     <link rel="stylesheet" href="/assets/css/print.css">
     <style>
         /* Ширина и шрифт чека — от выбранной бумаги (.print-doc в app.css, этап 4.6); здесь только детали чека. */
+        .receipt .receipt-logo { display:block; max-width:140px; max-height:90px; margin:0 auto 6px; object-fit:contain; }
+        .receipt .receipt-shop { text-align:center; font-weight:700; }
         .receipt .sub { text-align:center; color:#555; font-size:.92em; margin-bottom:1em; }
         .receipt table { margin-bottom:.8em; }
         .receipt td { padding:3px 0; }
@@ -28,7 +31,11 @@ use App\Core\View;
 <body class="print-page">
     <?php require __DIR__ . '/../partials/print_flash.php'; ?>
     <div class="print-doc receipt">
-        <img src="/assets/img/logo.gif" alt="" style="display:block; max-width:140px; margin:0 auto 10px;">
+        <img src="<?= View::e(\App\Core\Brand::logoUrl()) ?>" alt="" class="receipt-logo">
+        <div class="receipt-shop"><?= View::e($shop['shop_name']) ?></div>
+        <?php if ($shop['shop_address'] !== '' || $shop['shop_phone'] !== ''): ?>
+            <div class="sub"><?= View::e(trim($shop['shop_address'] . ' ' . $shop['shop_phone'])) ?></div>
+        <?php endif; ?>
         <h2><?= t('sales.receipt') ?> <?= View::e($sale['receipt_number']) ?></h2>
         <div class="sub"><?= View::e($sale['created_at']) ?></div>
 

@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Собирает установщик Qarz Pro (QarzPro-Setup-<версия>.exe).
+    Собирает установщик ShopBase (ShopBase-Setup-<версия>.exe).
 
 .DESCRIPTION
     Запускать на компьютере с Windows, где установлен Inno Setup 6.3+ (https://jrsoftware.org/isinfo.php).
@@ -19,7 +19,7 @@
           -MariaDbZip C:\dl\mariadb-11.4.4-winx64.zip -VcRedist C:\dl\vc_redist.x64.exe `
           -CaBundle C:\dl\cacert.pem -Version 1.0.0
 
-    Результат: installer\output\QarzPro-Setup-<версия>.exe
+    Результат: installer\output\ShopBase-Setup-<версия>.exe
 #>
 param(
     [Parameter(Mandatory = $true)][string]$PhpZip,
@@ -80,13 +80,21 @@ New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
 # -------------------------- 1. программа --------------------------
 Step '1/5  Копирую программу (без ваших данных, фото и демо-файлов)'
-$projectDest = Join-Path $stage 'qarz-pro'
+$projectDest = Join-Path $stage 'app'
 # Не копируем: сам installer, служебное, config.php (создаётся при первом запуске), загруженные фото
 # (public\uploads — в т.ч. демо-фото), журналы, .bat-файлы со старыми путями H:\..., zip-архивы.
+# Этап 6: storage (там могут быть копии и журналы разработчика), tests, docs и служебные папки в программу не идут —
+# данные программа держит в C:\ProgramData\ShopBase, а нужные папки создаёт сама.
 $null = robocopy $project $projectDest /E /NFL /NDL /NJH /NJS /NP `
-    /XD installer .git uploads logs run __pycache__ dev-tools docker `
-    /XF config.php *.bat *.zip docker-compose.yml smoke.sh
+    /XD installer .git .claude .github uploads storage logs run tests docs __pycache__ dev-tools docker node_modules `
+    /XF (Join-Path $project 'config\config.php') *.bat *.zip *.sql.gz docker-compose.yml smoke.sh .gitignore .gitattributes
 if ($LASTEXITCODE -ge 8) { Fail ('robocopy не смог скопировать проект (код ' + $LASTEXITCODE + ').') }
+# Раньше здесь стояло «/XF config.php» — robocopy не различает регистр и молча выкидывал app\Core\Config.php:
+# установленная программа падала с «Class App\Core\Config not found». Проверяем, что код на месте.
+foreach ($must in @('app\Core\Config.php', 'app\Core\Paths.php', 'public\index.php', 'scripts\setup.php', 'scripts\router.php', 'config\config.example.php')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $projectDest $must))) { Fail ('В сборку не попал файл ' + $must) }
+}
+if (Test-Path -LiteralPath (Join-Path $projectDest 'config\config.php')) { Fail 'В сборку попал config\config.php разработчика (с паролями) - так нельзя.' }
 
 # -------------------------- 2. PHP --------------------------
 Step '2/5  Распаковываю PHP'
@@ -133,7 +141,14 @@ foreach ($junk in @('mysql-test', 'sql-bench', 'data', 'debug', 'docs')) {
 Step '4/5  Копирую лаунчер, значок и (если указан) Visual C++'
 $launcherDest = Join-Path $stage 'launcher'
 Copy-Item -LiteralPath (Join-Path $here 'launcher') -Destination $launcherDest -Recurse
-Copy-Item -LiteralPath (Join-Path $project 'scripts\app_icon.ico') -Destination (Join-Path $launcherDest 'app_icon.ico')
+# ShopBase.exe — маленький запускающий файл без окна консоли (launcher\ShopBase.cs), компилятор C# есть в любой Windows.
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if (-not (Test-Path -LiteralPath $csc)) { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
+if (-not (Test-Path -LiteralPath $csc)) { Fail 'Не найден компилятор C# из .NET Framework 4 (csc.exe) - он есть в любой Windows 10/11.' }
+$exeOut = Join-Path $stage 'ShopBase.exe'
+& $csc -nologo -target:winexe -platform:anycpu -optimize+ -codepage:65001 `
+    ('-win32icon:' + (Join-Path $launcherDest 'app_icon.ico')) ('-out:' + $exeOut) (Join-Path $launcherDest 'ShopBase.cs')
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exeOut)) { Fail 'Не удалось собрать ShopBase.exe (csc.exe).' }
 if ($VcRedist) {
     $vcDir = Join-Path $stage 'vcredist'
     New-Item -ItemType Directory -Force -Path $vcDir | Out-Null
@@ -144,11 +159,11 @@ if ($VcRedist) {
 
 # -------------------------- 5. установщик --------------------------
 Step '5/5  Собираю установщик (Inno Setup)'
-$iss = Join-Path $here 'qarz-pro.iss'
+$iss = Join-Path $here 'shopbase.iss'
 & $Iscc ('/DStageDir=' + $stage) ('/DAppVersion=' + $Version) $iss
 if ($LASTEXITCODE -ne 0) { Fail ('Inno Setup завершился с ошибкой (код ' + $LASTEXITCODE + ').') }
 
-$exe = Join-Path $here ('output\QarzPro-Setup-' + $Version + '.exe')
+$exe = Join-Path $here ('output\ShopBase-Setup-' + $Version + '.exe')
 if (Test-Path -LiteralPath $exe) {
     $mb = [math]::Round((Get-Item -LiteralPath $exe).Length / 1MB, 1)
     Write-Host ''

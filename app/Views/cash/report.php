@@ -36,13 +36,15 @@ $cur = t('common.currency');
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= View::e($title) ?></title>
-    <link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png">
+    <?php require __DIR__ . '/../partials/head_brand.php'; ?>
     <link rel="stylesheet" href="/assets/css/app.css">
     <link rel="stylesheet" href="/assets/css/print.css">
 </head>
 <body class="print-page">
 <?php require __DIR__ . '/../partials/print_flash.php'; ?>
 <main class="print-doc z-doc">
+    <img src="<?= View::e(\App\Core\Brand::logoUrl()) ?>" alt="" class="doc-logo">
+    <div class="doc-shop"><?= View::e(\App\Core\Brand::name()) ?></div>
     <h2><?= View::e($title) ?></h2>
     <div class="doc-sub"><?= $closed ? t('shift.z_sub') : t('shift.x_sub') ?></div>
 

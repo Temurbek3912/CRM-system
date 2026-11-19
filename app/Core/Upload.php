@@ -91,21 +91,90 @@ class Upload
     }
 
     /**
+     * Логотип магазина (этап 6). Строже, чем фото: до 2 МБ, PNG/JPEG/WebP/GIF по СОДЕРЖИМОМУ, не больше 4000×4000.
+     * Файл ВСЕГДА перерисовывается через GD в чистый PNG (длинная сторона до 512 px, прозрачность сохраняется), поэтому
+     * в папку попадают только пиксели — без метаданных, «склеенных» скриптов и прочего, что было в исходном файле.
+     * SVG не принимается сознательно: это не картинка, а документ со скриптами и внешними ссылками, надёжно его
+     * очистить без сторонней библиотеки нельзя — а PNG с прозрачностью даёт тот же вид.
+     *
+     * @return array{0: bool, 1: string} [успех, адрес /uploads/brand/… или текст ошибки]
+     */
+    public static function logo(array $file): array
+    {
+        if (!isset($file['error']) || $file['error'] === UPLOAD_ERR_NO_FILE) {
+            return [false, I18n::t('upload.error')];
+        }
+        if ($file['error'] !== UPLOAD_ERR_OK || !is_uploaded_file((string) $file['tmp_name']) && PHP_SAPI !== 'cli') {
+            return [false, I18n::t('upload.error')];
+        }
+        if ((int) $file['size'] > self::LOGO_MAX_BYTES || (int) @filesize($file['tmp_name']) > self::LOGO_MAX_BYTES) {
+            return [false, I18n::t('upload.logo_too_big')];
+        }
+        $info = @getimagesize($file['tmp_name']);
+        $types = [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_WEBP, IMAGETYPE_GIF];
+        if ($info === false || !in_array($info[2], $types, true)) {
+            return [false, I18n::t('upload.logo_bad_type')];
+        }
+        [$w, $h] = $info;
+        if ($w < 16 || $h < 16 || $w > 4000 || $h > 4000) {
+            return [false, I18n::t('upload.logo_bad_size')];
+        }
+        if (!function_exists('imagecreatetruecolor') || !function_exists('imagepng')) {
+            return [false, I18n::t('upload.logo_no_gd')];
+        }
+
+        $src = match ($info[2]) {
+            IMAGETYPE_PNG  => @imagecreatefrompng($file['tmp_name']),
+            IMAGETYPE_JPEG => @imagecreatefromjpeg($file['tmp_name']),
+            IMAGETYPE_WEBP => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($file['tmp_name']) : false,
+            IMAGETYPE_GIF  => @imagecreatefromgif($file['tmp_name']),
+            default => false,
+        };
+        if (!$src) {
+            return [false, I18n::t('upload.logo_bad_type')];
+        }
+        $scale = min(1.0, self::LOGO_MAX_SIDE / max($w, $h));
+        $nw = max(1, (int) round($w * $scale));
+        $nh = max(1, (int) round($h * $scale));
+        $out = imagecreatetruecolor($nw, $nh);
+        imagealphablending($out, false);
+        imagesavealpha($out, true);
+        imagefilledrectangle($out, 0, 0, $nw, $nh, imagecolorallocatealpha($out, 0, 0, 0, 127));
+        imagecopyresampled($out, $src, 0, 0, 0, 0, $nw, $nh, $w, $h);
+        imagedestroy($src);
+
+        $dir = Paths::uploads() . '/brand';
+        if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+            imagedestroy($out);
+            return [false, I18n::t('upload.save_failed')];
+        }
+        $name = 'logo_' . bin2hex(random_bytes(10)) . '.png';
+        $ok = imagepng($out, $dir . '/' . $name, 6);
+        imagedestroy($out);
+        if (!$ok) {
+            return [false, I18n::t('upload.save_failed')];
+        }
+        return [true, '/uploads/brand/' . $name];
+    }
+
+    private const LOGO_MAX_BYTES = 2 * 1024 * 1024;
+    private const LOGO_MAX_SIDE = 512;
+
+    /**
      * Папка для файлов раздела. Фото клиентов (там бывают снимки паспортов) лежат вне public/ — в
      * storage/uploads/clients, их по прямой ссылке не открыть. Фото товаров остаются публичными.
      */
     public static function dirFor(string $subdir): string
     {
-        $root = dirname(__DIR__, 2);
         return $subdir === 'clients'
-            ? $root . '/storage/uploads/clients'
-            : $root . '/public/uploads/' . $subdir;
+            ? Paths::storage() . '/uploads/clients'
+            : Paths::uploads() . '/' . $subdir;
     }
 
     /** Старая публичная папка фото клиентов (до этапа 5.5) — файлы оттуда переносятся в dirFor('clients'). */
     public static function legacyClientDir(): string
     {
-        return dirname(__DIR__, 2) . '/public/uploads/clients';
+        return Paths::uploads() . '/clients';
     }
 
     /** Имя файла фото, как его создаёт image(): буквы, цифры, «_», расширение картинки. Иначе — null. */

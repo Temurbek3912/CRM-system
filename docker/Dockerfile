@@ -1,4 +1,4 @@
-# Среда разработки Qarz Pro: тот же PHP 8.3 и встроенный сервер `php -S`, что и в установщике для Windows.
+# Среда разработки ShopBase: тот же PHP 8.3 и встроенный сервер `php -S`, что и в установщике для Windows.
 FROM php:8.3-cli
 
 RUN apt-get update \

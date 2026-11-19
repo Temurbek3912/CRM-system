@@ -36,16 +36,15 @@ if ($h1Pos !== false) {
 if ($path === '/dashboard') {
     $pageHeading = t('nav.home');
 }
-$documentTitle = $pageHeading !== '' ? $pageHeading . ' — Made in Moda' : 'Made in Moda — ' . t('app.tagline');
+$brandName = \App\Core\Brand::name();
+$documentTitle = $pageHeading !== '' ? $pageHeading . ' — ' . $brandName : $brandName . ' — ' . t('app.tagline');
 ?>
 <!doctype html>
 <html lang="<?= I18n::lang() ?>">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png">
-    <link rel="apple-touch-icon" href="/assets/img/app-icon-192.png">
-    <link rel="manifest" href="/manifest.json">
+    <?php require __DIR__ . '/partials/head_brand.php'; ?>
     <meta name="theme-color" content="#6d2c5e">
     <title><?= htmlspecialchars($documentTitle, ENT_QUOTES, 'UTF-8') ?></title>
     <link rel="stylesheet" href="/assets/css/app.css">
@@ -57,7 +56,8 @@ $documentTitle = $pageHeading !== '' ? $pageHeading . ' — Made in Moda' : 'Mad
 
     <aside class="sidebar" id="sidebar">
         <div class="brand">
-            <img src="/assets/img/logo.gif" alt="Made in Moda">
+            <img src="<?= \App\Core\View::e(\App\Core\Brand::logoUrl()) ?>" alt="">
+            <span class="brand-name"><?= \App\Core\View::e($brandName) ?></span>
         </div>
         <button type="button" class="nav-search" data-open-search aria-keyshortcuts="Control+K"><?= Icon::svg('search') ?> <span><?= t('search.short') ?></span> <kbd>Ctrl K</kbd></button>
         <nav>

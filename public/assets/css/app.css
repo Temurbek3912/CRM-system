@@ -151,7 +151,8 @@ tr.just-added { animation: flashAdded 0.9s ease; }
   margin-bottom: 2rem;
   padding: 0 0.35rem;
 }
-.sidebar .brand img { max-width: 128px; border-radius: 8px; background: #fff; padding: 5px 6px; box-shadow: var(--shadow-sm); }
+.sidebar .brand img { max-width: 96px; max-height: 64px; object-fit: contain; border-radius: 8px; background: #fff; padding: 5px 6px; box-shadow: var(--shadow-sm); }
+.sidebar .brand .brand-name { color: #fff; font-weight: 700; font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
 
 .sidebar nav { display: flex; flex-direction: column; gap: 3px; }
 .sidebar nav a {
@@ -666,7 +667,12 @@ input:focus, select:focus, textarea:focus {
   width: 190px; height: 190px; border-radius: 50%;
   background: radial-gradient(circle, rgba(185,120,58,0.28) 0%, rgba(185,120,58,0) 70%);
 }
-.login-brand img { max-width: 168px; position: relative; z-index: 1; }
+.login-brand img { max-width: 168px; max-height: 120px; object-fit: contain; position: relative; z-index: 1; }
+.login-brand .brand-name { position: relative; z-index: 1; color: #fff; font-weight: 700; font-size: 20px; margin-top: 10px; overflow-wrap: anywhere; }
+/* Логотип магазина в настройках (этап 6) */
+.brand-setting { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.brand-setting .field { flex: 1 1 240px; }
+.brand-preview { width: 96px; height: 96px; object-fit: contain; border: 1px solid var(--border); border-radius: 8px; background: #fff; padding: 6px; }
 .login-brand .tagline { position: relative; z-index: 1; }
 .login-brand .tagline h2 { color: #fff; font-size: 21px; max-width: 20ch; }
 .login-brand .tagline p { color: #dcc0d5; font-size: 14px; max-width: 30ch; }

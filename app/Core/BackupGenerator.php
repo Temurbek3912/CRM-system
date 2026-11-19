@@ -20,7 +20,7 @@ class BackupGenerator
     public static function safetyDir(): string
     {
         // QARZ_BACKUP_DIR — для тестов (tests/security_test.php), чтобы не трогать настоящие страховочные копии.
-        return getenv('QARZ_BACKUP_DIR') ?: dirname(__DIR__, 2) . '/storage/backups';
+        return getenv('QARZ_BACKUP_DIR') ?: Paths::storage() . '/backups';
     }
 
     /** Самая свежая страховочная копия или null. */

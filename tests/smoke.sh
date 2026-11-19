@@ -292,6 +292,35 @@ curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$TOKEN" --data-
 [ -z "$(sql "SELECT IFNULL(setting_value, '') FROM app_settings WHERE setting_key='contract_template_ru'")" ] && ! curl -s -b "$JAR" "$BASE/sales/$PLAN_SALE/contract" | grep -q 'doc-custom' \
   && ok "пустое поле — снова текст по умолчанию" || bad "текст договора не сбросился"
 
+echo "== White-label: название и логотип магазина (этап 6)"
+SHOP="$(sql "SELECT IFNULL((SELECT setting_value FROM app_settings WHERE setting_key='shop_name'), '')")"
+[ -z "$SHOP" ] && SHOP="ShopBase"
+OLD_LOGO="$(sql "SELECT IFNULL((SELECT setting_value FROM app_settings WHERE setting_key='shop_logo'), '')")"
+curl -s "$BASE/login" | grep -q "<title>.* — $SHOP</title>" && ok "страница входа: «$SHOP» в заголовке" || bad "страница входа без названия магазина «$SHOP»"
+man="$(curl -s "$BASE/manifest.json")"
+grep -q "\"name\":\"$SHOP\"" <<<"$man" && ok "/manifest.json: name = «$SHOP»" || bad "/manifest.json: $man"
+curl -s -b "$JAR" "$BASE/dashboard" | grep -q "class=\"brand-name\">$SHOP<" && ok "шапка: название магазина" || bad "в шапке нет названия магазина"
+# Относительный путь: curl в Git Bash (Windows) не видит /tmp/… внутри -F "@файл".
+LOGO_TMP="$(mktemp -d ./.smoke_logo.XXXXXX)"
+docker compose exec -T app php -r '$i=imagecreatetruecolor(300,100);imagefilledrectangle($i,0,0,300,100,imagecolorallocate($i,30,110,70));imagepng($i);' > "$LOGO_TMP/logo.png"
+printf '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><rect width="50" height="50"/></svg>' > "$LOGO_TMP/logo.svg"
+TOKEN="$(csrf "/settings?tab=shop")"
+page="$(curl -s -L -b "$JAR" -c "$JAR" --form-string "_csrf=$TOKEN" -F "shop_logo=@$LOGO_TMP/logo.svg;type=image/svg+xml" "$BASE/settings/shop")"
+grep -q "SVG не принимается" <<<"$page" && ok "SVG: понятное сообщение об ошибке" || bad "SVG: нет сообщения об отказе"
+[ "$(sql "SELECT IFNULL((SELECT setting_value FROM app_settings WHERE setting_key='shop_logo'), '')")" = "$OLD_LOGO" ] && ok "SVG-логотип отклонён, прежний логотип на месте" || bad "SVG-логотип принят"
+TOKEN="$(csrf "/settings?tab=shop")"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" --form-string "_csrf=$TOKEN" -F "shop_logo=@$LOGO_TMP/logo.png;type=image/png" "$BASE/settings/shop"
+NEW_LOGO="$(sql "SELECT IFNULL((SELECT setting_value FROM app_settings WHERE setting_key='shop_logo'), '')")"
+case "$NEW_LOGO" in /uploads/brand/logo_*.png) ok "PNG-логотип загружен: $NEW_LOGO";; *) bad "логотип не загрузился: '$NEW_LOGO'";; esac
+ct="$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "$BASE$NEW_LOGO")"
+case "$ct" in "200 image/png"*) ok "логотип отдаётся: $ct";; *) bad "логотип $NEW_LOGO → $ct";; esac
+curl -s -b "$JAR" "$BASE/dashboard" | grep -q "rel=\"icon\" type=\"image/png\" href=\"$NEW_LOGO\"" && ok "favicon = логотип магазина" || bad "favicon не сменился"
+curl -s -b "$JAR" "$BASE/sales/1/receipt" | grep -q "class=\"receipt-logo\"" && ok "чек: логотип магазина" || bad "на чеке нет логотипа"
+# Возвращаем демо-логотип, загруженный файл удаляем.
+if [ -n "$OLD_LOGO" ]; then sql "UPDATE app_settings SET setting_value='$OLD_LOGO' WHERE setting_key='shop_logo'"; else sql "DELETE FROM app_settings WHERE setting_key='shop_logo'"; fi
+case "$NEW_LOGO" in /uploads/brand/logo_*.png) docker compose exec -T app rm -f "public$NEW_LOGO";; esac
+rm -rf "$LOGO_TMP"
+
 echo "== Уборка: тестовая продажа и смена не остаются в базе"
 # Иначе каждый прогон оставлял в демо-базе чек, возврат и закрытую смену (этап 5.6). QARZ_SMOKE_KEEP=1 — оставить.
 if [ "${QARZ_SMOKE_KEEP:-0}" = "1" ]; then

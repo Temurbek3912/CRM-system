@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Qarz Pro — запуск установленной программы (ярлык «Qarz Pro»).
+    ShopBase — запуск установленной программы (ярлык «ShopBase»).
 
 .DESCRIPTION
     Делает всё, что раньше нужно было делать руками (XAMPP, setup_and_run.bat, окна консоли):
@@ -14,24 +14,32 @@
          выглядит и ведёт себя как обычная программа).
       5. Когда окно закрыто: делает копию базы в data\backups (по одной на день, хранится 30),
          аккуратно останавливает базу и сервер.
+      6. Пока программа открыта — значок в трее (возле часов): открыть ещё окно, папка с данными, «Выйти».
 
     Если программа уже запущена — просто открывает ещё одно окно.
+    Обычно запускается через ShopBase.exe (installer\launcher\ShopBase.cs) — он не показывает окно консоли.
 
     Параметры:
-      -Stop    остановить сервер и базу (ярлык «Остановить Qarz Pro»)
-      -Check   проверить компьютер и записать отчёт в data\logs\check.txt (ярлык «Проверка Qarz Pro»)
+      -Stop      остановить сервер и базу (ярлык «Остановить ShopBase»); с -Quiet — без сообщений (установщик)
+      -Check     проверить компьютер и записать отчёт в <данные>\logs\check.txt (ярлык «Проверка ShopBase»)
+      -OpenData  открыть папку с данными
 
-    Где что лежит (папка установки, по умолчанию C:\QarzPro):
-      qarz-pro\   сама программа (код, config\config.php, storage\uploads — фото клиентов, public\uploads — фото товаров)
-      runtime\    PHP и MariaDB
-      data\       ВАШИ ДАННЫЕ: mysql (база), backups (копии), logs, db.secret (пароль базы)
+    Где что лежит (этап 6: данные ОТДЕЛЬНО от программы — переживают переустановку и обновление):
+      <папка установки>, по умолчанию C:\ShopBase:
+        app\        сама программа (только код — её можно стереть и поставить заново)
+        runtime\    PHP и MariaDB
+      <данные>, по умолчанию C:\ProgramData\ShopBase (другое место — путь в файле <папка установки>\data-location.txt):
+        mysql\ (база), backups\ (копии), logs\, config.php, db.secret (пароль базы),
+        storage\ (фото клиентов, журналы, копии из программы), uploads\ (фото товаров, логотип магазина)
 
-    Все ошибки пишутся в data\logs\launcher.log; при сбое показывается окно с причиной.
+    Все ошибки пишутся в <данные>\logs\launcher.log; при сбое показывается окно с причиной.
     Файл рассчитан на Windows PowerShell 5.1 (есть в любой Windows 10/11) — без возможностей PowerShell 7.
 #>
 param(
     [switch]$Stop,
-    [switch]$Check
+    [switch]$Check,
+    [switch]$OpenData,
+    [switch]$Quiet
 )
 
 $ErrorActionPreference = 'Stop'
@@ -42,12 +50,33 @@ try {
 } catch { }
 
 # ============================ пути ============================
-$Root       = Split-Path -Parent $PSScriptRoot            # например C:\QarzPro
-$Project    = Join-Path $Root 'qarz-pro'
+$Root       = Split-Path -Parent $PSScriptRoot            # например C:\ShopBase
+$Project    = Join-Path $Root 'app'
 $PhpDir     = Join-Path $Root 'runtime\php'
 $DbDir      = Join-Path $Root 'runtime\mariadb'
-$DataDir    = Join-Path $Root 'data'
+$LegacyData = Join-Path $Root 'data'                      # до этапа 6 данные лежали внутри папки программы
+
+# Папка данных — ВНЕ папки программы (этап 6). По умолчанию C:\ProgramData\ShopBase: путь без пробелов и кириллицы
+# (имя пользователя Windows бывает русским — тогда MariaDB в AppData не запустится), не зависит от учётной записи
+# и не трогается установщиком. Другое место (например, диск D:) — одной строкой в файле data-location.txt рядом с программой.
+function Get-DataDir {
+    $override = Join-Path $Root 'data-location.txt'
+    if (Test-Path -LiteralPath $override) {
+        try {
+            $p = ([System.IO.File]::ReadAllText($override)).Trim()
+            if ($p -and [System.IO.Path]::IsPathRooted($p)) { return $p.TrimEnd('\') }
+        } catch { }
+    }
+    $base = $env:ProgramData
+    if (-not $base) { $base = 'C:\ProgramData' }
+    return (Join-Path $base 'ShopBase')
+}
+
+$DataDir    = Get-DataDir
 $MysqlData  = Join-Path $DataDir 'mysql'
+$AppStorage = Join-Path $DataDir 'storage'                # storage программы: фото клиентов, журналы, замки бота
+$AppUploads = Join-Path $DataDir 'uploads'                # фото товаров и логотип магазина
+$ConfigFile = Join-Path $DataDir 'config.php'
 $LogDir     = Join-Path $DataDir 'logs'
 $RunDir     = Join-Path $DataDir 'run'
 $SessDir    = Join-Path $DataDir 'sessions'
@@ -93,8 +122,9 @@ function Write-Log([string]$Message) {
 }
 
 function Show-Message([string]$Text, [string]$Icon) {
+    if ($Quiet) { Write-Log ('(без окна) ' + $Text); return }
     try {
-        [void][System.Windows.Forms.MessageBox]::Show($Text, 'Qarz Pro', 'OK', $Icon)
+        [void][System.Windows.Forms.MessageBox]::Show($Text, 'ShopBase', 'OK', $Icon)
     } catch { }
 }
 
@@ -109,6 +139,86 @@ function Write-TextFile([string]$Path, [string]$Text) {
     [System.IO.File]::WriteAllText($Path, $Text, $enc)
 }
 
+# ----------------------- папка данных (этап 6) -----------------------
+# Папки внутри данных, которые нужны программе. Создаются при каждом запуске (если их нет).
+function Get-DataSubdirs {
+    return @($LogDir, $RunDir, $SessDir, $BackupDir,
+        (Join-Path $AppStorage 'logs'), (Join-Path $AppStorage 'run'), (Join-Path $AppStorage 'backups'),
+        (Join-Path $AppStorage 'uploads\clients'), (Join-Path $AppUploads 'products'), (Join-Path $AppUploads 'brand'))
+}
+
+# В папке данных — пароль базы и персональные данные клиентов. C:\ProgramData по умолчанию даёт ЧТЕНИЕ всем
+# пользователям компьютера, поэтому новой папке оставляем доступ только: текущий пользователь, SYSTEM, Администраторы.
+function Protect-DataDir {
+    try {
+        $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $null = & icacls.exe $DataDir /grant:r ('*' + $sid + ':(OI)(CI)F') '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
+        if ($LASTEXITCODE -eq 0) {
+            $null = & icacls.exe $DataDir /inheritance:r
+        }
+        Write-Log ('Доступ к папке данных ограничен (icacls, код ' + $LASTEXITCODE + ')')
+    } catch {
+        Write-Log ('Не удалось ограничить доступ к папке данных: ' + $_.Exception.Message)
+    }
+}
+
+# Перенос папки или файла в папку данных (robocopy умеет между дисками и не теряет файлы при сбое посередине).
+function Move-Into([string]$From, [string]$To) {
+    if (-not (Test-Path -LiteralPath $From)) { return }
+    if (Test-Path -LiteralPath $From -PathType Leaf) {
+        if (-not (Test-Path -LiteralPath $To)) {
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $To) | Out-Null
+            Copy-Item -LiteralPath $From -Destination $To
+        }
+        return
+    }
+    New-Item -ItemType Directory -Force -Path $To | Out-Null
+    $null = & robocopy.exe $From $To /E /MOVE /XC /XN /XO /NFL /NDL /NJH /NJS /NP
+    if ($LASTEXITCODE -ge 8) { throw ('Не удалось перенести ' + $From + ' в ' + $To + ' (robocopy, код ' + $LASTEXITCODE + ').') }
+}
+
+# Установки до этапа 6 хранили данные в <папка установки>\data, а фото и config.php — внутри папки программы
+# (тогда она называлась qarz-pro). Один раз переносим всё в новую папку данных; потом старое место пустое.
+function Move-LegacyData {
+    if (Test-Path -LiteralPath $InitMarker) { return }
+    if (-not (Test-Path -LiteralPath (Join-Path $LegacyData 'mysql.initialized'))) { return }
+    $oldState = Join-Path $LegacyData 'run\state.json'
+    $os = $null
+    if (Test-Path -LiteralPath $oldState) {
+        try { $os = Get-Content -LiteralPath $oldState -Raw | ConvertFrom-Json } catch { $os = $null }
+    }
+    if ($os -and ((Test-ProcAlive $os.dbPid @('mysqld', 'mariadbd')) -or (Test-ProcAlive $os.phpPid @('php')))) {
+        throw 'Работает старая версия программы. Закройте её окно (или «Остановить» в меню Пуск) и запустите снова.'
+    }
+    Set-Splash 'Переношу ваши данные в новую папку (один раз)...'
+    Write-Log ('Перенос данных из ' + $LegacyData + ' в ' + $DataDir)
+    Move-Into $LegacyData $DataDir
+    $oldProject = Join-Path $Root 'qarz-pro'
+    Move-Into (Join-Path $oldProject 'storage\uploads\clients') (Join-Path $AppStorage 'uploads\clients')
+    Move-Into (Join-Path $oldProject 'public\uploads\clients') (Join-Path $AppStorage 'uploads\clients')
+    Move-Into (Join-Path $oldProject 'public\uploads\products') (Join-Path $AppUploads 'products')
+    Move-Into (Join-Path $oldProject 'config\config.php') $ConfigFile
+    Clear-State
+}
+
+function Initialize-DataDir {
+    if (-not (Test-Path -LiteralPath $DataDir)) {
+        New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
+        Protect-DataDir
+    }
+    Move-LegacyData
+    foreach ($d in (Get-DataSubdirs)) {
+        if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
+    }
+}
+
+# Программа (PHP-сервер, setup.php, бот) узнаёт, где данные, из переменных окружения — см. app/Core/Paths.php.
+function Set-AppEnv {
+    $env:QARZ_CONFIG      = $ConfigFile
+    $env:QARZ_STORAGE_DIR = $AppStorage
+    $env:QARZ_UPLOADS_DIR = $AppUploads
+}
+
 function Pump {
     try { [System.Windows.Forms.Application]::DoEvents() } catch { }
 }
@@ -116,7 +226,7 @@ function Pump {
 function Show-Splash([string]$Text) {
     try {
         $f = New-Object System.Windows.Forms.Form
-        $f.Text = 'Qarz Pro'
+        $f.Text = 'ShopBase'
         $f.FormBorderStyle = 'FixedDialog'
         $f.StartPosition = 'CenterScreen'
         $f.ControlBox = $false
@@ -262,7 +372,7 @@ function Write-PhpIni {
     $errLg = ($LogDir -replace '\\', '/') + '/php-error.log'
     $sess  = ($SessDir -replace '\\', '/')
     $lines = @(
-        '; Создаётся автоматически при каждом запуске Qarz Pro - руками не править.',
+        '; Создаётся автоматически при каждом запуске ShopBase - руками не править.',
         ('extension_dir = "{0}"' -f $ext),
         'extension=curl',
         'extension=fileinfo',
@@ -291,6 +401,17 @@ function Write-PhpIni {
     Write-TextFile $PhpIni ($lines -join "`r`n")
 }
 
+function Get-WindowsUtcOffset {
+    try {
+        $o = [System.TimeZoneInfo]::Local.GetUtcOffset([DateTime]::Now)
+        $sign = '+'
+        if ($o.Ticks -lt 0) { $sign = '-'; $o = $o.Negate() }
+        return ('{0}{1:00}:{2:00}' -f $sign, $o.Hours, $o.Minutes)
+    } catch {
+        return '+05:00'
+    }
+}
+
 function Write-MyIni([int]$Port) {
     $base = $DbDir -replace '\\', '/'
     $data = $MysqlData -replace '\\', '/'
@@ -303,7 +424,9 @@ function Write-MyIni([int]$Port) {
         'bind-address=127.0.0.1',
         'character-set-server=utf8mb4',
         'collation-server=utf8mb4_general_ci',
-        "default-time-zone='+05:00'",
+        # Пояс базы по умолчанию — как у Windows; программа всё равно ставит пояс магазина каждой своей сессии
+        # (Настройки → Магазин, app/Core/Clock.php), так что сроки рассрочек от этой строки не зависят.
+        ("default-time-zone='{0}'" -f (Get-WindowsUtcOffset)),
         'innodb_buffer_pool_size=128M',
         'max_connections=40',
         ('log_error={0}' -f $eLog),
@@ -460,19 +583,88 @@ function Open-App([string]$Url, [bool]$Wait) {
             '--window-size=1366,840'
         )
         Start-Process -FilePath $browser -ArgumentList $browserArgs | Out-Null
-        if ($Wait) {
-            # Даём браузеру время появиться в списке процессов, затем ждём, пока их не останется.
-            Start-Sleep -Seconds 4
-            $gone = 0
-            while ($gone -lt 3) {
-                if ((Get-ProfileProcessCount) -eq 0) { $gone++ } else { $gone = 0 }
-                Start-Sleep -Seconds 1
-            }
-        }
+        if ($Wait) { Wait-AppClosed $Url }
         return $true
     }
     Start-Process $Url | Out-Null
     return $false
+}
+
+# Пауза, во время которой окна (трей, сообщения) продолжают откликаться.
+function Wait-Pumping([int]$Milliseconds) {
+    $until = (Get-Date).AddMilliseconds($Milliseconds)
+    while ((Get-Date) -lt $until) {
+        Pump
+        Start-Sleep -Milliseconds 100
+    }
+}
+
+# Закрыть окна программы (процессы браузера с нашим профилем) — пункт «Выйти» в трее.
+function Close-AppWindows {
+    try {
+        $needle = '*' + $BrowserDir + '*'
+        $mine = @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" -ErrorAction Stop |
+            Where-Object { $_.CommandLine -and ($_.CommandLine -like $needle) })
+        foreach ($p in $mine) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+    } catch { }
+}
+
+# Значок в трее (этап 6): видно, что программа работает, и есть понятный способ выйти, даже если окно потерялось.
+function New-TrayIcon([string]$Url) {
+    try {
+        $script:AppUrl = $Url
+        $script:ExitRequested = $false
+        $tray = New-Object System.Windows.Forms.NotifyIcon
+        $icon = Join-Path $PSScriptRoot 'app_icon.ico'
+        if (Test-Path -LiteralPath $icon) { $tray.Icon = New-Object System.Drawing.Icon($icon) } else { $tray.Icon = [System.Drawing.SystemIcons]::Application }
+        $tray.Text = 'ShopBase работает'
+        $menu = New-Object System.Windows.Forms.ContextMenuStrip
+        $open = $menu.Items.Add('Открыть окно ShopBase')
+        $open.Font = New-Object System.Drawing.Font($open.Font, [System.Drawing.FontStyle]::Bold)
+        $open.Add_Click({ [void](Open-App $script:AppUrl $false) })
+        $data = $menu.Items.Add('Папка с данными и копиями')
+        $data.Add_Click({ Start-Process explorer.exe -ArgumentList ('"{0}"' -f $DataDir) })
+        [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+        $quit = $menu.Items.Add('Выйти из ShopBase')
+        $quit.Add_Click({
+            $answer = [System.Windows.Forms.MessageBox]::Show(
+                ('Закрыть ShopBase?' + "`r`n" + 'Несохранённые формы в окне программы пропадут. Копия базы сохранится.'),
+                'ShopBase', 'YesNo', 'Question')
+            if ($answer -eq 'Yes') { $script:ExitRequested = $true }
+        })
+        $tray.ContextMenuStrip = $menu
+        $tray.Add_DoubleClick({ [void](Open-App $script:AppUrl $false) })
+        $tray.Visible = $true
+        $tray.ShowBalloonTip(4000, 'ShopBase работает',
+            'Закончили работу — закройте окно программы или нажмите здесь правой кнопкой → «Выйти».', 'Info')
+        return $tray
+    } catch {
+        Write-Log ('Значок в трее не создан: ' + $_.Exception.Message)
+        return $null
+    }
+}
+
+# Ждёт, пока все окна программы закрыты (или выбран «Выйти» в трее).
+function Wait-AppClosed([string]$Url) {
+    $tray = New-TrayIcon $Url
+    try {
+        # Даём браузеру время появиться в списке процессов, затем ждём, пока их не останется.
+        Wait-Pumping 4000
+        $gone = 0
+        while ($gone -lt 3) {
+            if ($script:ExitRequested) {
+                Write-Log 'Выход по команде из трея'
+                Close-AppWindows
+                break
+            }
+            if ((Get-ProfileProcessCount) -eq 0) { $gone++ } else { $gone = 0 }
+            Wait-Pumping 1000
+        }
+    } finally {
+        if ($tray) {
+            try { $tray.Visible = $false; $tray.Dispose() } catch { }
+        }
+    }
 }
 
 # ======================== режим -Check ========================
@@ -494,16 +686,19 @@ function Invoke-Check {
         }
     }
 
-    $rows.Add('Qarz Pro - проверка компьютера, ' + (Get-Date -Format 'yyyy-MM-dd HH:mm'))
+    $rows.Add('ShopBase - проверка компьютера, ' + (Get-Date -Format 'yyyy-MM-dd HH:mm'))
     $rows.Add('Windows: ' + [Environment]::OSVersion.VersionString + ', PowerShell ' + $PSVersionTable.PSVersion)
     $rows.Add('Папка установки: ' + $Root)
+    $rows.Add('Папка данных: ' + $DataDir)
     $rows.Add('')
 
-    $badPath = $false
-    foreach ($ch in $Root.ToCharArray()) { if ($ch -eq ' ' -or [int]$ch -gt 127) { $badPath = $true } }
-    Add-Row (-not $badPath) 'В пути установки нет пробелов и кириллицы (иначе PHP/MariaDB могут не запуститься)'
+    foreach ($pathToCheck in @($Root, $DataDir)) {
+        $badPath = $false
+        foreach ($ch in $pathToCheck.ToCharArray()) { if ($ch -eq ' ' -or [int]$ch -gt 127) { $badPath = $true } }
+        Add-Row (-not $badPath) ('В пути нет пробелов и кириллицы (иначе PHP/MariaDB могут не запуститься): ' + $pathToCheck)
+    }
 
-    Add-Row (Test-Path -LiteralPath (Join-Path $Project 'public\index.php')) 'Файлы программы (qarz-pro\public\index.php)'
+    Add-Row (Test-Path -LiteralPath (Join-Path $Project 'public\index.php')) 'Файлы программы (app\public\index.php)'
     Add-Row (Test-Path -LiteralPath $Php) 'PHP (runtime\php\php.exe)'
     Add-Row ([bool]$Mysqld) 'Сервер базы данных (mariadbd.exe / mysqld.exe)'
     Add-Row ([bool]$InstallDb) 'Создание базы (mariadb-install-db.exe)'
@@ -546,9 +741,9 @@ function Invoke-Check {
         $probe = Join-Path $DataDir 'write-test.tmp'
         Write-TextFile $probe 'ok'
         Remove-Item -LiteralPath $probe -Force
-        Add-Row $true 'В папку data можно писать'
+        Add-Row $true ('В папку данных можно писать: ' + $DataDir)
     } catch {
-        Add-Row $false 'В папку data нельзя писать'
+        Add-Row $false ('В папку данных нельзя писать: ' + $DataDir)
     }
 
     try {
@@ -573,20 +768,29 @@ function Invoke-Check {
 function Invoke-Stop {
     $st = Read-State
     if (-not $st) {
-        Show-Message 'Qarz Pro сейчас не запущен.' 'Information'
+        Close-AppWindows
+        Show-Message 'ShopBase сейчас не запущен.' 'Information'
         return
     }
     Stop-All
-    Show-Message 'Qarz Pro остановлен. Копия базы сохранена в папке data\backups.' 'Information'
+    # Окна программы без сервера бесполезны — закрываем; основной экземпляр лаунчера увидит это и завершится,
+    # освободив мьютекс ShopBaseRunning (его ждёт установщик при обновлении).
+    Close-AppWindows
+    for ($i = 0; $i -lt 30; $i++) {
+        $m = $null
+        if (-not [System.Threading.Mutex]::TryOpenExisting('ShopBaseRunning', [ref]$m)) { break }
+        $m.Dispose()
+        Start-Sleep -Milliseconds 500
+    }
+    Show-Message ('ShopBase остановлен. Копия базы сохранена в папке ' + $BackupDir) 'Information'
 }
 
 # ======================== обычный запуск ========================
 function Start-Main {
     $owns = $false
     try {
-        foreach ($d in @($DataDir, $LogDir, $RunDir, $SessDir)) {
-            if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
-        }
+        Initialize-DataDir
+        Set-AppEnv
 
         # --- уже запущено? тогда просто открываем ещё одно окно ---
         $st = Read-State
@@ -600,10 +804,10 @@ function Start-Main {
         # Заодно мьютекс защищает от «нетерпеливого второго клика»: первый запуск идёт около минуты, человек
         # кликает по значку снова — второй экземпляр не должен запускать вторую базу на те же файлы.
         $created = $false
-        $script:Mutex = New-Object System.Threading.Mutex($false, 'QarzProRunning', [ref]$created)
+        $script:Mutex = New-Object System.Threading.Mutex($false, 'ShopBaseRunning', [ref]$created)
         if (-not $created) {
             Write-Log 'Запуск уже идёт в другом экземпляре - жду, пока он закончится'
-            Show-Splash ('Qarz Pro уже запускается, подождите...' + "`r`n" + 'Qarz Pro ishga tushmoqda, kuting...')
+            Show-Splash ('ShopBase уже запускается, подождите...' + "`r`n" + 'ShopBase ishga tushmoqda, kuting...')
             $deadline = (Get-Date).AddSeconds(180)
             while ((Get-Date) -lt $deadline) {
                 $st2 = Read-State
@@ -615,16 +819,16 @@ function Start-Main {
                 Pump
                 Start-Sleep -Milliseconds 500
             }
-            throw 'Программа так и не запустилась. Нажмите в меню Пуск «Остановить Qarz Pro» и запустите снова.'
+            throw 'Программа так и не запустилась. Нажмите в меню Пуск «Остановить ShopBase» и запустите снова.'
         }
 
         foreach ($need in @($Php, $Mysqld, $InstallDb, $DbClient)) {
             if (-not $need -or -not (Test-Path -LiteralPath $need)) {
-                throw 'Не найдены файлы программы (PHP или база данных). Переустановите Qarz Pro.'
+                throw 'Не найдены файлы программы (PHP или база данных). Переустановите ShopBase.'
             }
         }
 
-        Show-Splash ('Qarz Pro запускается...' + "`r`n" + 'Qarz Pro ishga tushmoqda...')
+        Show-Splash ('ShopBase запускается...' + "`r`n" + 'ShopBase ishga tushmoqda...')
         $owns = $true
         Write-PhpIni
 
@@ -663,7 +867,7 @@ function Start-Main {
         $code = Invoke-Hidden $Php @('-c', ('"{0}"' -f $PhpIni), ('"{0}"' -f $SetupPhp)) 'setup'
         Remove-Item Env:\QARZ_DB_PASSWORD -ErrorAction SilentlyContinue
         if ($code -ne 0) {
-            throw 'Не удалось подготовить базу данных. Подробности - в файлах data\logs\setup.out.log и launcher.log.'
+            throw ('Не удалось подготовить базу данных. Подробности - в файлах setup.out.log и launcher.log в папке ' + $LogDir)
         }
 
         # --- веб-сервер ---
@@ -676,7 +880,7 @@ function Start-Main {
         $null = $phpProc.Handle
         Write-State @{ dbPid = $dbPid; dbPort = $dbPort; phpPid = $phpProc.Id; appPort = $appPort }
         if (-not (Wait-Port $appPort 30 $phpProc)) {
-            throw 'Веб-сервер не запустился. Запустите ярлык «Проверка Qarz Pro» - он покажет, чего не хватает.'
+            throw 'Веб-сервер не запустился. Запустите ярлык «Проверка ShopBase» - он покажет, чего не хватает.'
         }
 
         # --- фоновый процесс Telegram-ботов (этап 4.3): отвечает клиентам и сотрудникам, пока программа открыта ---
@@ -704,9 +908,9 @@ function Start-Main {
         $appMode = Open-App $url $true
         if (-not $appMode) {
             # Нет Edge/Chrome: открыт обычный браузер, закрытие вкладки мы отследить не можем,
-            # поэтому сервер оставляем работать — останавливается ярлыком «Остановить Qarz Pro».
+            # поэтому сервер оставляем работать — останавливается ярлыком «Остановить ShopBase».
             $owns = $false
-            Show-Message ('Программа открыта в вашем браузере.' + "`r`n" + 'Когда закончите работу, нажмите в меню Пуск «Qarz Pro - остановить».') 'Information'
+            Show-Message ('Программа открыта в вашем браузере.' + "`r`n" + 'Когда закончите работу, нажмите в меню Пуск «ShopBase - остановить».') 'Information'
         }
         return 0
     } catch {
@@ -722,6 +926,11 @@ function Start-Main {
 # ============================ вход ============================
 if ($Check) { Invoke-Check; exit 0 }
 if ($Stop)  { Invoke-Stop;  exit 0 }
+if ($OpenData) {
+    if (-not (Test-Path -LiteralPath $DataDir)) { New-Item -ItemType Directory -Force -Path $DataDir | Out-Null; Protect-DataDir }
+    Start-Process explorer.exe -ArgumentList ('"{0}"' -f $DataDir)
+    exit 0
+}
 # Start-Main возвращает код выхода последним значением; всё лишнее, что функция могла случайно вывести
 # раньше (в PowerShell функция возвращает ВЕСЬ неперехваченный вывод), отбрасываем.
 $result = @(Start-Main)

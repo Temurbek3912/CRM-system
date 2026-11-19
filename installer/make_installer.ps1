@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Собирает установщик Qarz Pro «одной кнопкой» (QarzPro-Setup-<версия>.exe).
+    Собирает установщик ShopBase «одной кнопкой» (ShopBase-Setup-<версия>.exe).
 
 .DESCRIPTION
     Запускать на компьютере с Windows 10/11 и ИНТЕРНЕТОМ (двойной клик по make_installer.cmd).
@@ -174,10 +174,20 @@ $iscc = Find-Iscc
 if ($iscc) {
     Write-Host ('Уже установлен: ' + $iscc)
 } else {
-    $isExe = Join-Path $dl 'innosetup.exe'
-    Get-File 'https://jrsoftware.org/download.php/is.exe' $isExe
-    Write-Host 'Устанавливаю Inno Setup (тихо, только для вашей учётной записи)...'
-    Start-Process -FilePath $isExe -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER') -Wait | Out-Null
+    # Сначала winget (есть в Windows 10/11, сам проверяет подпись пакета); старый адрес jrsoftware.org/download.php/is.exe
+    # с ноября 2026 отдаёт 404 — поэтому запасной путь — релиз на GitHub автора Inno Setup.
+    $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+    if ($winget) {
+        Write-Host 'Устанавливаю Inno Setup через winget (только для вашей учётной записи)...'
+        & $winget.Source install --id JRSoftware.InnoSetup -e --scope user --silent --accept-package-agreements --accept-source-agreements | Out-Host
+        $iscc = Find-Iscc
+    }
+    if (-not $iscc) {
+        $isExe = Join-Path $dl 'innosetup.exe'
+        Get-File 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe' $isExe
+        Write-Host 'Устанавливаю Inno Setup (тихо, только для вашей учётной записи)...'
+        Start-Process -FilePath $isExe -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER') -Wait | Out-Null
+    }
     $iscc = Find-Iscc
     if (-not $iscc) {
         Fail 'Inno Setup не установился. Скачайте и установите его вручную с https://jrsoftware.org/isdl.php и запустите скрипт снова.'

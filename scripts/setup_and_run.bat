@@ -1,7 +1,7 @@
 @echo off
 setlocal enabledelayedexpansion
 REM =====================================================================
-REM  Qarz Pro / Made in Moda — установка и запуск в один клик.
+REM  ShopBase / Made in Moda — установка и запуск в один клик.
 REM
 REM  Что делает по порядку:
 REM    1) Запускает scripts\setup.php — тот создаёт базу данных (если её
@@ -23,7 +23,7 @@ REM  в scripts\setup.php (там свои константы PROJECT_DIR/MYSQL_
 REM  два места, к сожалению, не связаны автоматически.
 REM =====================================================================
 
-title Qarz Pro — установка и запуск
+title ShopBase — установка и запуск
 
 set PHP_EXE=H:\php\php.exe
 set PROJECT_DIR=H:\qarz-pro
@@ -33,7 +33,7 @@ set SERVER_HOST=localhost
 set SERVER_PORT=8000
 
 echo =====================================================================
-echo  Qarz Pro — установка и запуск
+echo  ShopBase — установка и запуск
 echo =====================================================================
 echo.
 
@@ -84,13 +84,13 @@ echo Использую порт %SERVER_PORT%.
 
 echo.
 echo --- Шаг 3 из 3: запуск сервера ---
-echo Сервер откроется в отдельном окне с названием "Qarz Pro — сервер".
+echo Сервер откроется в отдельном окне с названием "ShopBase — сервер".
 echo Не закрывайте то окно, пока работаете в программе — закрыть его можно
 echo будет, когда закончите (или просто оставить работать дальше).
 echo.
 
 cd /d "%PROJECT_DIR%"
-start "Qarz Pro — сервер" /MIN "%PHP_EXE%" -S %SERVER_HOST%:%SERVER_PORT% -t "%PUBLIC_DIR%" "%~dp0router.php"
+start "ShopBase — сервер" /MIN "%PHP_EXE%" -S %SERVER_HOST%:%SERVER_PORT% -t "%PUBLIC_DIR%" "%~dp0router.php"
 
 REM Ждём, пока сервер реально начнёт слушать порт (обычно доли секунды),
 REM и только тогда открываем браузер — вместо того чтобы гадать на
@@ -103,7 +103,7 @@ if errorlevel 1 (
     set /a WAIT_TRIES=%WAIT_TRIES%+1
     if !WAIT_TRIES! GEQ 15 (
         echo [ОШИБКА] Сервер не поднялся за 15 секунд. Посмотрите в окне
-        echo "Qarz Pro — сервер" — там обычно видна причина.
+        echo "ShopBase — сервер" — там обычно видна причина.
         pause
         exit /b 1
     )

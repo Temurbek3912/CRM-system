@@ -53,6 +53,13 @@ $router->post('/lang/{code}', function (string $code) {
     exit;
 });
 
+// -- Manifest с названием и значком магазина (white-label, этап 6) — без входа, как и страница входа ----------
+$router->get('/manifest.json', function () {
+    header('Content-Type: application/manifest+json; charset=utf-8');
+    header('Cache-Control: no-cache');
+    echo json_encode(\App\Core\Brand::manifest(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+});
+
 // -- Мастер первого запуска (только пока в базе нет ни одного сотрудника) ----
 $setup = new SetupController();
 $router->get('/setup', [$setup, 'show']);

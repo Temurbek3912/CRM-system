@@ -29,7 +29,7 @@ final class ShopInfo
         }
         if ($out['shop_name'] === '') {
             $company = Config::get('company', []);
-            $out['shop_name'] = (string) ($company['name'] ?? 'Qarz Pro');
+            $out['shop_name'] = (string) ($company['name'] ?? 'ShopBase');
         }
         return $out;
     }
