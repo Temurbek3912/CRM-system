@@ -57,8 +57,21 @@
     bag: '<path d="M5 8h14l-1 13H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
     jeans: '<path d="M6 3h12l1 18h-5l-2-11-2 11H5z"/>',
     gem: '<path d="M6 3h12l3 6-9 12L3 9z"/><path d="M3 9h18"/>',
-    jacket: '<path d="M9 3h6l5 4v14h-5V9M9 3 4 7v14h5V9M9 3l3 4 3-4M12 7v14"/>'
+    jacket: '<path d="M9 3h6l5 4v14h-5V9M9 3 4 7v14h5V9M9 3l3 4 3-4M12 7v14"/>',
+    store: '<path d="M3 21V9l9-6 9 6v12"/><path d="M7 21v-8h10v8M7 17h10"/>'
   };
+
+  // ---------- отчёт: столбики «продано / прибыль» за 20 дней (выдуманные цифры) ----------
+  function paintBars(el) {
+    var sold = [1.9, 2.4, 1.6, 2.8, 3.1, 1.2, 0.9, 2.2, 2.6, 2.0, 3.4, 2.7, 1.4, 1.1, 2.5, 2.9, 3.0, 2.3, 1.8, 3.45];
+    var html = '';
+    sold.forEach(function (v, i) {
+      var h = Math.round(v / 3.6 * 100);
+      html += '<div' + (i === sold.length - 1 ? ' class="today"' : '') + ' style="height:' + h + '%" title="' + (i + 1) + ' ноября: ' + v + ' млн">' +
+        '<i style="height:100%"></i><b style="height:' + (27 + (i * 7) % 9) + '%"></b></div>';
+    });
+    el.innerHTML = html;
+  }
 
   function ic(name) { return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[name] || '') + '</svg>'; }
   window.ic = ic;
@@ -121,17 +134,17 @@
     bits += '01010';
     for (var j = 7; j <= 12; j++) { bits += R[Number(code[j])]; }
     bits += '101';
-    // 9 модулей тишины слева, 7 справа (стандарт GS1: 11/7) — сканеру нужны пустые поля
-    var qz = 10, w = bits.length + qz + 7, h = 62, rects = '';
+    // 11 модулей тишины слева, 7 справа (GS1). Полосы — SVG, растягивается по высоте ячейки; цифры — обычный текст
+    // под полосами (не сплющиваются на маленькой наклейке). Колонки цифр совпадают с половинами кода.
+    var qz = 11, w = bits.length + qz + 7, rects = '';
     for (var k = 0; k < bits.length; k++) {
       if (bits[k] !== '1') continue;
       var guard = k < 3 || (k >= 45 && k < 50) || k >= 92;
-      rects += '<rect x="' + (qz + k) + '" y="0" width="1.02" height="' + (guard ? 55 : 50) + '"/>';
+      rects += '<rect x="' + (qz + k) + '" y="0" width="1.02" height="' + (guard ? 100 : 92) + '"/>';
     }
-    var t = '<text x="3" y="61">' + code[0] + '</text>' +
-      '<text x="' + (qz + 24) + '" y="61" text-anchor="middle">' + code.slice(1, 7) + '</text>' +
-      '<text x="' + (qz + 70) + '" y="61" text-anchor="middle">' + code.slice(7) + '</text>';
-    return '<svg class="ean" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none" fill="currentColor" font-family="IBM Plex Sans, monospace" font-size="9" font-weight="600" aria-label="Штрихкод ' + code + '">' + rects + t + '</svg>';
+    return '<div class="ean" role="img" aria-label="Штрихкод ' + code + '">' +
+      '<svg viewBox="0 0 ' + w + ' 100" preserveAspectRatio="none" fill="currentColor">' + rects + '</svg>' +
+      '<div class="ean-d"><span>' + code[0] + '</span><span></span><span>' + code.slice(1, 7) + '</span><span></span><span>' + code.slice(7) + '</span><span></span></div></div>';
   }
 
   function paintLabels(root) {
@@ -170,9 +183,9 @@
   // Блок названия фиксированной высоты, поэтому штрихкод и цена от длины названия не двигаются.
   function fitLabelNames(root) {
     root.querySelectorAll('.label .ln span').forEach(function (s) {
-      var mm = 3.2;
+      var mm = 2.6;
       s.style.fontSize = mm + 'mm';
-      while (s.scrollHeight > s.clientHeight + 1 && mm > 2.45) {
+      while (s.scrollHeight > s.clientHeight + 1 && mm > 2.05) {
         mm = Math.round((mm - 0.1) * 100) / 100;
         s.style.fontSize = mm + 'mm';
       }
@@ -200,6 +213,7 @@
   paintIcons(document);
   paintLabels(document);
   document.querySelectorAll('[data-qr]').forEach(paintQr);
+  document.querySelectorAll('#bars').forEach(paintBars);
   fit();
   window.addEventListener('resize', fit);
 
