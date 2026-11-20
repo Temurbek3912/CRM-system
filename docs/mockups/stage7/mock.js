@@ -82,7 +82,7 @@
     var active = app.getAttribute('data-active');
     var hidden = app.getAttribute('data-hidden') === '1';
     var user = (app.getAttribute('data-user') || 'Nishonova|Владелец|Н').split('|');
-    var side = '<aside class="side"><div class="brand"><div class="logo">MM</div><div><b>Made in Moda</b><small>ShopBase</small></div></div>';
+    var side = '<aside class="side"><div class="brand"><div class="logo">MM</div><div><b>Made in Moda</b><small>Фергана · центр</small></div></div>';
     NAV.forEach(function (n) {
       var style = 'style="--c:var(' + n[3] + ');--c-soft:var(' + n[3] + '-soft)"';
       if (n[0] === 'sell') {
@@ -166,27 +166,34 @@
     });
   }
 
-  // ---------- тема: «как в Windows» / светлая / тёмная ----------
-  var root = document.documentElement;
-  var media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-  function effective() {
-    var t = root.getAttribute('data-theme');
-    if (t === 'light' || t === 'dark') return t;
-    return media && media.matches ? 'dark' : 'light';
-  }
-  function syncTheme(choice) {
-    document.querySelectorAll('.tsw button').forEach(function (b) {
-      b.setAttribute('aria-pressed', String(b.getAttribute('data-theme-set') === choice));
+  // ---------- название на наклейке: 2 строки по центру, длинное — шрифт меньше, совсем длинное — «…» ----------
+  // Блок названия фиксированной высоты, поэтому штрихкод и цена от длины названия не двигаются.
+  function fitLabelNames(root) {
+    root.querySelectorAll('.label .ln span').forEach(function (s) {
+      var mm = 3.2;
+      s.style.fontSize = mm + 'mm';
+      while (s.scrollHeight > s.clientHeight + 1 && mm > 2.45) {
+        mm = Math.round((mm - 0.1) * 100) / 100;
+        s.style.fontSize = mm + 'mm';
+      }
     });
-    var eff = effective();
+  }
+
+  // ---------- тема: только светлая (по умолчанию) и тёмная ----------
+  var root = document.documentElement;
+  function syncTheme() {
+    var eff = root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    document.querySelectorAll('.tsw button').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-theme-set') === eff));
+    });
     document.querySelectorAll('.mode [data-mode]').forEach(function (s) {
       s.classList.toggle('on', s.getAttribute('data-mode') === eff);
     });
   }
   function setTheme(choice) {
-    if (choice === 'system') { root.removeAttribute('data-theme'); } else { root.setAttribute('data-theme', choice); }
+    if (choice === 'dark') { root.setAttribute('data-theme', 'dark'); } else { root.removeAttribute('data-theme'); choice = 'light'; }
     try { localStorage.setItem('sb7-theme', choice); } catch (e) { /* без хранилища — просто не запоминаем */ }
-    syncTheme(choice);
+    syncTheme();
   }
 
   document.querySelectorAll('.app').forEach(shell);
@@ -198,8 +205,8 @@
 
   var saved = null;
   try { saved = localStorage.getItem('sb7-theme'); } catch (e) { saved = null; }
-  var initial = saved || root.getAttribute('data-theme') || 'system';
-  if (saved) { setTheme(saved); } else { syncTheme(initial); }
+  if (saved === 'dark') { root.setAttribute('data-theme', 'dark'); } else { root.removeAttribute('data-theme'); }
+  syncTheme();
   document.querySelectorAll('.tsw button').forEach(function (b) {
     b.addEventListener('click', function () { setTheme(b.getAttribute('data-theme-set')); });
   });
@@ -207,7 +214,8 @@
     s.style.cursor = 'pointer';
     s.addEventListener('click', function () { setTheme(s.getAttribute('data-mode')); });
   });
-  if (media && media.addEventListener) {
-    media.addEventListener('change', function () { syncTheme(root.getAttribute('data-theme') || 'system'); });
-  }
+
+  // шрифты грузятся позже — подгоняем названия на наклейках после загрузки
+  fitLabelNames(document);
+  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(function () { fitLabelNames(document); }); }
 })();

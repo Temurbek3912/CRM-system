@@ -16,14 +16,14 @@
       <span class="tsw" role="group" aria-label="Тема">
         <button type="button" data-theme-set="light" aria-pressed="false"><i data-i="sun"></i>Светлая</button>
         <button type="button" data-theme-set="dark" aria-pressed="false"><i data-i="moon"></i>Тёмная</button>
-        <button type="button" data-theme-set="system" aria-pressed="true"><i data-i="monitor"></i>Как в Windows</button>
       </span></div>
   </div>
   <ul class="changes">
     <li><i data-i="check"></i><span>Меню: 8 крупных разделов, у каждого свой цвет и значок. Было 12 пунктов.</span></li>
-    <li><i data-i="check"></i><span>Кнопка «Скрыть» (клавиша F8): суммы и долги прячутся, когда подходит покупатель.</span></li>
-    <li><i data-i="check"></i><span>Новый раздел «Штрихкоды»: выбрали товары, нажали «Печать», получили наклейки на 58 или 80 мм.</span></li>
-    <li><i data-i="check"></i><span>Светлая и тёмная тема: переключатель в шапке программы (солнце и луна).</span></li>
+    <li><i data-i="check"></i><span>Кнопка «Скрыть» (клавиша F8): суммы и долги прячутся. Главная всегда открывается скрытой.</span></li>
+    <li><i data-i="check"></i><span>Новый раздел «Штрихкоды»: выбрали товары, нажали «Печать», получили наклейки на 58 или 80 мм. Название и цена на всех наклейках стоят ровно.</span></li>
+    <li><i data-i="check"></i><span>Две темы: светлая (сразу) и тёмная. Переключатель в шапке программы (солнце и луна), у каждого сотрудника своя.</span></li>
+    <li><i data-i="check"></i><span>Везде название и логотип вашего магазина: в программе, на ярлыке рабочего стола, у часов Windows, на наклейке.</span></li>
     <li><i data-i="check"></i><span>Товары, категории и приход: всё в одном разделе, три вкладки.</span></li>
     <li><i data-i="check"></i><span>Вход: сначала «Владелец» или «Сотрудник», потом пароль. Сменить продавца можно без выхода.</span></li>
     <li><i data-i="check"></i><span>С телефона: включили галочку, навели камеру на QR, разрешили телефон на компьютере.</span></li>
@@ -33,7 +33,7 @@
 <nav class="toc" aria-label="Экраны">
   <a href="#home">1 Главная</a><a href="#home-hidden">2 Скрытая главная</a><a href="#sale">3 Продать</a>
   <a href="#clients">4 Клиенты и долги</a><a href="#goods">5 Товары</a><a href="#categories">6 Категории</a><a href="#receive">7 Приход</a>
-  <a href="#barcodes">8 Штрихкоды</a><a href="#login">9 Вход</a><a href="#phone">10 Телефон</a><a href="#network">11 Доступ с телефона</a><a href="#answer">Что ответить</a>
+  <a href="#barcodes">8 Штрихкоды</a><a href="#login">9 Вход</a><a href="#phone">10 Телефон</a><a href="#network">11 Доступ с телефона</a><a href="#brand">12 Магазин и логотип</a><a href="#answer">Что ответить</a>
 </nav>
 
 <!-- ============ 1. ГЛАВНАЯ ============ -->
@@ -99,7 +99,7 @@
 <!-- ============ 2. СКРЫТАЯ ГЛАВНАЯ ============ -->
 <section class="screen" id="home-hidden">
   <div class="screen-head"><span class="num">2</span><h2>Главная, когда подошёл покупатель</h2>
-    <p>Одно нажатие на «Скрыть» или F8. Суммы и список должников пропадают, рабочие кнопки остаются.</p></div>
+    <p>Так главная открывается всегда. Суммы и список должников спрятаны, рабочие кнопки на месте. Показать — F8, спрятать снова — тоже F8.</p></div>
   <div class="fit"><div class="win"><div class="win-bar"><i></i><i></i><i></i><span>Главная — Made in Moda</span></div>
     <div class="app" data-active="home" data-hidden="1" data-user="Nishonova|Владелец|Н">
       <div class="page">
@@ -127,7 +127,7 @@
     </div>
   </div></div>
   <ul class="notes">
-    <li><i data-i="eyeoff"></i><span><b>Главная открывается скрытой</b> после входа и после «Продать». В настройках можно выключить.</span></li>
+    <li><i data-i="eyeoff"></i><span><b>Главная всегда открывается скрытой:</b> после входа, после смены продавца и после «Продать». Выключателя нет, чтобы никто случайно не открыл долги покупателю.</span></li>
     <li><i data-i="lock"></i><span><b>Прячется сама</b> через 2 минуты без мыши и клавиатуры. Можно выбрать 1, 2, 5 минут или «никогда».</span></li>
     <li><i data-i="shield"></i><span><b>Скрывает везде:</b> главная, касса, отчёты, список долгов. По желанию владельца «Показать» спрашивает PIN.</span></li>
   </ul>
@@ -409,8 +409,8 @@
                 <div class="stub"></div>
                 <div class="cut"></div>
                 <div class="label">
-                  <div class="lt"><span class="mono">MM</span>MADE IN MODA</div>
-                  <div class="ln">Платье миди «Гулноза»</div>
+                  <div class="lt"><span class="mono">MM</span><span class="sn">MADE IN MODA</span></div>
+                  <div class="ln"><span>Платье миди «Гулноза»</span></div>
                   <i data-ean="200000000003"></i>
                   <div class="lp"><small>Платья</small>330 000 сум</div>
                 </div>
@@ -434,13 +434,21 @@
     </div>
   </div></div>
 
-  <h3 style="margin:22px 0 10px;font-size:17px">Наклейки на ленте 58 мм в натуральную величину</h3>
-  <div class="roll">
-    <div class="label"><div class="lt"><span class="mono">MM</span>MADE IN MODA</div><div class="ln">Платье миди «Гулноза»</div><i data-ean="200000000003"></i><div class="lp"><small>Платья</small>330 000 сум</div></div>
-    <div class="label"><div class="lt"><span class="mono">MM</span>MADE IN MODA</div><div class="ln">Кроссовки спортивные</div><i data-ean="200000000020"></i><div class="lp"><small>Обувь</small>420 000 сум</div></div>
-    <div class="label"><div class="lt"><span class="mono">MM</span>MADE IN MODA</div><div class="ln">Кожаная куртка мужская</div><i data-ean="200000000009"></i><div class="lp"><small>Верхняя одежда</small>690 000 сум</div></div>
+  <h3 style="margin:22px 0 4px;font-size:17px">Наклейки на ленте 58 мм в натуральную величину</h3>
+  <p style="margin:0 0 10px;color:var(--muted)">Короткое, обычное и длинное название. Розовые пунктиры (на печати их нет) показывают: штрихкод и цена на каждой наклейке начинаются на одной высоте.</p>
+  <div class="roll guides">
+    <figure><div class="label"><div class="lt"><span class="mono">MM</span><span class="sn">MADE IN MODA</span></div><div class="ln"><span>Юбка</span></div><i data-ean="200000000016"></i><div class="lp"><small>Платья</small>250 000 сум</div></div>
+      <figcaption>Короткое — крупно, по центру</figcaption></figure>
+    <figure><div class="label"><div class="lt"><span class="mono">MM</span><span class="sn">MADE IN MODA</span></div><div class="ln"><span>Платье миди «Гулноза»</span></div><i data-ean="200000000003"></i><div class="lp"><small>Платья</small>330 000 сум</div></div>
+      <figcaption>Обычное — одна строка</figcaption></figure>
+    <figure><div class="label"><div class="lt"><span class="mono">MM</span><span class="sn">MADE IN MODA</span></div><div class="ln"><span>Кожаная куртка мужская на меху с капюшоном</span></div><i data-ean="200000000009"></i><div class="lp"><small>Верхняя одежда</small>690 000 сум</div></div>
+      <figcaption>Длинное — две строки, шрифт чуть меньше</figcaption></figure>
+    <figure><div class="label"><div class="lt"><span class="mono">MM</span><span class="sn">MADE IN MODA</span></div><div class="ln"><span>Комплект постельного белья евро, сатин с вышивкой, 6 предметов, подарочная упаковка</span></div><i data-ean="200000000020"></i><div class="lp"><small>Дом</small>1 290 000 сум</div></div>
+      <figcaption>Очень длинное — обрезается «…»</figcaption></figure>
   </div>
   <ul class="notes">
+    <li><i data-i="tag"></i><span><b>Название магазина и товара — по центру.</b> Под название всегда отведено две строки: короткое не «прыгает» вверх, длинное не налезает на штрихкод.</span></li>
+    <li><i data-i="barcode"></i><span><b>Между цифрами штрихкода и ценой — 2 мм воздуха.</b> Цена всегда внизу на одном месте, крупно.</span></li>
     <li><i data-i="barcode"></i><span>Штрихкод EAN-13, как сейчас в программе. Белые поля по краям, полосы не тоньше 0,33 мм: сканер берёт с первого раза.</span></li>
     <li><i data-i="printer"></i><span>Только чёрный цвет. Логотип сам становится чёрно-белым. Каждая наклейка — отдельный кусок ленты.</span></li>
     <li><i data-i="truck"></i><span>После прихода товара кнопка «Напечатать наклейки» открывает этот экран с уже выбранными товарами.</span></li>
@@ -575,12 +583,88 @@
   </ul>
 </section>
 
+<!-- ============ 12. МАГАЗИН И ЛОГОТИП ============ -->
+<section class="screen" id="brand">
+  <div class="screen-head"><span class="num">12</span><h2>Магазин и логотип</h2>
+    <p>Вводите название и логотип один раз — в мастере первого запуска или потом в «Настройки → Магазин и логотип». Ниже сразу видно, как это будет выглядеть. Слово «ShopBase» больше нигде не мелькает.</p></div>
+  <div class="fit"><div class="win"><div class="win-bar"><i></i><i></i><i></i><span>Настройки — Made in Moda</span></div>
+    <div class="app" data-active="settings" data-user="Nishonova|Владелец|Н">
+      <div class="page">
+        <div class="ph"><h1>Настройки</h1></div>
+        <div class="set">
+          <div class="subnav">
+            <span class="on"><i data-i="tag"></i>Магазин и логотип</span><span><i data-i="users"></i>Сотрудники</span><span><i data-i="printer"></i>Принтер и наклейки</span>
+            <span><i data-i="wifi"></i>Доступ с телефона</span><span><i data-i="send"></i>Telegram</span><span><i data-i="shield"></i>Копии данных</span><span><i data-i="eyeoff"></i>Скрытие сумм</span><span><i data-i="user"></i>Мой пароль</span>
+          </div>
+          <div class="brandform">
+            <div class="card form">
+              <div class="card-h"><h3>Ваш магазин</h3></div>
+              <div><span class="lbl">Название магазина</span><div class="input focus">Made in Moda</div>
+                <span class="hint" style="margin-top:6px"><i data-i="pencil"></i>Так будет в шапке, на ярлыке, на чеке и наклейке</span></div>
+              <div><span class="lbl">Логотип</span>
+                <div class="logo-up"><span class="logo">MM</span>
+                  <div><b>logo-made-in-moda.png</b><small>PNG или JPG, квадратный, от 256 × 256</small>
+                    <div class="btns"><span class="btn sm"><i data-i="camera"></i>Заменить</span><span class="btn sm"><i data-i="trash"></i>Убрать</span></div></div></div>
+                <span class="hint" style="margin-top:6px"><i data-i="printer"></i>На наклейке и чеке логотип сам станет чёрно-белым</span></div>
+              <div class="two">
+                <div><span class="lbl">Телефон на чеке</span><div class="input">+998 90 555 12 34</div></div>
+                <div><span class="lbl">Адрес на чеке</span><div class="input">Фергана, Мустакиллик 12</div></div>
+              </div>
+              <div class="tg"><span class="sw on"></span>Обновить ярлык на рабочем столе и в «Пуске»</div>
+              <span class="btn primary" style="height:52px;font-size:16px"><i data-i="check"></i>Сохранить</span>
+            </div>
+            <div class="card">
+              <div class="card-h"><h3>Так будет выглядеть</h3></div>
+              <div class="pv">
+                <div class="pv-card"><small>Программа, меню слева</small>
+                  <div class="brand"><div class="logo">MM</div><div><b>Made in Moda</b><small>Фергана · центр</small></div></div></div>
+                <div class="pv-card"><small>Окно программы</small>
+                  <div class="tabwin"><div class="t"><span class="logo">MM</span>Главная — Made in Moda<span class="x">✕</span></div><div class="b"></div></div></div>
+                <div class="pv-card"><small>Рабочий стол и значок у часов</small>
+                  <div class="desk">
+                    <div class="sc"><span class="logo">MM</span>Made in Moda</div>
+                    <div class="tip">Made in Moda работает</div>
+                    <div class="bar">RU&nbsp;&nbsp;<span class="logo">MM</span>12:40</div>
+                  </div></div>
+                <div class="pv-card"><small>Наклейка</small>
+                  <div style="display:grid;place-items:center"><div class="label" style="zoom:.62"><div class="lt"><span class="mono">MM</span><span class="sn">MADE IN MODA</span></div><div class="ln"><span>Платье миди «Гулноза»</span></div><i data-ean="200000000003"></i><div class="lp"><small>Платья</small>330 000 сум</div></div></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <div class="honest" style="margin-top:14px">
+    <div class="card"><b>Меняется на ваше</b>
+      <ul>
+        <li>шапка и меню, окно входа, заголовок окна и значок вкладки</li>
+        <li>ярлык на рабочем столе и в «Пуске»: имя и значок</li>
+        <li>значок у часов Windows и окно «Запускаем…»</li>
+        <li>чек, договор, наклейка, Z-отчёт</li>
+      </ul></div>
+    <div class="card"><b>Остаётся «ShopBase» (честно)</b>
+      <ul>
+        <li>файл <code>ShopBase.exe</code> в папке программы и строка в диспетчере задач</li>
+        <li>список «Установленные приложения» Windows и окно установщика</li>
+        <li>значок самого файла <code>ShopBase.exe</code>, если открыть папку программы</li>
+        <li>если сами закрепили программу на панели задач — открепите и закрепите заново</li>
+      </ul>
+      <small style="color:var(--muted)">Значок зашит в .exe при сборке установщика. Покупатель и сотрудники это не видят: они открывают программу ярлыком.</small></div>
+  </div>
+  <ul class="notes">
+    <li><i data-i="switch"></i><span><b>Ярлык обновляется сам</b> при следующем запуске программы после «Сохранить». Старый ярлык «ShopBase» заменяется, второй не появляется.</span></li>
+    <li><i data-i="eye"></i><span><b>Нет логотипа</b> — программа рисует квадрат с первыми буквами названия («MM»), ничего загружать не обязательно.</span></li>
+    <li><i data-i="lock"></i><span>Менять название и логотип может только владелец.</span></li>
+  </ul>
+</section>
+
 <section class="screen" id="answer">
   <div class="screen-head"><span class="num">?</span><h2>Что ответить</h2></div>
   <ul class="changes">
     <li><i data-i="check"></i><span>Нравятся цвета и крупные кнопки? Или сделать спокойнее, в одном цвете?</span></li>
-    <li><i data-i="check"></i><span>Главная всегда открывается скрытой: да или нет?</span></li>
-    <li><i data-i="check"></i><span>Наклейка: что оставить (логотип, название, цена, размер, категория)? Какой у вас принтер для наклеек?</span></li>
+    <li><i data-i="check"></i><span>Наклейки (экран 8): теперь ровно? Что оставить (логотип, название, цена, размер, категория)? Какой у вас принтер для наклеек?</span></li>
+    <li><i data-i="check"></i><span>Магазин и логотип (экран 12): так подходит?</span></li>
     <li><i data-i="check"></i><span>Короткий PIN для сотрудников вместо пароля: нужен?</span></li>
     <li><i data-i="check"></i><span>Что убрать или переставить на любом экране?</span></li>
   </ul>

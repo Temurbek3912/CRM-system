@@ -14,12 +14,9 @@
   --f-head: 'Manrope', 'Segoe UI', system-ui, sans-serif;
   --f-body: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
 }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #0E1418; --surface: #161F26; --sunk: #1B252D; --ink: #E5ECF1; --muted: #95A3AF; --line: #27333C;
-  --sell: #2FB393; --sell-soft: #123129; --clients: #6E9BFF; --clients-soft: #172644; --goods: #F0A04B; --goods-soft: #36260F;
-  --codes: #A9B6C3; --codes-soft: #222D36; --cash: #3DB6D4; --cash-soft: #0F2D36; --reports: #A98BFA; --reports-soft: #261C40;
-  --home: #E5ECF1; --home-soft: #222D36; --ok: #4ACB7A; --ok-soft: #14301E; --warn: #F0A04B; --warn-soft: #36260F;
-  --bad: #FF7A7A; --bad-soft: #3A1717; --on-accent: #0B1A16; --scrim: rgba(0,0,0,.6); --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 18px rgba(0,0,0,.25); color-scheme: dark; } }
+/* Тёмная тема — только по выбору пользователя (решение владельца 20.11.2026): без data-theme страница светлая,
+   даже если в Windows включена тёмная. Режима «как в Windows» нет. */
+:root { color-scheme: light; }
 :root[data-theme="dark"] {
   --bg: #0E1418; --surface: #161F26; --sunk: #1B252D; --ink: #E5ECF1; --muted: #95A3AF; --line: #27333C;
   --sell: #2FB393; --sell-soft: #123129; --clients: #6E9BFF; --clients-soft: #172644; --goods: #F0A04B; --goods-soft: #36260F;
@@ -254,13 +251,27 @@ td.r { white-space: nowrap; }
 .preview small { color: var(--muted); font-size: 12px; }
 
 /* наклейка: размеры в мм, бумага всегда белая (термолента) */
-.label { width: 58mm; height: 40mm; background: var(--paper); color: var(--paper-ink); padding: 2mm 3mm; display: flex; flex-direction: column; gap: .8mm; font-family: var(--f-head); box-shadow: 0 1px 4px rgba(0,0,0,.18); overflow: hidden; }
-.label .lt { display: flex; align-items: center; gap: 1.5mm; font: 800 2.6mm/1 var(--f-head); letter-spacing: .04em; }
-.label .lt .mono { width: 6mm; height: 6mm; border-radius: 1.2mm; background: var(--paper-ink); color: var(--paper); display: grid; place-items: center; font-size: 2.2mm; }
-.label .ln { font: 700 3mm/1.15 var(--f-head); max-height: 7mm; overflow: hidden; }
-.label svg.ean { width: 100%; height: 16mm; display: block; }
-.label .lp { display: flex; justify-content: space-between; align-items: baseline; font: 800 4.6mm/1 var(--f-head); }
-.label .lp small { font: 600 2.4mm var(--f-body); }
+/* Сетка с фиксированными строками: шапка 5,5 / название 7,2 / штрихкод — остаток / воздух 2 мм / цена 4,6.
+   Длина названия ничего не сдвигает: штрихкод и цена на каждой наклейке стоят на одном и том же месте. */
+.label { width: 58mm; height: 40mm; background: var(--paper); color: var(--paper-ink); padding: 2mm 3mm; display: grid;
+  grid-template-rows: 5.5mm 7.2mm minmax(0, 1fr) 4.6mm; row-gap: .8mm; font-family: var(--f-head); box-shadow: 0 1px 4px rgba(0,0,0,.18); overflow: hidden; }
+.label .lt { display: flex; align-items: center; justify-content: center; gap: 1.5mm; font: 800 2.6mm/1 var(--f-head); letter-spacing: .04em; min-width: 0; white-space: nowrap; }
+.label .lt .mono { width: 5.5mm; height: 5.5mm; border-radius: 1.2mm; background: var(--paper-ink); color: var(--paper); display: grid; place-items: center; font-size: 2.1mm; flex: none; }
+.label .lt .sn { overflow: hidden; text-overflow: ellipsis; }
+/* название: всегда блок в 2 строки, по центру; длинное — шрифт меньше (до 2,4 мм), совсем длинное — «…» */
+.label .ln { display: flex; align-items: center; justify-content: center; text-align: center; overflow: hidden; min-width: 0; }
+.label .ln span { font: 700 3.2mm/1.12 var(--f-head); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.label svg.ean { width: 100%; height: calc(100% - 2mm); display: block; align-self: start; } /* + 2 мм воздуха до цены */
+.label .lp { display: flex; justify-content: space-between; align-items: flex-end; gap: 2mm; font: 800 4.6mm/1 var(--f-head); white-space: nowrap; }
+.label .lp small { font: 600 2.4mm/1 var(--f-body); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* лента в натуральную величину: подписи под наклейками и линейки «здесь всегда штрихкод / цена» */
+.roll.guides { align-items: flex-start; }
+.roll figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; flex: none; }
+.roll figcaption { color: var(--muted); font: 600 12px var(--f-head); text-align: center; max-width: 58mm; }
+.roll .label { position: relative; }
+.roll.guides .label::before, .roll.guides .label::after { content: ""; position: absolute; left: 0; right: 0; border-top: 1px dashed #E0457B; }
+.roll.guides .label::before { top: 16.3mm; }
+.roll.guides .label::after { top: 33.4mm; }
 .label.zoom { transform: scale(1.45); transform-origin: center; margin: 9mm 0; }
 .roll { background: linear-gradient(var(--sunk), var(--sunk)); border-radius: 16px; padding: 20px; display: flex; gap: 6mm; overflow-x: auto; align-items: center; }
 .roll .label { flex: none; }
@@ -450,6 +461,38 @@ td.r { white-space: nowrap; }
 .lsum b { display: block; font-size: 20px; }
 .lsum small { color: var(--muted); font-size: 12px; }
 .opt2.tight span { padding: 8px 4px; font-size: 13.5px; }
+
+/* ---------- магазин и логотип ---------- */
+.brandform { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.brandform .form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 18px; align-items: start; }
+.brandform .form > .card-h { grid-column: 1 / -1; margin-bottom: 0; }
+.logo-up { display: flex; align-items: center; gap: 14px; padding: 14px; border: 2px dashed var(--line); border-radius: 14px; }
+.logo-up .logo { width: 72px; height: 72px; font-size: 22px; border-radius: 18px; flex: none; }
+.logo-up b { display: block; }
+.logo-up small { color: var(--muted); display: block; }
+.logo-up .btns { display: flex; gap: 8px; margin-top: 8px; }
+.pv { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.pv-card { background: var(--sunk); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.pv-card > small { color: var(--muted); font: 600 12px var(--f-head); }
+.pv-card .brand { padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+.desk { height: 150px; border-radius: 10px; background: linear-gradient(135deg, #1B4B8F, #3A7BD5 60%, #7FB2F0); position: relative; overflow: hidden; }
+.desk .sc { position: absolute; left: 12px; top: 10px; width: 76px; display: flex; flex-direction: column; align-items: center; gap: 5px; color: #fff; font: 600 11.5px/1.2 'Segoe UI', var(--f-body); text-align: center; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+.desk .sc .logo { width: 40px; height: 40px; border-radius: 10px; font-size: 13px; box-shadow: 0 2px 6px rgba(0,0,0,.35); }
+.desk .sc.old { left: 104px; opacity: .55; }
+.desk .sc.old .logo { background: #6D2C5E; }
+.desk .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 30px; background: rgba(20,24,30,.82); display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 10px; color: #fff; font: 600 11px 'Segoe UI', var(--f-body); }
+.desk .bar .logo { width: 18px; height: 18px; border-radius: 5px; font-size: 7px; }
+.desk .tip { position: absolute; right: 8px; bottom: 38px; white-space: nowrap; background: #2B2F36; color: #fff; border-radius: 6px; padding: 4px 8px; font: 600 11px 'Segoe UI', var(--f-body); }
+.tabwin { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); }
+.tabwin .t { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font: 600 12.5px var(--f-head); border-bottom: 1px solid var(--line); }
+.tabwin .t .logo { width: 18px; height: 18px; border-radius: 5px; font-size: 7px; }
+.tabwin .t .x { margin-left: auto; color: var(--muted); }
+.tabwin .b { height: 46px; background: var(--bg); }
+.honest { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.honest ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; }
+.wizard-dots { display: flex; gap: 6px; align-items: center; color: var(--muted); font: 600 13px var(--f-head); }
+.wizard-dots i { width: 26px; height: 6px; border-radius: 3px; background: var(--line); }
+.wizard-dots i.on { background: var(--cash); }
 
 @media (max-width: 760px) {
   .intro { grid-template-columns: 1fr; }
