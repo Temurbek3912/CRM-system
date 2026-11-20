@@ -44,7 +44,20 @@
     copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
     receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
     alert: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.5"/>',
-    grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'
+    grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+    list: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+    monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+    camera: '<path d="M4 7h3l2-3h6l2 3h3v13H4z"/><circle cx="12" cy="13" r="3.5"/>',
+    pencil: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/>',
+    shirt: '<path d="M8 3 3 6l2 4 2-1v12h10V9l2 1 2-4-5-3a4 4 0 0 1-8 0z"/>',
+    dress: '<path d="M9 3h6l-1 5 4 13H6l4-13z"/>',
+    shoe: '<path d="M3 16V8h5l2 4 8 2a3 3 0 0 1 3 3v1H3z"/><path d="M3 19.5h18"/>',
+    bag: '<path d="M5 8h14l-1 13H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+    jeans: '<path d="M6 3h12l1 18h-5l-2-11-2 11H5z"/>',
+    gem: '<path d="M6 3h12l3 6-9 12L3 9z"/><path d="M3 9h18"/>',
+    jacket: '<path d="M9 3h6l5 4v14h-5V9M9 3 4 7v14h5V9M9 3l3 4 3-4M12 7v14"/>'
   };
 
   function ic(name) { return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + (ICONS[name] || '') + '</svg>'; }
@@ -84,6 +97,7 @@
       (hidden
         ? '<span class="btn eye on">' + ic('eye') + 'Показать <kbd>F8</kbd></span>'
         : '<span class="btn eye">' + ic('eyeoff') + 'Скрыть <kbd>F8</kbd></span>') +
+      '<span class="mode" title="Светлая или тёмная тема"><span data-mode="light">' + ic('sun') + '</span><span data-mode="dark">' + ic('moon') + '</span></span>' +
       '<span class="who"><span class="ava">' + user[2] + '</span><span><b>' + user[0] + '</b><small>' + user[1] + '</small></span>' + ic('chev') + '</span></div>';
     app.innerHTML = side + '<div class="main">' + top + app.innerHTML + '</div>';
   }
@@ -152,10 +166,48 @@
     });
   }
 
+  // ---------- тема: «как в Windows» / светлая / тёмная ----------
+  var root = document.documentElement;
+  var media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  function effective() {
+    var t = root.getAttribute('data-theme');
+    if (t === 'light' || t === 'dark') return t;
+    return media && media.matches ? 'dark' : 'light';
+  }
+  function syncTheme(choice) {
+    document.querySelectorAll('.tsw button').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-theme-set') === choice));
+    });
+    var eff = effective();
+    document.querySelectorAll('.mode [data-mode]').forEach(function (s) {
+      s.classList.toggle('on', s.getAttribute('data-mode') === eff);
+    });
+  }
+  function setTheme(choice) {
+    if (choice === 'system') { root.removeAttribute('data-theme'); } else { root.setAttribute('data-theme', choice); }
+    try { localStorage.setItem('sb7-theme', choice); } catch (e) { /* без хранилища — просто не запоминаем */ }
+    syncTheme(choice);
+  }
+
   document.querySelectorAll('.app').forEach(shell);
   paintIcons(document);
   paintLabels(document);
   document.querySelectorAll('[data-qr]').forEach(paintQr);
   fit();
   window.addEventListener('resize', fit);
+
+  var saved = null;
+  try { saved = localStorage.getItem('sb7-theme'); } catch (e) { saved = null; }
+  var initial = saved || root.getAttribute('data-theme') || 'system';
+  if (saved) { setTheme(saved); } else { syncTheme(initial); }
+  document.querySelectorAll('.tsw button').forEach(function (b) {
+    b.addEventListener('click', function () { setTheme(b.getAttribute('data-theme-set')); });
+  });
+  document.querySelectorAll('.mode [data-mode]').forEach(function (s) {
+    s.style.cursor = 'pointer';
+    s.addEventListener('click', function () { setTheme(s.getAttribute('data-mode')); });
+  });
+  if (media && media.addEventListener) {
+    media.addEventListener('change', function () { syncTheme(root.getAttribute('data-theme') || 'system'); });
+  }
 })();

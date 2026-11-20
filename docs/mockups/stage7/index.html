@@ -11,21 +11,29 @@
 <header class="intro">
   <div>
     <h1>ShopBase: новый вид программы</h1>
-    <p>Макеты на одобрение, этап 7. Данные демо-магазина «Made in Moda». Это картинки: кнопки не нажимаются. Посмотрите и скажите, что поменять.</p>
+    <p>Макеты на одобрение, этап 7. Данные демо-магазина «Made in Moda». Это картинки: кнопки не нажимаются, кроме выбора темы. Посмотрите и скажите, что поменять.</p>
+    <div class="themebar"><span>Тема:</span>
+      <span class="tsw" role="group" aria-label="Тема">
+        <button type="button" data-theme-set="light" aria-pressed="false"><i data-i="sun"></i>Светлая</button>
+        <button type="button" data-theme-set="dark" aria-pressed="false"><i data-i="moon"></i>Тёмная</button>
+        <button type="button" data-theme-set="system" aria-pressed="true"><i data-i="monitor"></i>Как в Windows</button>
+      </span></div>
   </div>
   <ul class="changes">
     <li><i data-i="check"></i><span>Меню: 8 крупных разделов, у каждого свой цвет и значок. Было 12 пунктов.</span></li>
     <li><i data-i="check"></i><span>Кнопка «Скрыть» (клавиша F8): суммы и долги прячутся, когда подходит покупатель.</span></li>
     <li><i data-i="check"></i><span>Новый раздел «Штрихкоды»: выбрали товары, нажали «Печать», получили наклейки на 58 или 80 мм.</span></li>
+    <li><i data-i="check"></i><span>Светлая и тёмная тема: переключатель в шапке программы (солнце и луна).</span></li>
+    <li><i data-i="check"></i><span>Товары, категории и приход: всё в одном разделе, три вкладки.</span></li>
     <li><i data-i="check"></i><span>Вход: сначала «Владелец» или «Сотрудник», потом пароль. Сменить продавца можно без выхода.</span></li>
     <li><i data-i="check"></i><span>С телефона: включили галочку, навели камеру на QR, разрешили телефон на компьютере.</span></li>
   </ul>
 </header>
 
 <nav class="toc" aria-label="Экраны">
-  <a href="#home">1 Главная</a><a href="#home-hidden">2 Скрытая главная</a><a href="#sale">3 Продажа</a>
-  <a href="#clients">4 Клиенты и долги</a><a href="#barcodes">5 Штрихкоды</a><a href="#login">6 Вход</a>
-  <a href="#phone">7 Телефон</a><a href="#network">8 Доступ с телефона</a><a href="#answer">Что ответить</a>
+  <a href="#home">1 Главная</a><a href="#home-hidden">2 Скрытая главная</a><a href="#sale">3 Продать</a>
+  <a href="#clients">4 Клиенты и долги</a><a href="#goods">5 Товары</a><a href="#categories">6 Категории</a><a href="#receive">7 Приход</a>
+  <a href="#barcodes">8 Штрихкоды</a><a href="#login">9 Вход</a><a href="#phone">10 Телефон</a><a href="#network">11 Доступ с телефона</a><a href="#answer">Что ответить</a>
 </nav>
 
 <!-- ============ 1. ГЛАВНАЯ ============ -->
@@ -223,76 +231,225 @@
   </div></div>
 </section>
 
-<!-- ============ 5. ШТРИХКОДЫ ============ -->
-<section class="screen" id="barcodes">
-  <div class="screen-head"><span class="num">5</span><h2>Штрихкоды</h2>
-    <p>Отметить товары галочкой, указать число наклеек, нажать «Печать». Сверху фильтры: категория, когда пришёл товар, остаток.</p></div>
-  <div class="fit"><div class="win"><div class="win-bar"><i></i><i></i><i></i><span>Штрихкоды — Made in Moda</span></div>
-    <div class="app" data-active="codes" data-user="Dilnoza|Менеджер|D">
+<!-- ============ 5. ТОВАРЫ ============ -->
+<section class="screen" id="goods">
+  <div class="screen-head"><span class="num">5</span><h2>Товары: список и новый товар</h2>
+    <p>Три вкладки: Товары, Приход, Категории. «Новый товар» открывается справа, список остаётся на виду.</p></div>
+  <div class="fit"><div class="win"><div class="win-bar"><i></i><i></i><i></i><span>Товары — Made in Moda</span></div>
+    <div class="app" data-active="goods" data-user="Nishonova|Владелец|Н">
       <div class="page">
-        <div class="ph"><h1>Штрихкоды и наклейки</h1>
-          <div class="steps"><span><i>1</i>Выбрать товары</span><span><i>2</i>Настроить наклейку</span><span><i>3</i>Печать</span></div></div>
-        <div class="filters">
-          <div class="field" style="flex:1"><i data-i="search"></i><span>Название или штрихкод</span></div>
+        <div class="ph"><h1>Товары</h1>
+          <span class="btn"><i data-i="truck"></i>Приход товара</span><span class="btn orange"><i data-i="plus"></i>Новый товар</span></div>
+        <div class="tabs-big"><span class="on"><i data-i="box"></i>Товары <i class="n">16</i></span><span><i data-i="truck"></i>Приход</span><span><i data-i="tag"></i>Категории <i class="n">7</i></span></div>
+        <div class="toolbar">
+          <div class="field"><i data-i="search"></i><span>Название или штрихкод</span></div>
           <span class="drop"><small>Категория:</small> все <i data-i="chev"></i></span>
-          <span class="drop on"><small>Пришли:</small> сегодня <i data-i="chev"></i></span>
-          <span class="drop"><small>Остаток:</small> есть <i data-i="chev"></i></span>
+          <span class="drop"><small>Остаток:</small> любой <i data-i="chev"></i></span>
+          <span class="drop"><small>Сначала:</small> новые <i data-i="chev"></i></span>
+          <span class="mode"><span class="on"><i data-i="list"></i></span><span><i data-i="grid"></i></span></span>
         </div>
-        <div class="bc">
-          <div class="stack">
-            <div class="bigsel"><span class="box on"><i data-i="check"></i></span><b>Выбрано 5 товаров · 34 наклейки</b><span class="drop" style="margin-left:auto"><small>Наклеек:</small> по остатку <i data-i="chev"></i></span></div>
-            <div class="card" style="padding:6px 14px">
-              <table>
-                <thead><tr><th></th><th>Товар</th><th>Штрихкод</th><th class="r">Цена</th><th>Наклеек</th></tr></thead>
-                <tbody>
-                  <tr><td><span class="box on"><i data-i="check"></i></span></td><td><div class="name"><span class="thumb">ПГ</span><div><b>Платье миди «Гулноза»</b><small>Платья · остаток 8</small></div></div></td><td data-code="200000000003"></td><td class="r">330 000</td><td><span class="step"><span><i data-i="minus"></i></span><b>8</b><span><i data-i="plus"></i></span></span></td></tr>
-                  <tr><td><span class="box on"><i data-i="check"></i></span></td><td><div class="name"><span class="thumb">ЮП</span><div><b>Юбка миди плиссе</b><small>Платья · остаток 7</small></div></div></td><td data-code="200000000016"></td><td class="r">250 000</td><td><span class="step"><span><i data-i="minus"></i></span><b>7</b><span><i data-i="plus"></i></span></span></td></tr>
-                  <tr><td><span class="box on"><i data-i="check"></i></span></td><td><div class="name"><span class="thumb" style="--t:var(--clients-soft);--tc:var(--clients)">КС</span><div><b>Кроссовки спортивные</b><small>Обувь · остаток 10</small></div></div></td><td data-code="200000000020"></td><td class="r">420 000</td><td><span class="step"><span><i data-i="minus"></i></span><b>10</b><span><i data-i="plus"></i></span></span></td></tr>
-                  <tr><td><span class="box on"><i data-i="check"></i></span></td><td><div class="name"><span class="thumb" style="--t:var(--sell-soft);--tc:var(--sell)">КК</span><div><b>Кожаная куртка мужская</b><small>Верхняя одежда · остаток 5</small></div></div></td><td data-code="200000000009"></td><td class="r">690 000</td><td><span class="step"><span><i data-i="minus"></i></span><b>5</b><span><i data-i="plus"></i></span></span></td></tr>
-                  <tr><td><span class="box on"><i data-i="check"></i></span></td><td><div class="name"><span class="thumb" style="--t:var(--reports-soft);--tc:var(--reports)">КВ</span><div><b>Клатч вечерний</b><small>Сумки · остаток 4</small></div></div></td><td data-code="200000000012"></td><td class="r">570 000</td><td><span class="step"><span><i data-i="minus"></i></span><b>4</b><span><i data-i="plus"></i></span></span></td></tr>
-                  <tr><td><span class="box"></span></td><td><div class="name"><span class="thumb" style="--t:var(--sell-soft);--tc:var(--sell)">РБ</span><div><b>Рубашка мужская белая</b><small>Рубашки и блузки · остаток 13</small></div></div></td><td data-code="200000000011"></td><td class="r">130 000</td><td><span class="step"><span><i data-i="minus"></i></span><b>0</b><span><i data-i="plus"></i></span></span></td></tr>
-                </tbody>
-              </table>
-            </div>
+        <div class="dl" style="grid-template-columns:minmax(0,1fr) 380px">
+          <div class="card" style="padding:6px 14px">
+            <table>
+              <thead><tr><th>Товар</th><th class="r">Цена</th><th class="r">Остаток</th><th></th></tr></thead>
+              <tbody>
+                <tr><td><div class="name"><span class="thumb">ПГ</span><div><b>Платье миди «Гулноза»</b><small style="display:flex;align-items:center;gap:8px;margin-top:3px"><span class="cat" style="--c:var(--reports);--c-soft:var(--reports-soft)"><i data-i="dress"></i>Платья</span> S, M, L</small></div></div></td><td class="r"><b>330 000</b></td><td class="r"><span class="chip ok">8 шт.</span></td>
+                  <td><div class="acts-cell"><span class="btn sm icon" title="Изменить"><i data-i="pencil"></i></span><span class="btn sm icon" title="Наклейки"><i data-i="barcode"></i></span></div></td></tr>
+                <tr><td><div class="name"><span class="thumb" style="--t:var(--clients-soft);--tc:var(--clients)">ДЖ</span><div><b>Джинсы skinny</b><small style="display:flex;align-items:center;gap:8px;margin-top:3px"><span class="cat" style="--c:var(--clients);--c-soft:var(--clients-soft)"><i data-i="jeans"></i>Брюки и джинсы</span> 26–32</small></div></div></td><td class="r"><b>220 000</b></td><td class="r"><span class="chip warn">2 шт.</span></td>
+                  <td><div class="acts-cell"><span class="btn sm icon"><i data-i="pencil"></i></span><span class="btn sm icon"><i data-i="barcode"></i></span></div></td></tr>
+                <tr><td><div class="name"><span class="thumb" style="--t:var(--sell-soft);--tc:var(--sell)">КС</span><div><b>Кроссовки спортивные</b><small style="display:flex;align-items:center;gap:8px;margin-top:3px"><span class="cat" style="--c:var(--sell);--c-soft:var(--sell-soft)"><i data-i="shoe"></i>Обувь</span> 38–44</small></div></div></td><td class="r"><b>420 000</b></td><td class="r"><span class="chip ok">10 шт.</span></td>
+                  <td><div class="acts-cell"><span class="btn sm icon"><i data-i="pencil"></i></span><span class="btn sm icon"><i data-i="barcode"></i></span></div></td></tr>
+                <tr><td><div class="name"><span class="thumb" style="--t:var(--cash-soft);--tc:var(--cash)">КК</span><div><b>Кожаная куртка мужская</b><small style="display:flex;align-items:center;gap:8px;margin-top:3px"><span class="cat" style="--c:var(--cash);--c-soft:var(--cash-soft)"><i data-i="jacket"></i>Верхняя одежда</span> M, L, XL</small></div></div></td><td class="r"><b>690 000</b></td><td class="r"><span class="chip ok">5 шт.</span></td>
+                  <td><div class="acts-cell"><span class="btn sm icon"><i data-i="pencil"></i></span><span class="btn sm icon"><i data-i="barcode"></i></span></div></td></tr>
+                <tr><td><div class="name"><span class="thumb" style="--t:var(--goods-soft);--tc:var(--goods)">КВ</span><div><b>Клатч вечерний</b><small style="display:flex;align-items:center;gap:8px;margin-top:3px"><span class="cat" style="--c:var(--goods);--c-soft:var(--goods-soft)"><i data-i="bag"></i>Сумки</span> один размер</small></div></div></td><td class="r"><b>570 000</b></td><td class="r"><span class="chip ok">4 шт.</span></td>
+                  <td><div class="acts-cell"><span class="btn sm icon"><i data-i="pencil"></i></span><span class="btn sm icon"><i data-i="barcode"></i></span></div></td></tr>
+                <tr><td><div class="name"><span class="thumb" style="--t:var(--bad-soft);--tc:var(--bad)">БЗ</span><div><b>Ботинки зимние</b><small style="display:flex;align-items:center;gap:8px;margin-top:3px"><span class="cat" style="--c:var(--sell);--c-soft:var(--sell-soft)"><i data-i="shoe"></i>Обувь</span> 39–43</small></div></div></td><td class="r"><b>480 000</b></td><td class="r"><span class="chip bad">нет</span></td>
+                  <td><div class="acts-cell"><span class="btn sm icon"><i data-i="pencil"></i></span><span class="btn sm icon"><i data-i="barcode"></i></span></div></td></tr>
+              </tbody>
+            </table>
           </div>
-          <div class="panel">
-            <div><span class="lbl">Лента в принтере</span><div class="opt2 two"><span class="on">58 мм<small>узкая</small></span><span>80 мм<small>широкая</small></span></div></div>
-            <div><span class="lbl">Размер наклейки</span><div class="opt2"><span class="on">58 × 40<small>обычная</small></span><span>58 × 30<small>низкая</small></span><span>40 × 25<small>маленькая</small></span></div></div>
-            <div><span class="lbl">Что печатать</span>
-              <div class="toggles"><span class="tg"><span class="sw on"></span>Логотип</span><span class="tg"><span class="sw on"></span>Название</span><span class="tg"><span class="sw on"></span>Цена</span><span class="tg"><span class="sw"></span>Размер</span></div></div>
-            <div class="preview">
-              <div class="label zoom">
-                <div class="lt"><span class="mono">MM</span>MADE IN MODA</div>
-                <div class="ln">Платье миди «Гулноза»</div>
-                <i data-ean="200000000003"></i>
-                <div class="lp"><small>Платья</small>330 000 сум</div>
+          <div class="drawer">
+            <div class="modal-h"><h3>Новый товар</h3><span class="btn sm icon"><i data-i="x"></i></span></div>
+            <div class="form">
+              <div class="drop-zone"><span class="ph-img"><i data-i="camera"></i></span><div><b>Добавить фото</b><small>с компьютера или камерой</small></div></div>
+              <div><span class="lbl">Название</span><div class="input focus">Летнее платье «Нигора»</div></div>
+              <div><span class="lbl">Категория</span><div class="input"><span class="cat" style="--c:var(--reports);--c-soft:var(--reports-soft)"><i data-i="dress"></i>Платья</span><i data-i="chev" style="margin-left:auto"></i></div>
+                <span class="hint" style="margin-top:6px"><i data-i="plus"></i>Нет нужной? Новая категория прямо из списка</span></div>
+              <div class="two">
+                <div><span class="lbl">Цена продажи</span><div class="input">350 000<small>сум</small></div></div>
+                <div><span class="lbl">Закупка</span><div class="input">220 000<small><i data-i="lock"></i></small></div></div>
               </div>
-              <small>Предпросмотр, увеличено</small>
+              <div><span class="lbl">Размеры и сколько пришло</span>
+                <div class="sizes"><span>XS</span><span class="on">S · 2</span><span class="on">M · 3</span><span class="on">L · 2</span><span>XL</span><span>+</span></div></div>
+              <div><span class="lbl">Штрихкод</span><div class="opt2 two tight"><span class="on">Создать сам</span><span>Есть на бирке</span></div>
+                <span class="hint" style="margin-top:6px"><i data-i="barcode"></i>Программа даст код вида 2000000000176</span></div>
+              <div class="tg"><span class="sw on"></span>Сразу напечатать 7 наклеек</div>
+              <div class="two"><span class="btn">Отмена</span><span class="btn orange">Сохранить</span></div>
             </div>
-            <span class="drop" style="justify-content:space-between"><span><small>Принтер:</small> XP-58 (чековый)</span><i data-i="chev"></i></span>
-            <span class="btn dark xl"><i data-i="printer"></i>Печать · 34 наклейки</span>
           </div>
         </div>
       </div>
     </div>
   </div></div>
+  <ul class="notes">
+    <li><i data-i="lock"></i><span>Цену закупки видят владелец и менеджер. Кассир её не видит.</span></li>
+    <li><i data-i="dress"></i><span>Размеры с количеством: один товар «Платье» с S·2, M·3, L·2, а не три отдельных товара.</span></li>
+    <li><i data-i="barcode"></i><span>Есть код на бирке — нажмите «Есть на бирке» и пикните сканером. Нет — программа создаст свой.</span></li>
+  </ul>
+</section>
 
-  <h3 style="margin:22px 0 10px;font-size:17px">Так наклейки выйдут на ленте 58 мм (натуральная величина)</h3>
+<section class="screen" id="categories">
+  <div class="screen-head"><span class="num">6</span><h2>Категории</h2>
+    <p>Плитки с цветом и значком. Новая категория — название, цвет, значок, и всё.</p></div>
+  <div class="fit"><div class="win"><div class="win-bar"><i></i><i></i><i></i><span>Товары · Категории — Made in Moda</span></div>
+    <div class="app" data-active="goods" data-user="Nishonova|Владелец|Н">
+      <div class="page">
+        <div class="ph"><h1>Товары</h1>
+          <span class="btn"><i data-i="truck"></i>Приход товара</span><span class="btn orange"><i data-i="plus"></i>Новый товар</span></div>
+        <div class="tabs-big"><span><i data-i="box"></i>Товары <i class="n">16</i></span><span><i data-i="truck"></i>Приход</span><span class="on"><i data-i="tag"></i>Категории <i class="n">7</i></span></div>
+        <div class="cats">
+          <div class="catcard" style="--c:var(--reports);--c-soft:var(--reports-soft)"><span class="ico"><i data-i="dress"></i></span><div><b>Платья</b><br><small>4 товара · 19 шт.</small></div><div class="foot"><a class="link">Открыть →</a><span class="btn sm icon"><i data-i="pencil"></i></span></div></div>
+          <div class="catcard" style="--c:var(--clients);--c-soft:var(--clients-soft)"><span class="ico"><i data-i="jeans"></i></span><div><b>Брюки и джинсы</b><br><small>3 товара · 9 шт.</small></div><div class="foot"><a class="link">Открыть →</a><span class="btn sm icon"><i data-i="pencil"></i></span></div></div>
+          <div class="catcard" style="--c:var(--sell);--c-soft:var(--sell-soft)"><span class="ico"><i data-i="shoe"></i></span><div><b>Обувь</b><br><small>2 товара · 10 шт.</small></div><div class="foot"><a class="link">Открыть →</a><span class="btn sm icon"><i data-i="pencil"></i></span></div></div>
+          <div class="catcard" style="--c:var(--cash);--c-soft:var(--cash-soft)"><span class="ico"><i data-i="jacket"></i></span><div><b>Верхняя одежда</b><br><small>3 товара · 7 шт.</small></div><div class="foot"><a class="link">Открыть →</a><span class="btn sm icon"><i data-i="pencil"></i></span></div></div>
+          <div class="catcard" style="--c:var(--goods);--c-soft:var(--goods-soft)"><span class="ico"><i data-i="bag"></i></span><div><b>Сумки</b><br><small>1 товар · 4 шт.</small></div><div class="foot"><a class="link">Открыть →</a><span class="btn sm icon"><i data-i="pencil"></i></span></div></div>
+          <div class="catcard" style="--c:var(--codes);--c-soft:var(--codes-soft)"><span class="ico"><i data-i="shirt"></i></span><div><b>Рубашки и блузки</b><br><small>2 товара · 21 шт.</small></div><div class="foot"><a class="link">Открыть →</a><span class="btn sm icon"><i data-i="pencil"></i></span></div></div>
+          <div class="catcard" style="--c:var(--bad);--c-soft:var(--bad-soft)"><span class="ico"><i data-i="gem"></i></span><div><b>Аксессуары</b><br><small>пока пусто</small></div><div class="foot"><a class="link">Открыть →</a><span class="btn sm icon"><i data-i="pencil"></i></span></div></div>
+          <div class="catcard add"><span class="ico"><i data-i="plus"></i></span><b>Новая категория</b></div>
+        </div>
+        <div class="scrim">
+          <div class="modal">
+            <div class="modal-h"><h3>Новая категория</h3><span class="btn sm icon"><i data-i="x"></i></span></div>
+            <div><span class="lbl">Название</span><div class="input focus">Аксессуары</div></div>
+            <div><span class="lbl">Цвет</span>
+              <div class="swatches"><span style="--c:var(--reports)"></span><span style="--c:var(--clients)"></span><span style="--c:var(--sell)"></span><span style="--c:var(--cash)"></span><span style="--c:var(--goods)"></span><span class="on" style="--c:var(--bad)"><i data-i="check"></i></span><span style="--c:var(--codes)"></span></div></div>
+            <div><span class="lbl">Значок</span>
+              <div class="iconpick"><span><i data-i="dress"></i></span><span><i data-i="shirt"></i></span><span><i data-i="jeans"></i></span><span><i data-i="shoe"></i></span><span><i data-i="bag"></i></span><span class="on"><i data-i="gem"></i></span></div></div>
+            <div class="tg"><span class="sw on"></span>Показывать кнопкой в «Продать»</div>
+            <div class="foot"><span class="btn">Отмена</span><span class="btn orange">Создать категорию</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <ul class="notes">
+    <li><i data-i="tag"></i><span>Категории создают и меняют владелец и менеджер. Удалить можно только пустую категорию.</span></li>
+    <li><i data-i="cart"></i><span>Категории с галочкой «в Продать» становятся быстрыми кнопками над корзиной.</span></li>
+  </ul>
+</section>
+
+<section class="screen" id="receive">
+  <div class="screen-head"><span class="num">7</span><h2>Приход товара</h2>
+    <p>Пикаете сканером или ищете по названию, ставите «сколько пришло», нажимаете «Провести». Наклейки на приход печатаются одной кнопкой.</p></div>
+  <div class="fit"><div class="win"><div class="win-bar"><i></i><i></i><i></i><span>Товары · Приход — Made in Moda</span></div>
+    <div class="app" data-active="goods" data-user="Dilnoza|Менеджер|D">
+      <div class="page">
+        <div class="ph"><h1>Товары</h1>
+          <span class="btn"><i data-i="truck"></i>Приход товара</span><span class="btn orange"><i data-i="plus"></i>Новый товар</span></div>
+        <div class="tabs-big"><span><i data-i="box"></i>Товары <i class="n">16</i></span><span class="on"><i data-i="truck"></i>Приход</span><span><i data-i="tag"></i>Категории <i class="n">7</i></span></div>
+        <div class="field big" style="border-color:var(--goods)"><i data-i="scan" style="color:var(--goods)"></i><span>Сканируйте товар или введите название. Нового товара нет в списке — «Новый товар»</span><kbd>F2</kbd></div>
+        <div class="card" style="padding:6px 14px">
+          <table>
+            <thead><tr><th>Товар</th><th class="r">Было</th><th>Пришло</th><th class="r">Станет</th><th class="r">Закупка за шт.</th><th class="r">Сумма</th><th></th></tr></thead>
+            <tbody>
+              <tr><td><div class="name"><span class="thumb">ПГ</span><div><b>Платье миди «Гулноза»</b><small>Платья · M</small></div></div></td><td class="r">3</td><td><span class="step"><span><i data-i="minus"></i></span><b>5</b><span><i data-i="plus"></i></span></span></td><td class="r"><b>8</b></td><td class="r">210 000</td><td class="r"><b>1 050 000</b></td><td><span class="btn sm icon"><i data-i="trash"></i></span></td></tr>
+              <tr><td><div class="name"><span class="thumb" style="--t:var(--sell-soft);--tc:var(--sell)">КС</span><div><b>Кроссовки спортивные</b><small>Обувь · 41</small></div></div></td><td class="r">4</td><td><span class="step"><span><i data-i="minus"></i></span><b>6</b><span><i data-i="plus"></i></span></span></td><td class="r"><b>10</b></td><td class="r">260 000</td><td class="r"><b>1 560 000</b></td><td><span class="btn sm icon"><i data-i="trash"></i></span></td></tr>
+              <tr><td><div class="name"><span class="thumb" style="--t:var(--cash-soft);--tc:var(--cash)">КК</span><div><b>Кожаная куртка мужская</b><small>Верхняя одежда · L</small></div></div></td><td class="r">1</td><td><span class="step"><span><i data-i="minus"></i></span><b>4</b><span><i data-i="plus"></i></span></span></td><td class="r"><b>5</b></td><td class="r">450 000</td><td class="r"><b>1 800 000</b></td><td><span class="btn sm icon"><i data-i="trash"></i></span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="bottombar">
+          <span class="drop"><small>Поставщик:</small> Ташкент, «Абу Сахий» <i data-i="chev"></i></span>
+          <div class="grow"></div>
+          <div class="sum"><small>15 штук на сумму</small><b>4 410 000 сум</b></div>
+          <div class="tg"><span class="sw on"></span>Напечатать 15 наклеек</div>
+          <span class="btn orange" style="height:52px;padding:0 22px;font-size:16px"><i data-i="check"></i>Провести приход</span>
+        </div>
+      </div>
+    </div>
+  </div></div>
+</section>
+
+<!-- ============ 8. ШТРИХКОДЫ ============ -->
+<section class="screen" id="barcodes">
+  <div class="screen-head"><span class="num">8</span><h2>Штрихкоды</h2>
+    <p>Плитки товаров с галочкой и количеством наклеек, справа наклейка на ленте и одна большая кнопка «Печать».</p></div>
+  <div class="fit"><div class="win"><div class="win-bar"><i></i><i></i><i></i><span>Штрихкоды — Made in Moda</span></div>
+    <div class="app" data-active="codes" data-user="Dilnoza|Менеджер|D">
+      <div class="page">
+        <div class="ph"><div><h1>Штрихкоды и наклейки</h1><p>Отметьте товары, проверьте наклейку и нажмите «Печать»</p></div>
+          <span class="btn"><i data-i="barcode"></i>Создать коды · 2 товара без кода</span></div>
+        <ol class="stepper">
+          <li class="done"><i><svg class="i" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></i><span><b>Товары</b><small>выбрано 5 из 16</small></span></li>
+          <li class="cur"><i>2</i><span><b>Наклейка</b><small>лента 58 мм · 58 × 40</small></span></li>
+          <li><i>3</i><span><b>Печать</b><small>34 наклейки</small></span></li>
+        </ol>
+        <div class="bc" style="grid-template-columns:minmax(0,1fr) 352px">
+          <div class="stack" style="gap:12px">
+            <div class="toolbar" style="grid-template-columns:minmax(0,1fr) auto auto auto">
+              <div class="field"><i data-i="search"></i><span>Поиск товара</span></div>
+              <span class="drop"><small>Категория:</small> все <i data-i="chev"></i></span>
+              <span class="drop on"><small>Пришли:</small> сегодня <i data-i="chev"></i></span>
+              <span class="btn icon" style="width:42px;height:42px" title="Ещё фильтры: остаток, без кода"><i data-i="filter"></i></span>
+            </div>
+            <div class="selbar"><span class="box on"><i data-i="check"></i></span><b style="white-space:nowrap">5 товаров · 34 наклейки</b><a class="link">Снять</a><span class="grow"></span><small>Наклеек:</small>
+              <span class="seg"><span class="on">по остатку</span><span>по 1</span><span>вручную</span></span></div>
+            <div class="ptiles">
+              <div class="pt on"><div class="pt-top"><span class="box on"><i data-i="check"></i></span><span class="pt-code" data-code="200000000003"></span></div><div class="pt-img">ПГ</div><b class="pt-name">Платье миди «Гулноза»</b><div class="pt-meta"><span>Платья</span><b>330 000</b></div><div class="pt-foot"><span class="step"><span><i data-i="minus"></i></span><b>8</b><span><i data-i="plus"></i></span></span><small>наклеек<br>остаток 8</small></div></div>
+              <div class="pt on"><div class="pt-top"><span class="box on"><i data-i="check"></i></span><span class="pt-code" data-code="200000000016"></span></div><div class="pt-img" style="--t:var(--reports-soft);--tc:var(--reports)">ЮП</div><b class="pt-name">Юбка миди плиссе</b><div class="pt-meta"><span>Платья</span><b>250 000</b></div><div class="pt-foot"><span class="step"><span><i data-i="minus"></i></span><b>7</b><span><i data-i="plus"></i></span></span><small>наклеек<br>остаток 7</small></div></div>
+              <div class="pt on"><div class="pt-top"><span class="box on"><i data-i="check"></i></span><span class="pt-code" data-code="200000000020"></span></div><div class="pt-img" style="--t:var(--sell-soft);--tc:var(--sell)">КС</div><b class="pt-name">Кроссовки спортивные</b><div class="pt-meta"><span>Обувь</span><b>420 000</b></div><div class="pt-foot"><span class="step"><span><i data-i="minus"></i></span><b>10</b><span><i data-i="plus"></i></span></span><small>наклеек<br>остаток 10</small></div></div>
+              <div class="pt on"><div class="pt-top"><span class="box on"><i data-i="check"></i></span><span class="pt-code" data-code="200000000009"></span></div><div class="pt-img" style="--t:var(--cash-soft);--tc:var(--cash)">КК</div><b class="pt-name">Кожаная куртка мужская</b><div class="pt-meta"><span>Верхняя одежда</span><b>690 000</b></div><div class="pt-foot"><span class="step"><span><i data-i="minus"></i></span><b>5</b><span><i data-i="plus"></i></span></span><small>наклеек<br>остаток 5</small></div></div>
+              <div class="pt on"><div class="pt-top"><span class="box on"><i data-i="check"></i></span><span class="pt-code" data-code="200000000012"></span></div><div class="pt-img" style="--t:var(--goods-soft);--tc:var(--goods)">КВ</div><b class="pt-name">Клатч вечерний</b><div class="pt-meta"><span>Сумки</span><b>570 000</b></div><div class="pt-foot"><span class="step"><span><i data-i="minus"></i></span><b>4</b><span><i data-i="plus"></i></span></span><small>наклеек<br>остаток 4</small></div></div>
+              <div class="pt off"><div class="pt-top"><span class="box"></span><span class="chip warn" style="height:24px;font-size:12px">нет кода</span></div><div class="pt-img" style="--t:var(--codes-soft);--tc:var(--codes)">РБ</div><b class="pt-name">Рубашка мужская белая</b><div class="pt-meta"><span>Рубашки</span><b>130 000</b></div><div class="pt-foot"><span class="btn sm" style="width:100%"><i data-i="barcode"></i>Создать код</span></div></div>
+            </div>
+          </div>
+          <aside class="lpanel">
+            <div class="paper-stage">
+              <div class="strip">
+                <div class="stub"></div>
+                <div class="cut"></div>
+                <div class="label">
+                  <div class="lt"><span class="mono">MM</span>MADE IN MODA</div>
+                  <div class="ln">Платье миди «Гулноза»</div>
+                  <i data-ean="200000000003"></i>
+                  <div class="lp"><small>Платья</small>330 000 сум</div>
+                </div>
+                <div class="cut"></div>
+                <div class="stub"></div>
+              </div>
+              <small><i data-i="printer"></i>Так выйдет на ленте, увеличено</small>
+            </div>
+            <div class="sect"><span class="lbl" style="margin:0">Лента</span><div class="opt2 two tight"><span class="on">58 мм</span><span>80 мм</span></div></div>
+            <div class="sect"><span class="lbl" style="margin:0">Размер наклейки, мм</span><div class="opt2 tight"><span class="on">58 × 40</span><span>58 × 30</span><span>40 × 25</span></div></div>
+            <div class="sect"><span class="lbl" style="margin:0">Что печатать</span>
+              <div class="checkchips"><span class="on"><i data-i="check"></i>Логотип</span><span class="on"><i data-i="check"></i>Название</span><span class="on"><i data-i="check"></i>Цена</span><span class="on"><i data-i="check"></i>Категория</span><span><i data-i="plus"></i>Размер</span></div></div>
+            <div class="sect"><div class="lsum"><div><b>5</b><small>товаров</small></div><div><b>34</b><small>наклейки</small></div><div><b>1,4 м</b><small>ленты</small></div></div></div>
+            <div class="sect">
+              <span class="drop" style="justify-content:space-between"><span><small>Принтер:</small> XP-58 (чековый)</span><i data-i="chev"></i></span>
+              <span class="btn dark xl"><i data-i="printer"></i>Печать</span>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </div>
+  </div></div>
+
+  <h3 style="margin:22px 0 10px;font-size:17px">Наклейки на ленте 58 мм в натуральную величину</h3>
   <div class="roll">
     <div class="label"><div class="lt"><span class="mono">MM</span>MADE IN MODA</div><div class="ln">Платье миди «Гулноза»</div><i data-ean="200000000003"></i><div class="lp"><small>Платья</small>330 000 сум</div></div>
     <div class="label"><div class="lt"><span class="mono">MM</span>MADE IN MODA</div><div class="ln">Кроссовки спортивные</div><i data-ean="200000000020"></i><div class="lp"><small>Обувь</small>420 000 сум</div></div>
     <div class="label"><div class="lt"><span class="mono">MM</span>MADE IN MODA</div><div class="ln">Кожаная куртка мужская</div><i data-ean="200000000009"></i><div class="lp"><small>Верхняя одежда</small>690 000 сум</div></div>
   </div>
   <ul class="notes">
-    <li><i data-i="barcode"></i><span>Штрихкод EAN-13, как сейчас в программе. Чёрные полосы с белыми полями по краям: сканер считывает с первого раза.</span></li>
-    <li><i data-i="printer"></i><span>Только чёрный цвет. Логотип магазина сам переводится в чёрно-белый, тонкие линии не теряются.</span></li>
-    <li><i data-i="truck"></i><span>После «Приход товара» кнопка «Напечатать наклейки на этот приход» открывает этот экран с уже выбранными товарами.</span></li>
+    <li><i data-i="barcode"></i><span>Штрихкод EAN-13, как сейчас в программе. Белые поля по краям, полосы не тоньше 0,33 мм: сканер берёт с первого раза.</span></li>
+    <li><i data-i="printer"></i><span>Только чёрный цвет. Логотип сам становится чёрно-белым. Каждая наклейка — отдельный кусок ленты.</span></li>
+    <li><i data-i="truck"></i><span>После прихода товара кнопка «Напечатать наклейки» открывает этот экран с уже выбранными товарами.</span></li>
   </ul>
 </section>
 
-<!-- ============ 6. ВХОД ============ -->
+<!-- ============ 9. ВХОД ============ -->
 <section class="screen" id="login">
-  <div class="screen-head"><span class="num">6</span><h2>Вход и смена продавца</h2>
+  <div class="screen-head"><span class="num">9</span><h2>Вход и смена продавца</h2>
     <p>Шаг 1: кто входит. Шаг 2: имя сотрудника и пароль. Тот же экран открывается из меню «Сменить пользователя».</p></div>
   <div class="pair">
     <div class="fit"><div class="win w640"><div class="win-bar"><i></i><i></i><i></i><span>Вход</span></div>
@@ -332,7 +489,7 @@
 
 <!-- ============ 7. ТЕЛЕФОН ============ -->
 <section class="screen" id="phone">
-  <div class="screen-head"><span class="num">7</span><h2>На телефоне</h2>
+  <div class="screen-head"><span class="num">10</span><h2>На телефоне</h2>
     <p>Те же разделы внизу экрана, большая кнопка «Продать» посередине. Камера телефона работает как сканер.</p></div>
   <div class="phones">
     <div class="phone">
@@ -370,7 +527,7 @@
 
 <!-- ============ 8. ДОСТУП С ТЕЛЕФОНА ============ -->
 <section class="screen" id="network">
-  <div class="screen-head"><span class="num">8</span><h2>Доступ с телефона и второго компьютера</h2>
+  <div class="screen-head"><span class="num">11</span><h2>Доступ с телефона и второго компьютера</h2>
     <p>Настройки → «Доступ с телефона». Выключено, пока владелец сам не включит. Новый телефон работает только после «Разрешить» на компьютере магазина.</p></div>
   <div class="fit"><div class="win"><div class="win-bar"><i></i><i></i><i></i><span>Настройки — Made in Moda</span></div>
     <div class="app" data-active="settings" data-user="Nishonova|Владелец|Н">
