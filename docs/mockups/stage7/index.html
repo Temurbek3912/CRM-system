@@ -1,0 +1,433 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ShopBase 7 — новый вид</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Manrope:wght@500;600;700;800&display=swap">
+<link rel="stylesheet" href="style.css">
+
+<div class="doc">
+
+<header class="intro">
+  <div>
+    <h1>ShopBase: новый вид программы</h1>
+    <p>Макеты на одобрение, этап 7. Данные демо-магазина «Made in Moda». Это картинки: кнопки не нажимаются. Посмотрите и скажите, что поменять.</p>
+  </div>
+  <ul class="changes">
+    <li><i data-i="check"></i><span>Меню: 8 крупных разделов, у каждого свой цвет и значок. Было 12 пунктов.</span></li>
+    <li><i data-i="check"></i><span>Кнопка «Скрыть» (клавиша F8): суммы и долги прячутся, когда подходит покупатель.</span></li>
+    <li><i data-i="check"></i><span>Новый раздел «Штрихкоды»: выбрали товары, нажали «Печать», получили наклейки на 58 или 80 мм.</span></li>
+    <li><i data-i="check"></i><span>Вход: сначала «Владелец» или «Сотрудник», потом пароль. Сменить продавца можно без выхода.</span></li>
+    <li><i data-i="check"></i><span>С телефона: включили галочку, навели камеру на QR, разрешили телефон на компьютере.</span></li>
+  </ul>
+</header>
+
+<nav class="toc" aria-label="Экраны">
+  <a href="#home">1 Главная</a><a href="#home-hidden">2 Скрытая главная</a><a href="#sale">3 Продажа</a>
+  <a href="#clients">4 Клиенты и долги</a><a href="#barcodes">5 Штрихкоды</a><a href="#login">6 Вход</a>
+  <a href="#phone">7 Телефон</a><a href="#network">8 Доступ с телефона</a><a href="#answer">Что ответить</a>
+</nav>
+
+<!-- ============ 1. ГЛАВНАЯ ============ -->
+<section class="screen" id="home">
+  <div class="screen-head"><span class="num">1</span><h2>Главная</h2>
+    <p>Сверху главные кнопки, ниже цифры за сегодня и кто должен заплатить. Один человек — одна строка, даже если у клиента две рассрочки.</p></div>
+  <div class="fit"><div class="win"><div class="win-bar"><i></i><i></i><i></i><span>Главная — Made in Moda</span></div>
+    <div class="app" data-active="home" data-user="Nishonova|Владелец|Н">
+      <div class="page">
+        <div class="hello"><h1>Добрый день, Nishonova</h1><p>Пятница, 20 ноября</p></div>
+        <div class="acts">
+          <a class="act big"><span class="ico"><i data-i="cart"></i></span><b>Продать</b><kbd>F2</kbd></a>
+          <a class="act" style="--c:var(--clients);--c-soft:var(--clients-soft)"><span class="ico"><i data-i="coins"></i></span><b>Принять платёж</b></a>
+          <a class="act" style="--c:var(--clients);--c-soft:var(--clients-soft)"><span class="ico"><i data-i="useradd"></i></span><b>Новый клиент</b></a>
+          <a class="act" style="--c:var(--goods);--c-soft:var(--goods-soft)"><span class="ico"><i data-i="truck"></i></span><b>Приход товара</b></a>
+          <a class="act" style="--c:var(--codes);--c-soft:var(--codes-soft)"><span class="ico"><i data-i="barcode"></i></span><b>Печать наклеек</b></a>
+        </div>
+        <div class="kpis">
+          <div class="kpi"><span>Продано сегодня</span><b>3 450 000 <em>сум</em></b><small>7 чеков · вчера 2 980 000</small></div>
+          <div class="kpi"><span>Принято платежей</span><b>1 120 000 <em>сум</em></b><small>4 платежа по рассрочке</small></div>
+          <div class="kpi"><span>В кассе сейчас</span><b>2 870 000 <em>сум</em></b><small>нал 2 140 000 · карта 730 000</small></div>
+          <div class="kpi warn"><span>Должны заплатить</span><b>5 046 827 <em>сум</em></b><small>13 клиентов, все просрочили</small></div>
+        </div>
+        <div class="cols">
+          <div class="card">
+            <div class="card-h"><h3>Кто должен заплатить</h3>
+              <span class="seg"><span>Сегодня <i>5</i></span><span class="on">Просрочили <i class="bad">13</i></span><span>На неделе <i>9</i></span></span></div>
+            <div class="row"><span class="ava" style="--a:var(--bad-soft);--ac:var(--bad)">ZY</span><span class="who-t"><b>Zarina Yusupova</b><small>+998 97 712 34 56 · 2 рассрочки</small></span>
+              <span class="chip bad">86 дней</span><span class="amt">570 999<small>к оплате</small></span><span class="btn sm primary">Принять</span></div>
+            <div class="row"><span class="ava" style="--a:var(--bad-soft);--ac:var(--bad)">GR</span><span class="who-t"><b>Gulbahor Rashidova</b><small>+998 99 443 32 21</small></span>
+              <span class="chip bad">85 дней</span><span class="amt">460 000<small>к оплате</small></span><span class="btn sm primary">Принять</span></div>
+            <div class="row"><span class="ava" style="--a:var(--bad-soft);--ac:var(--bad)">BN</span><span class="who-t"><b>Bekzod Nazarov</b><small>+998 90 111 22 44</small></span>
+              <span class="chip bad">77 дней</span><span class="amt">59 999<small>к оплате</small></span><span class="btn sm primary">Принять</span></div>
+            <div class="row"><span class="ava" style="--a:var(--warn-soft);--ac:var(--warn)">AR</span><span class="who-t"><b>Aziza Rakhimova</b><small>+998 93 334 55 66 · 2 рассрочки</small></span>
+              <span class="chip bad">70 дней</span><span class="amt">248 999<small>к оплате</small></span><span class="btn sm primary">Принять</span></div>
+            <div class="row"><span class="ava" style="--a:var(--warn-soft);--ac:var(--warn)">OQ</span><span class="who-t"><b>Otabek Qodirov</b><small>+998 90 765 43 21</small></span>
+              <span class="chip bad">62 дня</span><span class="amt">123 000<small>к оплате</small></span><span class="btn sm primary">Принять</span></div>
+            <div style="padding-top:8px"><a class="link">Все 13 должников →</a></div>
+          </div>
+          <div class="stack">
+            <div class="card"><div class="card-h"><h3>Последние продажи</h3><a class="link">Все чеки →</a></div>
+              <div class="row"><span class="who-t"><b>MM-00087 · Shahzod Yusupov</b><small>сегодня 12:40 · наличные</small></span><span class="amt">260 000</span></div>
+              <div class="row"><span class="who-t"><b>MM-00086 · Feruza Islomova</b><small>сегодня 11:15 · карта</small></span><span class="amt">90 000</span></div>
+              <div class="row"><span class="who-t"><b>MM-00085 · Javlon Mirzaev</b><small>сегодня 10:05 · рассрочка 6 мес.</small></span><span class="amt">210 000</span></div>
+            </div>
+            <div class="card"><div class="card-h"><h3>Заканчивается</h3><a class="link">Товары →</a></div>
+              <div class="row"><span class="who-t"><b>Ботинки зимние</b></span><span class="chip bad">нет</span></div>
+              <div class="row"><span class="who-t"><b>Пуховик женский</b></span><span class="chip warn">1 шт.</span></div>
+              <div class="row"><span class="who-t"><b>Джинсы skinny</b></span><span class="chip warn">2 шт.</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <ul class="notes">
+    <li><i data-i="alert"></i><span>Жёлтые баннеры сверху убраны. Смена теперь зелёный значок в шапке, напоминание о пароле — одна строка в настройках.</span></li>
+    <li><i data-i="grid"></i><span>«Доходы», «Отчёты», «Продажи» и «Возвраты» собраны в один раздел «Отчёты». Возврат делается из чека.</span></li>
+    <li><i data-i="search"></i><span>Поиск сверху на каждом экране: имя, телефон, товар, штрихкод или номер чека.</span></li>
+  </ul>
+</section>
+
+<!-- ============ 2. СКРЫТАЯ ГЛАВНАЯ ============ -->
+<section class="screen" id="home-hidden">
+  <div class="screen-head"><span class="num">2</span><h2>Главная, когда подошёл покупатель</h2>
+    <p>Одно нажатие на «Скрыть» или F8. Суммы и список должников пропадают, рабочие кнопки остаются.</p></div>
+  <div class="fit"><div class="win"><div class="win-bar"><i></i><i></i><i></i><span>Главная — Made in Moda</span></div>
+    <div class="app" data-active="home" data-hidden="1" data-user="Nishonova|Владелец|Н">
+      <div class="page">
+        <div class="hello"><h1>Добрый день!</h1><p>Пятница, 20 ноября</p></div>
+        <div class="acts">
+          <a class="act big"><span class="ico"><i data-i="cart"></i></span><b>Продать</b><kbd>F2</kbd></a>
+          <a class="act" style="--c:var(--clients);--c-soft:var(--clients-soft)"><span class="ico"><i data-i="coins"></i></span><b>Принять платёж</b></a>
+          <a class="act" style="--c:var(--clients);--c-soft:var(--clients-soft)"><span class="ico"><i data-i="useradd"></i></span><b>Новый клиент</b></a>
+          <a class="act" style="--c:var(--goods);--c-soft:var(--goods-soft)"><span class="ico"><i data-i="truck"></i></span><b>Приход товара</b></a>
+          <a class="act" style="--c:var(--codes);--c-soft:var(--codes-soft)"><span class="ico"><i data-i="barcode"></i></span><b>Печать наклеек</b></a>
+        </div>
+        <div class="kpis">
+          <div class="kpi"><span>Продано сегодня</span><b class="mask"><i data-i="lock"></i>• • • • • •</b><small>скрыто</small></div>
+          <div class="kpi"><span>Принято платежей</span><b class="mask"><i data-i="lock"></i>• • • • • •</b><small>скрыто</small></div>
+          <div class="kpi"><span>В кассе сейчас</span><b class="mask"><i data-i="lock"></i>• • • • • •</b><small>скрыто</small></div>
+          <div class="kpi"><span>Должны заплатить</span><b class="mask"><i data-i="lock"></i>• • • • • •</b><small>скрыто</small></div>
+        </div>
+        <div class="veil">
+          <span class="big-ico"><i data-i="eyeoff"></i></span>
+          <h3>Суммы и долги скрыты</h3>
+          <p>Покупатель не увидит, кто и сколько должен.</p>
+          <span class="btn dark"><i data-i="eye"></i>Показать <kbd>F8</kbd></span>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <ul class="notes">
+    <li><i data-i="eyeoff"></i><span><b>Главная открывается скрытой</b> после входа и после «Продать». В настройках можно выключить.</span></li>
+    <li><i data-i="lock"></i><span><b>Прячется сама</b> через 2 минуты без мыши и клавиатуры. Можно выбрать 1, 2, 5 минут или «никогда».</span></li>
+    <li><i data-i="shield"></i><span><b>Скрывает везде:</b> главная, касса, отчёты, список долгов. По желанию владельца «Показать» спрашивает PIN.</span></li>
+  </ul>
+</section>
+
+<!-- ============ 3. ПРОДАЖА ============ -->
+<section class="screen" id="sale">
+  <div class="screen-head"><span class="num">3</span><h2>Продать</h2>
+    <p>Слева товары, справа клиент и оплата. Три большие кнопки: наличные, карта, рассрочка.</p></div>
+  <div class="fit"><div class="win"><div class="win-bar"><i></i><i></i><i></i><span>Продать — Made in Moda</span></div>
+    <div class="app" data-active="sell" data-user="Sardor|Кассир|S">
+      <div class="page">
+        <div class="pos">
+          <div class="stack">
+            <div class="field big"><i data-i="scan"></i><span>Сканируйте штрихкод или введите название</span><kbd>F2</kbd></div>
+            <div class="chips"><span class="on">Все</span><span>Платья</span><span>Брюки и джинсы</span><span>Обувь</span><span>Верхняя одежда</span><span>Сумки</span></div>
+            <div class="card" style="padding:6px 14px">
+              <table>
+                <thead><tr><th>Товар</th><th class="r">Цена</th><th>Сколько</th><th class="r">Сумма</th><th></th></tr></thead>
+                <tbody>
+                  <tr><td><div class="name"><span class="thumb">ПЛ</span><div><b>Летнее платье «Лола»</b><small>размер M · <span data-code="200000000014"></span></small></div></div></td>
+                    <td class="r">330 000</td><td><span class="step"><span><i data-i="minus"></i></span><b>1</b><span><i data-i="plus"></i></span></span></td><td class="r"><b>330 000</b></td><td><span class="btn sm"><i data-i="trash"></i></span></td></tr>
+                  <tr><td><div class="name"><span class="thumb" style="--t:var(--clients-soft);--tc:var(--clients)">ДЖ</span><div><b>Джинсы skinny</b><small>размер 28 · <span data-code="200000000007"></span></small></div></div></td>
+                    <td class="r">220 000</td><td><span class="step"><span><i data-i="minus"></i></span><b>1</b><span><i data-i="plus"></i></span></span></td><td class="r"><b>220 000</b></td><td><span class="btn sm"><i data-i="trash"></i></span></td></tr>
+                  <tr><td><div class="name"><span class="thumb" style="--t:var(--sell-soft);--tc:var(--sell)">РБ</span><div><b>Рубашка мужская белая</b><small>размер L · <span data-code="200000000011"></span></small></div></div></td>
+                    <td class="r">130 000</td><td><span class="step"><span><i data-i="minus"></i></span><b>2</b><span><i data-i="plus"></i></span></span></td><td class="r"><b>260 000</b></td><td><span class="btn sm"><i data-i="trash"></i></span></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="panel">
+            <div><span class="lbl">Клиент</span>
+              <div class="client-pick"><span class="ava">ZY</span><span class="who-t"><b>Zarina Yusupova</b><small>долг 817 000 · лимит 3 000 000</small></span><span class="grade g-c">C</span><span class="btn sm"><i data-i="x"></i></span></div></div>
+            <div><span class="lbl">Как платит</span>
+              <div class="pay3"><span><i data-i="cash"></i>Наличные</span><span><i data-i="card"></i>Карта</span><span class="on"><i data-i="calendar"></i>Рассрочка</span></div></div>
+            <div><span class="lbl">На сколько месяцев</span>
+              <div class="months"><span>3<small>мес.</small></span><span class="on">6<small>мес.</small></span><span>9<small>мес.</small></span><span>12<small>мес.</small></span></div></div>
+            <div class="kv"><span>Первый взнос сейчас</span><b>210 000</b></div>
+            <div class="kv"><span>Каждый месяц</span><b>6 × 100 000</b></div>
+            <div class="total"><span>Итого</span><b>810 000 <small style="font-size:16px">сум</small></b></div>
+            <span class="btn primary xl"><i data-i="check"></i>Оформить <kbd>F9</kbd></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <ul class="notes">
+    <li><i data-i="scan"></i><span>Сканер пишет прямо в большое поле. Нашёлся один товар — сразу в корзину.</span></li>
+    <li><i data-i="alert"></i><span>Клиент с просрочкой или сверх лимита — жёлтая строка до оформления. Кассиру сверх лимита нельзя.</span></li>
+  </ul>
+</section>
+
+<!-- ============ 4. КЛИЕНТЫ И ДОЛГИ ============ -->
+<section class="screen" id="clients">
+  <div class="screen-head"><span class="num">4</span><h2>Клиенты и долги</h2>
+    <p>Один раздел вместо двух. Вкладки сверху, фильтры выпадающими списками, справа карточка выбранного клиента.</p></div>
+  <div class="fit"><div class="win"><div class="win-bar"><i></i><i></i><i></i><span>Клиенты и долги — Made in Moda</span></div>
+    <div class="app" data-active="clients" data-user="Nishonova|Владелец|Н">
+      <div class="page">
+        <div class="ph"><h1>Клиенты и долги</h1>
+          <span class="btn"><i data-i="send"></i>Напомнить всем</span><span class="btn blue"><i data-i="useradd"></i>Новый клиент</span></div>
+        <span class="seg"><span>Все клиенты <i>48</i></span><span>Должники <i>26</i></span><span class="on">Просрочили <i class="bad">13</i></span><span>Платят сегодня <i>5</i></span><span>На неделе <i>9</i></span></span>
+        <div class="filters">
+          <div class="field" style="flex:1"><i data-i="search"></i><span>Имя или телефон</span></div>
+          <span class="drop"><small>Надёжность:</small> любая <i data-i="chev"></i></span>
+          <span class="drop on"><small>Сортировка:</small> дольше всех <i data-i="chev"></i></span>
+          <span class="drop"><small>Долг:</small> любой <i data-i="chev"></i></span>
+        </div>
+        <div class="dl">
+          <div class="card" style="padding:6px 14px">
+            <table>
+              <thead><tr><th>Клиент</th><th class="r">Долг</th><th class="r">Просрочено</th><th>Сколько дней</th><th></th></tr></thead>
+              <tbody>
+                <tr class="sel"><td><div class="name"><span class="ava">ZY</span><div><b>Zarina Yusupova</b><small>+998 97 712 34 56</small></div><span class="grade g-c">C</span></div></td>
+                  <td class="r"><b>817 000</b></td><td class="r" style="color:var(--bad)"><b>570 999</b></td><td><span class="chip bad">86 дней</span></td><td><span class="btn sm primary">Принять</span></td></tr>
+                <tr><td><div class="name"><span class="ava">GR</span><div><b>Gulbahor Rashidova</b><small>+998 99 443 32 21</small></div><span class="grade g-d">D</span></div></td>
+                  <td class="r"><b>460 000</b></td><td class="r" style="color:var(--bad)"><b>460 000</b></td><td><span class="chip bad">85 дней</span></td><td><span class="btn sm primary">Принять</span></td></tr>
+                <tr><td><div class="name"><span class="ava">BN</span><div><b>Bekzod Nazarov</b><small>+998 90 111 22 44</small></div><span class="grade g-c">C</span></div></td>
+                  <td class="r"><b>145 000</b></td><td class="r" style="color:var(--bad)"><b>59 999</b></td><td><span class="chip bad">77 дней</span></td><td><span class="btn sm primary">Принять</span></td></tr>
+                <tr><td><div class="name"><span class="ava">AR</span><div><b>Aziza Rakhimova</b><small>+998 93 334 55 66</small></div><span class="grade g-c">C</span></div></td>
+                  <td class="r"><b>412 000</b></td><td class="r" style="color:var(--bad)"><b>248 999</b></td><td><span class="chip bad">70 дней</span></td><td><span class="btn sm primary">Принять</span></td></tr>
+                <tr><td><div class="name"><span class="ava">OQ</span><div><b>Otabek Qodirov</b><small>+998 90 765 43 21</small></div><span class="grade g-b">B</span></div></td>
+                  <td class="r"><b>360 000</b></td><td class="r" style="color:var(--bad)"><b>123 000</b></td><td><span class="chip bad">62 дня</span></td><td><span class="btn sm primary">Принять</span></td></tr>
+                <tr><td><div class="name"><span class="ava">RT</span><div><b>Ravshan Tursunov</b><small>+998 90 123 77 88</small></div><span class="grade g-b">B</span></div></td>
+                  <td class="r"><b>377 000</b></td><td class="r" style="color:var(--bad)"><b>188 500</b></td><td><span class="chip bad">61 день</span></td><td><span class="btn sm primary">Принять</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="drawer">
+            <div class="head"><span class="ava">ZY</span><div><b>Zarina Yusupova</b><small>+998 97 712 34 56 · клиент с 2025</small></div></div>
+            <div class="trio"><div><span>Должна</span><b>817 000</b></div><div class="bad"><span>Просрочено</span><b>570 999</b></div><div><span>Надёжность</span><b>C</b></div></div>
+            <span class="btn primary xl" style="height:54px;font-size:16px"><i data-i="coins"></i>Принять платёж</span>
+            <div class="btns2"><span class="btn"><i data-i="phone"></i>Позвонить</span><span class="btn"><i data-i="send"></i>Напомнить</span><span class="btn"><i data-i="cart"></i>Продать</span></div>
+            <div><span class="lbl">График · платье «Гулноза», 6 мес.</span>
+              <div class="sched"><div class="s-paid"><b>25.06</b>оплачен</div><div class="s-late"><b>25.08</b>86 дн.</div><div class="s-late"><b>25.09</b>56 дн.</div><div class="s-late"><b>25.10</b>26 дн.</div><div class="s-next"><b>25.11</b>скоро</div><div class="s-next"><b>25.12</b></div></div></div>
+            <a class="link">Вся история клиента →</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+</section>
+
+<!-- ============ 5. ШТРИХКОДЫ ============ -->
+<section class="screen" id="barcodes">
+  <div class="screen-head"><span class="num">5</span><h2>Штрихкоды</h2>
+    <p>Отметить товары галочкой, указать число наклеек, нажать «Печать». Сверху фильтры: категория, когда пришёл товар, остаток.</p></div>
+  <div class="fit"><div class="win"><div class="win-bar"><i></i><i></i><i></i><span>Штрихкоды — Made in Moda</span></div>
+    <div class="app" data-active="codes" data-user="Dilnoza|Менеджер|D">
+      <div class="page">
+        <div class="ph"><h1>Штрихкоды и наклейки</h1>
+          <div class="steps"><span><i>1</i>Выбрать товары</span><span><i>2</i>Настроить наклейку</span><span><i>3</i>Печать</span></div></div>
+        <div class="filters">
+          <div class="field" style="flex:1"><i data-i="search"></i><span>Название или штрихкод</span></div>
+          <span class="drop"><small>Категория:</small> все <i data-i="chev"></i></span>
+          <span class="drop on"><small>Пришли:</small> сегодня <i data-i="chev"></i></span>
+          <span class="drop"><small>Остаток:</small> есть <i data-i="chev"></i></span>
+        </div>
+        <div class="bc">
+          <div class="stack">
+            <div class="bigsel"><span class="box on"><i data-i="check"></i></span><b>Выбрано 5 товаров · 34 наклейки</b><span class="drop" style="margin-left:auto"><small>Наклеек:</small> по остатку <i data-i="chev"></i></span></div>
+            <div class="card" style="padding:6px 14px">
+              <table>
+                <thead><tr><th></th><th>Товар</th><th>Штрихкод</th><th class="r">Цена</th><th>Наклеек</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="box on"><i data-i="check"></i></span></td><td><div class="name"><span class="thumb">ПГ</span><div><b>Платье миди «Гулноза»</b><small>Платья · остаток 8</small></div></div></td><td data-code="200000000003"></td><td class="r">330 000</td><td><span class="step"><span><i data-i="minus"></i></span><b>8</b><span><i data-i="plus"></i></span></span></td></tr>
+                  <tr><td><span class="box on"><i data-i="check"></i></span></td><td><div class="name"><span class="thumb">ЮП</span><div><b>Юбка миди плиссе</b><small>Платья · остаток 7</small></div></div></td><td data-code="200000000016"></td><td class="r">250 000</td><td><span class="step"><span><i data-i="minus"></i></span><b>7</b><span><i data-i="plus"></i></span></span></td></tr>
+                  <tr><td><span class="box on"><i data-i="check"></i></span></td><td><div class="name"><span class="thumb" style="--t:var(--clients-soft);--tc:var(--clients)">КС</span><div><b>Кроссовки спортивные</b><small>Обувь · остаток 10</small></div></div></td><td data-code="200000000020"></td><td class="r">420 000</td><td><span class="step"><span><i data-i="minus"></i></span><b>10</b><span><i data-i="plus"></i></span></span></td></tr>
+                  <tr><td><span class="box on"><i data-i="check"></i></span></td><td><div class="name"><span class="thumb" style="--t:var(--sell-soft);--tc:var(--sell)">КК</span><div><b>Кожаная куртка мужская</b><small>Верхняя одежда · остаток 5</small></div></div></td><td data-code="200000000009"></td><td class="r">690 000</td><td><span class="step"><span><i data-i="minus"></i></span><b>5</b><span><i data-i="plus"></i></span></span></td></tr>
+                  <tr><td><span class="box on"><i data-i="check"></i></span></td><td><div class="name"><span class="thumb" style="--t:var(--reports-soft);--tc:var(--reports)">КВ</span><div><b>Клатч вечерний</b><small>Сумки · остаток 4</small></div></div></td><td data-code="200000000012"></td><td class="r">570 000</td><td><span class="step"><span><i data-i="minus"></i></span><b>4</b><span><i data-i="plus"></i></span></span></td></tr>
+                  <tr><td><span class="box"></span></td><td><div class="name"><span class="thumb" style="--t:var(--sell-soft);--tc:var(--sell)">РБ</span><div><b>Рубашка мужская белая</b><small>Рубашки и блузки · остаток 13</small></div></div></td><td data-code="200000000011"></td><td class="r">130 000</td><td><span class="step"><span><i data-i="minus"></i></span><b>0</b><span><i data-i="plus"></i></span></span></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="panel">
+            <div><span class="lbl">Лента в принтере</span><div class="opt2 two"><span class="on">58 мм<small>узкая</small></span><span>80 мм<small>широкая</small></span></div></div>
+            <div><span class="lbl">Размер наклейки</span><div class="opt2"><span class="on">58 × 40<small>обычная</small></span><span>58 × 30<small>низкая</small></span><span>40 × 25<small>маленькая</small></span></div></div>
+            <div><span class="lbl">Что печатать</span>
+              <div class="toggles"><span class="tg"><span class="sw on"></span>Логотип</span><span class="tg"><span class="sw on"></span>Название</span><span class="tg"><span class="sw on"></span>Цена</span><span class="tg"><span class="sw"></span>Размер</span></div></div>
+            <div class="preview">
+              <div class="label zoom">
+                <div class="lt"><span class="mono">MM</span>MADE IN MODA</div>
+                <div class="ln">Платье миди «Гулноза»</div>
+                <i data-ean="200000000003"></i>
+                <div class="lp"><small>Платья</small>330 000 сум</div>
+              </div>
+              <small>Предпросмотр, увеличено</small>
+            </div>
+            <span class="drop" style="justify-content:space-between"><span><small>Принтер:</small> XP-58 (чековый)</span><i data-i="chev"></i></span>
+            <span class="btn dark xl"><i data-i="printer"></i>Печать · 34 наклейки</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+
+  <h3 style="margin:22px 0 10px;font-size:17px">Так наклейки выйдут на ленте 58 мм (натуральная величина)</h3>
+  <div class="roll">
+    <div class="label"><div class="lt"><span class="mono">MM</span>MADE IN MODA</div><div class="ln">Платье миди «Гулноза»</div><i data-ean="200000000003"></i><div class="lp"><small>Платья</small>330 000 сум</div></div>
+    <div class="label"><div class="lt"><span class="mono">MM</span>MADE IN MODA</div><div class="ln">Кроссовки спортивные</div><i data-ean="200000000020"></i><div class="lp"><small>Обувь</small>420 000 сум</div></div>
+    <div class="label"><div class="lt"><span class="mono">MM</span>MADE IN MODA</div><div class="ln">Кожаная куртка мужская</div><i data-ean="200000000009"></i><div class="lp"><small>Верхняя одежда</small>690 000 сум</div></div>
+  </div>
+  <ul class="notes">
+    <li><i data-i="barcode"></i><span>Штрихкод EAN-13, как сейчас в программе. Чёрные полосы с белыми полями по краям: сканер считывает с первого раза.</span></li>
+    <li><i data-i="printer"></i><span>Только чёрный цвет. Логотип магазина сам переводится в чёрно-белый, тонкие линии не теряются.</span></li>
+    <li><i data-i="truck"></i><span>После «Приход товара» кнопка «Напечатать наклейки на этот приход» открывает этот экран с уже выбранными товарами.</span></li>
+  </ul>
+</section>
+
+<!-- ============ 6. ВХОД ============ -->
+<section class="screen" id="login">
+  <div class="screen-head"><span class="num">6</span><h2>Вход и смена продавца</h2>
+    <p>Шаг 1: кто входит. Шаг 2: имя сотрудника и пароль. Тот же экран открывается из меню «Сменить пользователя».</p></div>
+  <div class="pair">
+    <div class="fit"><div class="win w640"><div class="win-bar"><i></i><i></i><i></i><span>Вход</span></div>
+      <div class="login">
+        <div class="lside"><div class="logo">MM</div><b>Made in Moda</b><small>Пятница, 20 ноября</small></div>
+        <div class="lmain">
+          <div style="display:flex;align-items:center"><h2>Кто входит?</h2><span class="langs"><span class="on">RU</span><span>UZ</span></span></div>
+          <div class="roles">
+            <div class="role" style="--c:var(--goods);--c-soft:var(--goods-soft)"><span class="ico"><i data-i="crown"></i></span><b>Владелец</b><small>все данные и настройки</small></div>
+            <div class="role on" style="--c:var(--clients);--c-soft:var(--clients-soft)"><span class="ico"><i data-i="badge"></i></span><b>Сотрудник</b><small>продажи и платежи</small></div>
+          </div>
+        </div>
+      </div>
+    </div></div>
+    <div class="fit"><div class="win w640"><div class="win-bar"><i></i><i></i><i></i><span>Вход · сотрудник</span></div>
+      <div class="login">
+        <div class="lside"><div class="logo">MM</div><b>Made in Moda</b><small>Пятница, 20 ноября</small></div>
+        <div class="lmain">
+          <div style="display:flex;align-items:center;gap:10px"><span class="btn sm"><i data-i="back"></i></span><h2>Кто вы?</h2></div>
+          <div class="people">
+            <div class="person"><span class="ava" style="--a:var(--reports-soft);--ac:var(--reports)">D</span><b>Dilnoza</b><small>Менеджер</small></div>
+            <div class="person on"><span class="ava">S</span><b>Sardor</b><small>Кассир</small></div>
+            <div class="person"><span class="ava" style="--a:var(--sunk);--ac:var(--muted)"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><b>Другой</b><small>ввести логин</small></div>
+          </div>
+          <div><span class="lbl">Пароль Sardor</span><div class="field"><i data-i="lock"></i><span>••••••••</span></div></div>
+          <span class="btn blue xl" style="height:54px">Войти</span>
+        </div>
+      </div>
+    </div></div>
+  </div>
+  <ul class="notes">
+    <li><i data-i="switch"></i><span><b>Сменить продавца</b>: имя в шапке → «Сменить пользователя». Сотрудник видит только свои права.</span></li>
+    <li><i data-i="lock"></i><span><b>Пароль владельца</b> вводится всегда полностью. Сотрудникам владелец может разрешить короткий PIN из 4–6 цифр.</span></li>
+    <li><i data-i="shield"></i><span><b>С телефона</b> список сотрудников не показывается: там обычный ввод логина и пароля.</span></li>
+  </ul>
+</section>
+
+<!-- ============ 7. ТЕЛЕФОН ============ -->
+<section class="screen" id="phone">
+  <div class="screen-head"><span class="num">7</span><h2>На телефоне</h2>
+    <p>Те же разделы внизу экрана, большая кнопка «Продать» посередине. Камера телефона работает как сканер.</p></div>
+  <div class="phones">
+    <div class="phone">
+      <div class="p-top"><div class="logo" style="width:34px;height:34px;font-size:12px;border-radius:10px">MM</div><b>Made in Moda</b><span class="btn"><i data-i="eyeoff"></i></span></div>
+      <div class="p-body">
+        <div><b style="font-size:20px">Добрый день, Nishonova</b><div style="color:var(--muted);font-size:13px">Пятница, 20 ноября · смена открыта</div></div>
+        <div class="p-kpi">
+          <div class="kpi"><span>Продано</span><b>3 450 000</b></div>
+          <div class="kpi"><span>Платежи</span><b>1 120 000</b></div>
+          <div class="kpi"><span>В кассе</span><b>2 870 000</b></div>
+          <div class="kpi warn"><span>Должны</span><b>5 046 827</b></div>
+        </div>
+        <b style="font-size:15px">Просрочили · 13</b>
+        <div class="p-card"><span class="ava">ZY</span><span class="who-t" style="flex:1"><b style="display:block;font-size:14px">Zarina Yusupova</b><small style="color:var(--bad)">86 дней · 570 999</small></span><span class="btn sm primary">Принять</span></div>
+        <div class="p-card"><span class="ava">GR</span><span class="who-t" style="flex:1"><b style="display:block;font-size:14px">Gulbahor Rashidova</b><small style="color:var(--bad)">85 дней · 460 000</small></span><span class="btn sm primary">Принять</span></div>
+        <div class="p-card"><span class="ava">BN</span><span class="who-t" style="flex:1"><b style="display:block;font-size:14px">Bekzod Nazarov</b><small style="color:var(--bad)">77 дней · 59 999</small></span><span class="btn sm primary">Принять</span></div>
+      </div>
+      <div class="p-nav"><span class="on"><i data-i="home"></i>Главная</span><span><i data-i="users"></i>Клиенты</span><span class="mid"><i data-i="cart"></i>Продать</span><span><i data-i="box"></i>Товары</span><span><i data-i="grid"></i>Ещё</span></div>
+    </div>
+    <div class="phone">
+      <div class="p-top"><span class="btn"><i data-i="back"></i></span><b>Продать</b><span class="btn"><i data-i="scan"></i></span></div>
+      <div class="p-body">
+        <div class="field big" style="height:52px;font-size:15px"><i data-i="scan"></i><span>Сканировать камерой</span></div>
+        <div class="p-card"><span class="thumb">ПЛ</span><span style="flex:1"><b style="display:block;font-size:14px">Платье «Лола»</b><small style="color:var(--muted)">330 000</small></span><span class="step"><span><i data-i="minus"></i></span><b>1</b><span><i data-i="plus"></i></span></span></div>
+        <div class="p-card"><span class="thumb" style="--t:var(--clients-soft);--tc:var(--clients)">ДЖ</span><span style="flex:1"><b style="display:block;font-size:14px">Джинсы skinny</b><small style="color:var(--muted)">220 000</small></span><span class="step"><span><i data-i="minus"></i></span><b>1</b><span><i data-i="plus"></i></span></span></div>
+        <div class="client-pick"><span class="ava">+</span><span class="who-t"><b>Выбрать клиента</b><small>нужен для рассрочки</small></span></div>
+        <div class="pay3"><span class="on"><i data-i="cash"></i>Наличные</span><span><i data-i="card"></i>Карта</span><span><i data-i="calendar"></i>Рассрочка</span></div>
+        <div class="total"><span>Итого</span><b style="font-size:28px">550 000</b></div>
+        <span class="btn primary xl"><i data-i="check"></i>Оформить</span>
+      </div>
+      <div class="p-nav"><span><i data-i="home"></i>Главная</span><span><i data-i="users"></i>Клиенты</span><span class="mid on"><i data-i="cart"></i>Продать</span><span><i data-i="box"></i>Товары</span><span><i data-i="grid"></i>Ещё</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 8. ДОСТУП С ТЕЛЕФОНА ============ -->
+<section class="screen" id="network">
+  <div class="screen-head"><span class="num">8</span><h2>Доступ с телефона и второго компьютера</h2>
+    <p>Настройки → «Доступ с телефона». Выключено, пока владелец сам не включит. Новый телефон работает только после «Разрешить» на компьютере магазина.</p></div>
+  <div class="fit"><div class="win"><div class="win-bar"><i></i><i></i><i></i><span>Настройки — Made in Moda</span></div>
+    <div class="app" data-active="settings" data-user="Nishonova|Владелец|Н">
+      <div class="page">
+        <div class="ph"><h1>Настройки</h1></div>
+        <div class="set">
+          <div class="subnav">
+            <span><i data-i="tag"></i>Магазин и логотип</span><span><i data-i="users"></i>Сотрудники</span><span><i data-i="printer"></i>Принтер и наклейки</span>
+            <span class="on"><i data-i="wifi"></i>Доступ с телефона</span><span><i data-i="send"></i>Telegram</span><span><i data-i="shield"></i>Копии данных</span><span><i data-i="eyeoff"></i>Скрытие сумм</span><span><i data-i="user"></i>Мой пароль</span>
+          </div>
+          <div class="stack">
+            <div class="bigtoggle"><span class="ava" style="--a:var(--surface);--ac:var(--ok)"><i data-i="wifi"></i></span><div><b>Открывать программу с телефона</b><small>Только в Wi-Fi магазина. Компьютер должен быть включён.</small></div><span class="sw on"></span></div>
+            <div class="card">
+              <div class="net">
+                <div class="qr" data-qr></div>
+                <div class="stack" style="gap:14px">
+                  <div><span class="lbl">Адрес для телефона</span><div style="display:flex;align-items:center;gap:10px"><span class="addr">192.168.1.50:8080</span><span class="btn sm"><i data-i="copy"></i>Копировать</span></div></div>
+                  <ol class="how">
+                    <li><i>1</i>Подключите телефон к Wi-Fi магазина.</li>
+                    <li><i>2</i>Наведите камеру телефона на этот QR-код.</li>
+                    <li><i>3</i>Здесь нажмите «Разрешить» у нового телефона.</li>
+                  </ol>
+                </div>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-h"><h3>Устройства</h3></div>
+              <div class="row" style="background:var(--warn-soft);border-radius:12px;padding:10px 12px;border:0"><span class="ava" style="--a:var(--surface);--ac:var(--warn)"><i data-i="phone"></i></span><span class="who-t"><b>Новый телефон · iPhone</b><small>просит доступ · только что</small></span><span class="btn sm primary"><i data-i="check"></i>Разрешить</span><span class="btn sm">Отклонить</span></div>
+              <div class="row"><span class="ava"><i data-i="phone"></i></span><span class="who-t"><b>Телефон Nishonova · Android</b><small>разрешён 18.11 · был сегодня 10:14</small></span><span class="chip ok">работает</span><span class="btn sm">Отключить</span></div>
+              <div class="row"><span class="ava" style="--a:var(--codes-soft);--ac:var(--codes)"><i data-i="grid"></i></span><span class="who-t"><b>Ноутбук склада · Windows</b><small>разрешён 19.11 · был вчера 18:40</small></span><span class="chip ok">работает</span><span class="btn sm">Отключить</span></div>
+            </div>
+            <div class="checks">
+              <span class="chip ok" style="height:auto;padding:10px 12px"><i data-i="check"></i>Сеть «Частная»</span>
+              <span class="chip ok" style="height:auto;padding:10px 12px"><i data-i="check"></i>Брандмауэр Windows разрешает</span>
+              <span class="chip warn" style="height:auto;padding:10px 12px"><i data-i="alert"></i>Без шифрования: только свой Wi-Fi</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <ul class="notes">
+    <li><i data-i="shield"></i><span>Чужое устройство в той же сети увидит только «Ждём разрешения владельца» и не дойдёт даже до входа.</span></li>
+    <li><i data-i="wifi"></i><span>Если Windows считает Wi-Fi «общественным», программа предупредит и предложит сделать сеть частной.</span></li>
+  </ul>
+</section>
+
+<section class="screen" id="answer">
+  <div class="screen-head"><span class="num">?</span><h2>Что ответить</h2></div>
+  <ul class="changes">
+    <li><i data-i="check"></i><span>Нравятся цвета и крупные кнопки? Или сделать спокойнее, в одном цвете?</span></li>
+    <li><i data-i="check"></i><span>Главная всегда открывается скрытой: да или нет?</span></li>
+    <li><i data-i="check"></i><span>Наклейка: что оставить (логотип, название, цена, размер, категория)? Какой у вас принтер для наклеек?</span></li>
+    <li><i data-i="check"></i><span>Короткий PIN для сотрудников вместо пароля: нужен?</span></li>
+    <li><i data-i="check"></i><span>Что убрать или переставить на любом экране?</span></li>
+  </ul>
+</section>
+
+</div>
+<script src="mock.js"></script>
