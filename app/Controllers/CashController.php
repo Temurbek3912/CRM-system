@@ -40,7 +40,7 @@ class CashController
 
     public function open(): void
     {
-        Auth::requireLogin();
+        Auth::requirePermission('cash.shift');
         Csrf::requireValid();
         $this->run(function (ShiftService $s) {
             $cash = Money::parse($_POST['opening_cash'] ?? '0');
@@ -53,7 +53,7 @@ class CashController
 
     public function move(): void
     {
-        Auth::requireLogin();
+        Auth::requirePermission('cash.shift'); // внести в кассу — вместе со сменой; выдать — ещё и cash.pay_out
         Csrf::requireValid();
         $direction = ($_POST['direction'] ?? 'in') === 'out' ? 'out' : 'in';
         if ($direction === 'out') {
@@ -76,7 +76,7 @@ class CashController
 
     public function close(): void
     {
-        Auth::requireLogin();
+        Auth::requirePermission('cash.shift');
         Csrf::requireValid();
         $this->run(function (ShiftService $s) {
             $r = $s->close((int) Auth::branchId(), (int) Auth::userId(), Money::parse($_POST['counted_cash'] ?? '0'), trim((string) ($_POST['note'] ?? '')));

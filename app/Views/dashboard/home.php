@@ -23,7 +23,7 @@ if ($hour < 6) {
 }
 $firstName = trim(explode(' ', Auth::fullName() ?? '')[0] ?? '');
 $dateLabel = t('weekday.' . (int) date('N')) . ', ' . (int) date('j') . ' ' . t('month.' . (int) date('n'));
-$canReports = Auth::role() !== 'cashier';
+$canReports = Auth::can('reports.view');
 ?>
 <div class="day-head">
     <div class="day-title">
@@ -86,12 +86,13 @@ $canReports = Auth::role() !== 'cashier';
                         <td class="num"><?= View::money($d['due_amount']) ?><span class="sub"><?= $late ? t('home.payments_n', ['count' => (int) $d['due_count']]) : t('home.today_word') ?></span></td>
                         <td class="num"><?= $late ? '<span class="badge danger">' . t('debts.days', ['days' => (int) $d['days']]) . '</span>' : '<span class="muted">—</span>' ?></td>
                         <td class="row-actions">
+                            <?php if (Auth::can('sales.create')): ?>
                             <a class="btn btn-accent btn-sm" href="/clients/<?= (int) $d['client_id'] ?>"
                                data-pay-plan="<?= (int) $d['plan_id'] ?>"
                                data-pay-client="<?= View::e($d['full_name']) ?>"
                                data-pay-remaining="<?= (float) $d['remaining'] ?>"
                                data-pay-due="<?= (float) $d['due_amount'] ?>"
-                               data-pay-redirect="/dashboard"><?= t('debts.accept') ?></a>
+                               data-pay-redirect="/dashboard"><?= t('debts.accept') ?></a><?php endif; ?>
                         </td>
                     </tr>
                 <?php endforeach; ?>
@@ -105,9 +106,9 @@ $canReports = Auth::role() !== 'cashier';
         <section class="card">
             <h2 class="h3"><?= t('home.quick_title') ?></h2>
             <div class="quick-actions">
-                <a class="qa-main" href="/sales/create"><?= Icon::svg('cart') ?> <?= t('nav.new_sale') ?></a>
-                <a href="/clients/create"><?= Icon::svg('user-plus') ?> <?= t('home.tile.add_client') ?></a>
-                <a href="/products"><?= Icon::svg('package-down') ?> <?= t('home.qa_receive') ?></a>
+                <?php if (Auth::can('sales.create')): ?><a class="qa-main" href="/sales/create"><?= Icon::svg('cart') ?> <?= t('nav.new_sale') ?></a><?php endif; ?>
+                <?php if (Auth::can('clients.create')): ?><a href="/clients/create"><?= Icon::svg('user-plus') ?> <?= t('home.tile.add_client') ?></a><?php endif; ?>
+                <?php if (Auth::can('products.receive')): ?><a href="/products"><?= Icon::svg('package-down') ?> <?= t('home.qa_receive') ?></a><?php endif; ?>
                 <a href="/clients/debts"><?= Icon::svg('wallet') ?> <?= t('nav.debts') ?></a>
                 <?php if ($canReports): ?>
                     <a href="/reports#cash-day"><?= Icon::svg('cash') ?> <?= t('home.qa_cash_day') ?></a>

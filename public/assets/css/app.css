@@ -1735,3 +1735,36 @@ body.has-shell { background: var(--bg); }
 }
 /* Строка-напоминание в «Настройках» (пароль по умолчанию, HTTP по сети) — вместо баннеров над страницами */
 .settings-notice { display: flex; height: auto; min-height: 36px; padding: 8px 14px; margin: 0 0 var(--gap); border-radius: var(--r-md); white-space: normal; font-weight: 600; line-height: 1.4; }
+
+/* ---- Настройки → «Сотрудники»: права (этап 7.8, макет 15) ---- */
+.staff-perms { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: var(--gap); align-items: start; margin-bottom: var(--gap); }
+.staff-list { display: flex; flex-direction: column; gap: 4px; padding: 10px; }
+.staff-row { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 10px; border-radius: var(--r-md); color: var(--ink); text-decoration: none; }
+a.staff-row:hover { background: var(--sunk); text-decoration: none; }
+.staff-row.is-on { background: var(--c-soft, var(--sunk)); box-shadow: inset 3px 0 0 var(--c, var(--sell)); }
+.staff-row__t { display: flex; flex-direction: column; min-width: 0; }
+.staff-row__t b { font: 700 var(--fs-base)/1.3 var(--f-head); }
+.staff-row__t small { color: var(--muted); font-size: var(--fs-sm); }
+.staff-ava { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; color: #fff; font: 700 15px/1 var(--f-head); }
+.staff-ava--owner { background: var(--warn-soft); color: var(--warn); }
+.staff-ava svg { width: 18px; height: 18px; }
+.staff-add { margin-top: 8px; }
+.staff-card__h { flex-wrap: wrap; }
+.staff-seg > label { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 12px; margin: 0; border-radius: 8px; color: var(--muted); font: 600 13.5px/1.2 var(--f-head); cursor: pointer; }
+.staff-seg > label:hover { color: var(--ink); }
+.staff-seg > label.is-on, .staff-seg > label:has(input:checked) { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .1); }
+.staff-seg > label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
+.staff-seg input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.staff-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px 18px; }
+.staff-group { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md); display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.staff-group legend { display: inline-flex; align-items: center; gap: 6px; padding: 0 6px; font: 700 var(--fs-base)/1.3 var(--f-head); color: var(--ink); }
+.staff-group legend svg { width: 18px; height: 18px; color: var(--muted); }
+.staff-ownonly { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0 6px; padding: 10px 14px; border-radius: var(--r-md); background: var(--warn-soft); color: var(--ink); font-size: var(--fs-sm); line-height: 1.45; }
+.staff-ownonly svg { flex: none; width: 18px; height: 18px; color: var(--warn); margin-top: 1px; }
+.staff-card .field-hint svg { width: 15px; height: 15px; vertical-align: -3px; }
+.staff-card__foot { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; margin-top: 12px; }
+@media (max-width: 900px) {
+  .staff-perms { grid-template-columns: minmax(0, 1fr); }
+  .staff-groups { grid-template-columns: minmax(0, 1fr); }
+  .staff-card__foot > .ui-btn { flex: 1 1 auto; }
+}

@@ -70,8 +70,9 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
 
 <?php if ($isOwner): ?>
 <div data-tab-panel="staff" style="display:none;">
+    <?php require __DIR__ . '/_staff_permissions.php'; ?>
     <div class="card">
-        <div class="section-title"><?= t('settings.tab_staff') ?></div>
+        <div class="section-title"><?= t('staff.all_list') ?></div>
         <div class="table-scroll">
         <table class="data stack-sm" style="margin-bottom:16px;">
             <thead><tr><th><?= t('settings.col_name') ?></th><th><?= t('login.username') ?></th><th><?= t('settings.col_role') ?></th><th><?= t('settings.col_status') ?></th><th>Telegram</th><th></th></tr></thead>
@@ -116,7 +117,7 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
         </table>
         </div>
 
-        <div class="section-title" style="font-size:14px; margin-top:1.5rem;"><?= t('settings.add_employee') ?></div>
+        <div class="section-title" id="addEmployee" style="font-size:14px; margin-top:1.5rem;"><?= t('settings.add_employee') ?></div>
         <form method="post" action="/settings/users" style="max-width:420px;">
             <?= Csrf::field() ?>
             <div class="field">

@@ -11,7 +11,7 @@ class ReportController
 {
     public function index(): void
     {
-        Auth::requireRole(['owner', 'manager']);
+        Auth::requirePermission('reports.view');
         [$from, $to] = $this->resolveRange();
         $branchId = Auth::branchId();
         $db = Database::connection();
@@ -51,7 +51,7 @@ class ReportController
 
     public function exportCsv(): void
     {
-        Auth::requireRole(['owner', 'manager']);
+        Auth::requirePermission('reports.view');
         [$from, $to] = $this->resolveRange();
         $branchId = Auth::branchId();
         $db = Database::connection();

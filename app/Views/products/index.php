@@ -11,7 +11,11 @@ use App\Core\View;
 /** @var string $view */
 /** @var array $byLoc */
 /** @var array $categories */
-$canManage = in_array(Auth::role(), ['owner', 'manager'], true);
+// Каждая кнопка — по своему праву (этап 7.8): создавать/менять, приход, перемещение, наклейки.
+$canManage = Auth::can('products.manage');
+$canReceive = Auth::can('products.receive');
+$canMove = Auth::can('stock.move');
+$canLabel = Auth::can('labels.print');
 $filters = ['loc' => $location, 'q' => $q, 'cat' => $categoryId ?: '', 'stock' => $stock === 'all' ? '' : $stock];
 $url = function (array $over) use ($filters): string {
     return '/products?' . http_build_query(array_filter(array_merge($filters, $over), fn ($v) => $v !== '' && $v !== null));
@@ -112,8 +116,14 @@ $filtered = $q !== '' || $categoryId > 0 || $stock !== 'all';
                                 <button type="button" data-show-barcode="<?= View::e($p['barcode'] ?? '') ?>" data-name="<?= View::e($p['model']) ?>"><?= Icon::svg('barcode') ?> <?= t('products.show_barcode') ?></button>
                                 <?php if ($canManage): ?>
                                     <a href="/products/<?= (int) $p['id'] ?>/edit"><?= Icon::svg('edit') ?> <?= t('common.edit') ?></a>
+                                <?php endif; ?>
+                                <?php if ($canReceive): ?>
                                     <a href="/products/<?= (int) $p['id'] ?>/receive"><?= Icon::svg('package-down') ?> <?= t('products.receive_title') ?></a>
+                                <?php endif; ?>
+                                <?php if ($canLabel): ?>
                                     <a href="/products/<?= (int) $p['id'] ?>/barcode" target="_blank"><?= Icon::svg('printer') ?> <?= t('products.print_label') ?></a>
+                                <?php endif; ?>
+                                <?php if ($canMove): ?>
                                     <form method="post" action="/products/<?= (int) $p['id'] ?>/move">
                                         <?= Csrf::field() ?>
                                         <input type="hidden" name="redirect" value="<?= View::e($url([])) ?>">
@@ -155,16 +165,18 @@ $filtered = $q !== '' || $categoryId > 0 || $stock !== 'all';
                     <div class="price" style="margin-top:8px;"><?= View::money($p['sale_price']) ?></div>
                     <?php if (empty($p['category_name'])): ?><div class="stock-note"><?= t('overview.remaining') ?>: <?= (int)$p['qty_in_stock'] ?> <?= t('common.pcs_short') ?></div><?php endif; ?>
                 </div>
-                <?php if ($canManage): ?>
+                <?php if ($canManage || $canReceive || $canMove || $canLabel): ?>
                     <div class="card-footer">
-                        <a href="/products/<?= (int)$p['id'] ?>/edit" class="foot-btn" title="<?= t('common.edit') ?>" aria-label="<?= t('common.edit') ?>"><?= Icon::svg('edit') ?></a>
-                        <a href="/products/<?= (int)$p['id'] ?>/receive" class="foot-btn" title="<?= t('products.receive_title') ?>" aria-label="<?= t('products.receive_title') ?>"><?= Icon::svg('package-down') ?></a>
+                        <?php if ($canManage): ?><a href="/products/<?= (int)$p['id'] ?>/edit" class="foot-btn" title="<?= t('common.edit') ?>" aria-label="<?= t('common.edit') ?>"><?= Icon::svg('edit') ?></a><?php endif; ?>
+                        <?php if ($canReceive): ?><a href="/products/<?= (int)$p['id'] ?>/receive" class="foot-btn" title="<?= t('products.receive_title') ?>" aria-label="<?= t('products.receive_title') ?>"><?= Icon::svg('package-down') ?></a><?php endif; ?>
+                        <?php if ($canMove): ?>
                         <form method="post" action="/products/<?= (int)$p['id'] ?>/move" style="display:contents;">
                             <?= Csrf::field() ?>
                             <input type="hidden" name="redirect" value="/products?loc=<?= View::e($location) ?>">
                             <button type="submit" class="foot-btn" title="<?= $location === 'shop' ? t('products.move_home') : t('products.move_shop') ?>" aria-label="<?= $location === 'shop' ? t('products.move_home') : t('products.move_shop') ?>"><?= Icon::svg('swap') ?></button>
                         </form>
-                        <a href="/products/<?= (int)$p['id'] ?>/barcode" target="_blank" class="foot-btn" title="<?= t('products.print_label') ?>" aria-label="<?= t('products.print_label') ?>"><?= Icon::svg('printer') ?></a>
+                        <?php endif; ?>
+                        <?php if ($canLabel): ?><a href="/products/<?= (int)$p['id'] ?>/barcode" target="_blank" class="foot-btn" title="<?= t('products.print_label') ?>" aria-label="<?= t('products.print_label') ?>"><?= Icon::svg('printer') ?></a><?php endif; ?>
                     </div>
                 <?php endif; ?>
             </div>

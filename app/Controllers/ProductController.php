@@ -78,7 +78,7 @@ class ProductController
 
     public function create(): void
     {
-        Auth::requireRole(['owner', 'manager']);
+        Auth::requirePermission('products.manage');
         $db = Database::connection();
         $categories = $db->query('SELECT id, name FROM categories ORDER BY name')->fetchAll();
 
@@ -87,12 +87,13 @@ class ProductController
 
     public function store(): void
     {
-        Auth::requireRole(['owner', 'manager']);
+        Auth::requirePermission('products.manage');
         Csrf::requireValid();
 
         $model          = trim($_POST['model'] ?? '');
         $categoryId     = (int) ($_POST['category_id'] ?? 0) ?: null;
-        $purchasePrice  = Money::parse($_POST['purchase_price'] ?? '0');
+        // Закупку задаёт только тот, кому её видно (products.view_cost, этап 7.8); остальным — 0, владелец допишет.
+        $purchasePrice  = Auth::can('products.view_cost') ? Money::parse($_POST['purchase_price'] ?? '0') : 0.0;
         $salePrice      = Money::parse($_POST['sale_price'] ?? '0');
         $qty            = (int) ($_POST['qty_in_stock'] ?? 0);
         $minStock       = (int) ($_POST['min_stock_alert'] ?? 2);
@@ -171,7 +172,7 @@ class ProductController
     /** Печатная страница со штрихкодом только что созданного (или любого) товара. */
     public function barcodeLabel(int $id): void
     {
-        Auth::requireLogin();
+        Auth::requirePermission('labels.print');
         $db = Database::connection();
 
         $stmt = $db->prepare('SELECT * FROM products WHERE id = :id AND branch_id = :b');
@@ -195,7 +196,7 @@ class ProductController
      */
     public function barcodes(): void
     {
-        Auth::requireLogin();
+        Auth::requirePermission('labels.print');
         $q = trim((string) ($_GET['q'] ?? ''));
         $params = ['b' => Auth::branchId()];
         $where = 'p.branch_id = :b AND p.is_active = 1';
@@ -247,7 +248,7 @@ class ProductController
     /** Переместить товар между складом (дома) и магазином — продавать можно только то, что в магазине. */
     public function moveLocation(int $id): void
     {
-        Auth::requireRole(['owner', 'manager']);
+        Auth::requirePermission('stock.move');
         Csrf::requireValid();
 
         $db = Database::connection();
@@ -275,7 +276,7 @@ class ProductController
 
     public function edit(int $id): void
     {
-        Auth::requireRole(['owner', 'manager']);
+        Auth::requirePermission('products.manage');
         $db = Database::connection();
 
         $product = $this->findOwnedProduct($db, $id);
@@ -291,7 +292,7 @@ class ProductController
 
     public function update(int $id): void
     {
-        Auth::requireRole(['owner', 'manager']);
+        Auth::requirePermission('products.manage');
         Csrf::requireValid();
 
         $db = Database::connection();
@@ -304,7 +305,8 @@ class ProductController
 
         $model         = trim($_POST['model'] ?? '');
         $categoryId    = (int) ($_POST['category_id'] ?? 0) ?: null;
-        $purchasePrice = Money::parse($_POST['purchase_price'] ?? '0');
+        // Без права видеть закупку поле не показывается — прежняя закупка остаётся (этап 7.8).
+        $purchasePrice = Auth::can('products.view_cost') ? Money::parse($_POST['purchase_price'] ?? '0') : (float) $product['purchase_price'];
         $salePrice     = Money::parse($_POST['sale_price'] ?? '0');
         $minStock      = (int) ($_POST['min_stock_alert'] ?? 2);
         $isActive      = isset($_POST['is_active']) ? 1 : 0;
@@ -353,7 +355,7 @@ class ProductController
     /** Приход товара — пополнение остатка на складе (плюсом к тому, что уже есть). */
     public function receive(int $id): void
     {
-        Auth::requireRole(['owner', 'manager']);
+        Auth::requirePermission('products.receive');
         $db = Database::connection();
 
         $product = $this->findOwnedProduct($db, $id);
@@ -368,7 +370,7 @@ class ProductController
 
     public function receiveStore(int $id): void
     {
-        Auth::requireRole(['owner', 'manager']);
+        Auth::requirePermission('products.receive');
         Csrf::requireValid();
         FormOnce::redirectIfReplayed();
 
@@ -381,7 +383,7 @@ class ProductController
         }
 
         $qty = (int) ($_POST['qty'] ?? 0);
-        $newPurchasePrice = trim($_POST['purchase_price'] ?? '');
+        $newPurchasePrice = Auth::can('products.view_cost') ? trim($_POST['purchase_price'] ?? '') : '';
 
         if ($qty <= 0) {
             View::render('products/receive', ['product' => $product, 'errors' => [t('err.receive_qty')]]);

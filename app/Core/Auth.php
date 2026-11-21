@@ -134,6 +134,8 @@ class Auth
         $_SESSION['branch_id'] = $user['branch_id'];
         $_SESSION['full_name'] = $user['full_name'];
         $_SESSION['theme'] = self::normalizeTheme($user['theme'] ?? null);
+        // Права сотрудника (этап 7.8) — тоже из базы на каждом запросе: владелец поменял — действует со следующего клика.
+        $_SESSION['perm_overrides'] = $user['role'] === 'owner' ? [] : Permissions::overridesFor((int) $_SESSION['user_id']);
         return true;
     }
 
@@ -207,6 +209,7 @@ class Auth
         $_SESSION['role']      = $user['role'];
         $_SESSION['full_name'] = $user['full_name'];
         $_SESSION['theme']     = self::normalizeTheme($user['theme'] ?? null);
+        $_SESSION['perm_overrides'] = $user['role'] === 'owner' ? [] : Permissions::overridesFor((int) $user['id']);
         $_SESSION['last_activity'] = time();
         $_SESSION['pw_sig'] = self::passwordSignature((string) $user['password_hash']);
         // Пароль «по умолчанию» (он написан в документации) — до смены показываем заметное напоминание.
@@ -266,7 +269,7 @@ class Auth
         }
     }
 
-    /** Проверка по матрице прав (App\Core\Permissions): нет права — 403. */
+    /** Проверка прав (App\Core\Permissions: набор роли + отличия сотрудника): нет права — 403. */
     public static function requirePermission(string $ability): void
     {
         self::requireLogin();
@@ -278,7 +281,7 @@ class Auth
 
     public static function can(string $ability): bool
     {
-        return Permissions::allows(self::role(), $ability);
+        return Permissions::allows(self::role(), $ability, $_SESSION['perm_overrides'] ?? []);
     }
 
     public static function userId(): ?int

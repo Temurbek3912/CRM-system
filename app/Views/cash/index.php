@@ -32,6 +32,7 @@ use App\Core\View;
 <section class="card cash-open-card">
     <div class="card-head"><h2 class="h3"><?= Icon::svg('cash') ?> <?= t('shift.closed_title') ?></h2></div>
     <p class="muted"><?= t('shift.closed_hint') ?></p>
+    <?php if (Auth::can('cash.shift')): ?>
     <form method="post" action="/cash/open" class="cash-form">
         <?= Csrf::field() ?><?= \App\Core\FormOnce::field() ?>
         <div class="field">
@@ -45,6 +46,7 @@ use App\Core\View;
         </div>
         <button type="submit" class="btn btn-accent btn-lg"><?= Icon::svg('check') ?> <?= t('shift.open') ?></button>
     </form>
+    <?php endif; ?>
 </section>
 <?php else: ?>
 <div class="metric-grid metric-grid-compact">
@@ -65,6 +67,7 @@ use App\Core\View;
     </div>
 </div>
 
+<?php if (Auth::can('cash.shift')): // внести, выдать, закрыть смену (этап 7.8) ?>
 <div class="cash-forms">
     <section class="card">
         <div class="card-head"><h2 class="h3"><?= Icon::svg('plus') ?> <?= t('shift.cash_in') ?></h2></div>
@@ -134,6 +137,7 @@ use App\Core\View;
         </form>
     </section>
 </div>
+<?php endif; ?>
 <?php endif; ?>
 
 <?php if ($overpaid): ?>

@@ -120,7 +120,7 @@ $open = in_array($filter, ['active_overdue', 'overdue', 'week'], true);
                         <span class="sub"><?= t('debts.of_total', ['amount' => View::money($p['total_amount'])]) ?></span>
                     </td>
                     <td class="row-actions">
-                        <?php if ($isOpen && (float)$p['remaining'] > 0): ?>
+                        <?php if ($isOpen && (float)$p['remaining'] > 0 && \App\Core\Auth::can('sales.create')): ?>
                             <a class="btn btn-accent btn-sm" href="/clients/<?= (int)$p['client_id'] ?>"
                                data-pay-plan="<?= (int)$p['id'] ?>"
                                data-pay-client="<?= View::e($p['full_name']) ?>"

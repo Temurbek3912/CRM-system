@@ -13,6 +13,7 @@ use App\Core\CloudBackup;
 use App\Core\Csrf;
 use App\Core\Database;
 use App\Core\I18n;
+use App\Core\Permissions;
 use App\Core\Settings;
 use App\Core\TelegramNotifier;
 use App\Core\View;
@@ -37,6 +38,24 @@ class SettingsController
             );
             $stmt->execute(['b' => Auth::branchId(), 'nopass' => BackupService::NO_PASSWORD_HASH]);
             $users = $stmt->fetchAll();
+            // Права каждого сотрудника (этап 7.8): отличия от набора роли одним запросом на весь филиал.
+            $overrides = [];
+            try {
+                $perm = $db->prepare('SELECT up.user_id, up.ability, up.allowed FROM user_permissions up JOIN users u ON u.id = up.user_id WHERE u.branch_id = :b');
+                $perm->execute(['b' => Auth::branchId()]);
+                foreach ($perm->fetchAll() as $row) {
+                    if (Permissions::isGrantable((string) $row['ability'])) {
+                        $overrides[(int) $row['user_id']][(string) $row['ability']] = (int) $row['allowed'] === 1;
+                    }
+                }
+            } catch (\PDOException) {
+                // база ещё без миграции 016 — у всех набор роли
+            }
+            foreach ($users as &$u) {
+                $u['overrides'] = $u['role'] === 'owner' ? [] : ($overrides[(int) $u['id']] ?? []);
+                $u['effective'] = $u['role'] === 'owner' ? Permissions::grantable() : Permissions::effective((string) $u['role'], $u['overrides']);
+            }
+            unset($u);
         }
 
         $myUser = $db->prepare('SELECT telegram_chat_id, language FROM users WHERE id = :id');
@@ -453,6 +472,52 @@ class SettingsController
 
         Activity::log($newState ? 'user_enable' : 'user_disable', 'user', $id);
         header('Location: /settings');
+        exit;
+    }
+
+    /**
+     * Права сотрудника (этап 7.8, макет 15): владелец выбирает набор (Кассир / Менеджер / Своё) и переключатели.
+     * В базу пишутся только отличия от набора роли; права «только владелец» не выдаются даже прямым POST
+     * (Permissions::diff их отбрасывает, Permissions::allows их не читает). Себя и другого владельца ограничить нельзя.
+     * Действует со следующего запроса сотрудника (Auth сверяет права с базой на каждом запросе). Пишется в журнал.
+     */
+    public function savePermissions(int $id): void
+    {
+        Auth::requirePermission('staff.manage');
+        Csrf::requireValid();
+
+        $db = Database::connection();
+        $stmt = $db->prepare('SELECT id, full_name, role FROM users WHERE id = :id AND branch_id = :b');
+        $stmt->execute(['id' => $id, 'b' => Auth::branchId()]);
+        $user = $stmt->fetch();
+        if (!$user) {
+            http_response_code(404);
+            View::render('errors/404', [], withLayout: false);
+            return;
+        }
+        $back = '/settings?tab=staff&user=' . $id;
+        if ($id === Auth::userId() || $user['role'] === 'owner') {
+            $_SESSION['flash_error'] = t('flash.cannot_limit_owner');
+            header('Location: ' . $back);
+            exit;
+        }
+
+        $oldRole = (string) $user['role'];
+        $preset = (string) ($_POST['preset'] ?? 'custom');
+        // «Своё» — роль не меняется (или та, от которой начали правку: base_role); «Кассир»/«Менеджер» — роль = набор.
+        $base = (string) ($_POST['base_role'] ?? '');
+        $role = in_array($preset, Permissions::STAFF_ROLES, true) ? $preset
+            : (in_array($base, Permissions::STAFF_ROLES, true) ? $base : $oldRole);
+        $reset = !empty($_POST['reset']);
+        $wanted = $reset ? Permissions::preset($role) : (is_array($_POST['perms'] ?? null) ? array_values(array_filter($_POST['perms'], 'is_string')) : []);
+
+        $changes = Permissions::saveFor($id, $role, $wanted);
+        Activity::log('permissions_change', 'user', $id, 'user=' . $user['full_name'] . '; ' . ($changes ? implode(', ', $changes) : '—'));
+
+        $_SESSION['flash_success'] = $reset
+            ? t('flash.perms_reset', ['name' => $user['full_name'], 'role' => t('role.' . $role)])
+            : t('flash.perms_saved', ['name' => $user['full_name']]);
+        header('Location: ' . $back);
         exit;
     }
 

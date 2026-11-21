@@ -47,27 +47,29 @@ $hasTelegram = $telegramReady && !empty($client['telegram_chat_id']);
         </div>
     </div>
     <div class="topbar-actions client-head-actions">
-        <?php if ($openPlans): ?>
+        <?php if ($openPlans && Auth::can('sales.create')): ?>
             <a class="btn btn-accent" href="#plans"
                data-pay-plans="<?= View::e(json_encode($openPlans, JSON_UNESCAPED_UNICODE)) ?>"
                data-pay-client="<?= View::e($client['full_name']) ?>"
                data-pay-redirect="/clients/<?= $cid ?>"><?= Icon::svg('wallet') ?> <?= t('clients.accept_payment') ?></a>
         <?php endif; ?>
-        <a class="btn btn-primary" href="/sales/create?client=<?= $cid ?>"><?= Icon::svg('cart') ?> <?= t('nav.new_sale') ?></a>
+        <?php if (Auth::can('sales.create')): ?>
+            <a class="btn btn-primary" href="/sales/create?client=<?= $cid ?>"><?= Icon::svg('cart') ?> <?= t('nav.new_sale') ?></a>
+        <?php endif; ?>
         <?php if ($tel !== ''): ?>
             <a class="btn btn-ghost" href="tel:<?= View::e($tel) ?>"><?= Icon::svg('phone') ?> <?= t('debts.call') ?></a>
         <?php endif; ?>
         <details class="action-menu">
             <summary aria-label="<?= t('common.actions') ?>"><?= Icon::svg('more') ?></summary>
             <div class="menu">
-                <a href="/clients/<?= $cid ?>/edit"><?= Icon::svg('edit') ?> <?= t('common.edit') ?></a>
+                <?php if (Auth::can('clients.create')): ?><a href="/clients/<?= $cid ?>/edit"><?= Icon::svg('edit') ?> <?= t('common.edit') ?></a><?php endif; ?>
                 <?php if ($hasTelegram): ?>
                     <form method="post" action="/clients/<?= $cid ?>/remind">
                         <?= Csrf::field() ?>
                         <button type="submit"><?= Icon::svg('bell') ?> <?= t('clients.remind_debt') ?></button>
                     </form>
                 <?php endif; ?>
-                <?php if (in_array(Auth::role(), ['owner', 'manager'], true)): ?>
+                <?php if (Auth::can('clients.delete')): ?>
                     <hr>
                     <form method="post" action="/clients/<?= $cid ?>/delete"
                           data-confirm="<?= View::e(t('clients.confirm_delete', ['name' => $client['full_name']])) ?>">
@@ -167,7 +169,7 @@ $hasTelegram = $telegramReady && !empty($client['telegram_chat_id']);
         <section class="card">
             <h3><?= t('clients.timeline') ?></h3>
             <?php if (!$events): ?>
-                <?= View::emptyState('receipt', t('clients.no_purchases'), '/sales/create?client=' . $cid, t('nav.new_sale')) ?>
+                <?= View::emptyState('receipt', t('clients.no_purchases'), Auth::can('sales.create') ? '/sales/create?client=' . $cid : null, Auth::can('sales.create') ? t('nav.new_sale') : null) ?>
             <?php else: ?>
                 <ol class="timeline">
                     <?php foreach ($events as $ev): ?>

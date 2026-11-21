@@ -29,7 +29,7 @@ final class Nav
      */
     private const SECTIONS = [
         'home' => ['label' => 'nav.home', 'icon' => 'home', 'color' => 'home', 'href' => '/dashboard', 'match' => ['=/dashboard', '=/']],
-        'sell' => ['label' => 'ui.sell', 'icon' => 'cart', 'color' => 'sell', 'href' => '/sales/create', 'match' => ['/sales/create']],
+        'sell' => ['label' => 'ui.sell', 'icon' => 'cart', 'color' => 'sell', 'href' => '/sales/create', 'match' => ['/sales/create'], 'ability' => 'sales.create'],
         'clients' => ['label' => 'ui.clients_debts', 'icon' => 'users', 'color' => 'clients', 'match' => ['/clients', '/debts', '/broadcast'],
             'tabs' => [
                 ['label' => 'nav.clients', 'icon' => 'users', 'href' => '/clients', 'match' => ['/clients', '/broadcast'], 'not' => ['/clients/debts']],
@@ -39,9 +39,9 @@ final class Nav
             'tabs' => [
                 ['label' => 'nav.products', 'icon' => 'box', 'href' => '/products', 'match' => ['/products'], 'not' => ['/products/categories'], 'query' => ['loc' => ['', 'shop']]],
                 ['label' => 'nav.warehouse', 'icon' => 'store', 'href' => '/products?loc=warehouse', 'match' => ['=/products'], 'query' => ['loc' => ['warehouse']]],
-                ['label' => 'products.categories', 'icon' => 'tag', 'href' => '/products/categories', 'match' => ['/products/categories', '/categories'], 'ability' => 'categories.manage'],
+                ['label' => 'products.categories', 'icon' => 'tag', 'href' => '/products/categories', 'match' => ['/products/categories', '/categories'], 'ability' => 'products.manage'],
             ]],
-        'codes' => ['label' => 'ui.barcodes', 'icon' => 'barcode', 'color' => 'codes', 'href' => '/barcodes', 'match' => ['/barcodes']],
+        'codes' => ['label' => 'ui.barcodes', 'icon' => 'barcode', 'color' => 'codes', 'href' => '/barcodes', 'match' => ['/barcodes'], 'ability' => 'labels.print'],
         'cash' => ['label' => 'nav.cash', 'icon' => 'cash', 'color' => 'cash', 'href' => '/cash', 'match' => ['/cash']],
         'reports' => ['label' => 'nav.reports', 'icon' => 'chart', 'color' => 'reports', 'match' => ['/reports', '/sales', '/returns', '/dashboard/overview'],
             'tabs' => [

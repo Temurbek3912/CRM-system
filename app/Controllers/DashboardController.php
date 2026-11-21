@@ -29,7 +29,8 @@ class DashboardController
 
         $db = Database::connection();
         $b = (int) Auth::branchId();
-        $isCashier = Auth::role() === 'cashier';
+        // Деньги и сравнение со вчера на главной — тем, кому видны отчёты (этап 7.8: по праву, а не по роли).
+        $isCashier = !Auth::can('reports.view');
 
         $sales = $db->prepare(
             'SELECT COUNT(*) AS cnt, COALESCE(SUM(total_amount), 0) AS total FROM sales
@@ -151,7 +152,7 @@ class DashboardController
     /** "Доходы" — то, что раньше было главным экраном: выручка, долги, график, должники, остатки. */
     public function overview(): void
     {
-        Auth::requireRole(['owner', 'manager']);
+        Auth::requirePermission('reports.view');
         $overview = new OverviewService(Database::connection());
         DebtMaintenance::refreshOverdueStatuses();
         $branchId = Auth::branchId();
@@ -217,7 +218,7 @@ class DashboardController
     /** JSON-эндпоинт для переключения периода на графике без перезагрузки страницы. */
     public function chartData(): void
     {
-        Auth::requireRole(['owner', 'manager']);
+        Auth::requirePermission('reports.view');
         $period = $_GET['period'] ?? 'week';
         if (!in_array($period, OverviewService::PERIODS, true)) {
             $period = 'week';

@@ -43,10 +43,12 @@ use App\Core\View;
             </div>
 
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+                <?php if (\App\Core\Auth::can('products.view_cost')): // закупку видит только тот, кому выдано (этап 7.8) ?>
                 <div class="field">
                     <label for="purchase_price"><?= t('products.purchase_price') ?></label>
                     <input type="text" inputmode="decimal" data-money id="purchase_price" name="purchase_price" value="<?= \App\Core\View::moneyInput($product['purchase_price']) ?>">
                 </div>
+                <?php endif; ?>
                 <div class="field">
                     <label for="sale_price"><?= t('products.sale_price') ?></label>
                     <input type="text" inputmode="decimal" data-money data-money-min="0.01" id="sale_price" name="sale_price" required value="<?= \App\Core\View::moneyInput($product['sale_price']) ?>">

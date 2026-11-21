@@ -52,7 +52,7 @@ $initialClient = $initialClient ?? null;
                     <div id="clientResults" class="search-dropdown"></div>
                 </div>
                 <p class="field-hint">
-                    <?= t('sales.not_in_list') ?> <a href="/clients/create" target="_blank" class="tap-link"><?= t('sales.add_new_client') ?></a>
+                    <?php if (\App\Core\Auth::can('clients.create')): ?><?= t('sales.not_in_list') ?> <a href="/clients/create" target="_blank" class="tap-link"><?= t('sales.add_new_client') ?></a><?php endif; ?>
                 </p>
             </section>
 

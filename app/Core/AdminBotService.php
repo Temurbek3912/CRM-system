@@ -68,7 +68,7 @@ class AdminBotService
         }
         $reply = self::reply($text, $staff);
         if ($reply !== null) {
-            TelegramNotifier::sendMessage(TelegramNotifier::STAFF, $chatId, $reply, self::keyboard($staff['role'], $staff['lang']));
+            TelegramNotifier::sendMessage(TelegramNotifier::STAFF, $chatId, $reply, self::keyboard($staff['role'], $staff['lang'], $staff['can_reports'] ?? null));
         }
         return false;
     }
@@ -81,7 +81,7 @@ class AdminBotService
     {
         $lang = $staff['lang'];
         $branchId = $staff['branch_id'];
-        $canReports = Permissions::allows($staff['role'], 'reports.view');
+        $canReports = $staff['can_reports'] ?? Permissions::allows($staff['role'], 'reports.view');
         $cmd = self::command($text);
         switch ($cmd) {
             case 'today':
@@ -125,10 +125,10 @@ class AdminBotService
         return null;
     }
 
-    public static function keyboard(string $role, string $lang): array
+    public static function keyboard(string $role, string $lang, ?bool $canReports = null): array
     {
         $b = fn(string $key) => ['text' => self::tr($lang, $key)];
-        $rows = Permissions::allows($role, 'reports.view')
+        $rows = ($canReports ?? Permissions::allows($role, 'reports.view'))
             ? [[$b('tg.staff.btn_today'), $b('tg.staff.btn_cash')], [$b('tg.staff.btn_debtors'), $b('tg.staff.btn_due')], [$b('tg.staff.btn_stock')]]
             : [[$b('tg.staff.btn_due'), $b('tg.staff.btn_stock')]];
         return ['keyboard' => $rows, 'resize_keyboard' => true, 'is_persistent' => true];
@@ -395,7 +395,7 @@ class AdminBotService
                 TelegramNotifier::STAFF,
                 $chatId,
                 self::tr($staff['lang'], 'tg.staff.linked') . "\n\n" . (string) self::reply('/menu', $staff),
-                self::keyboard($staff['role'], $staff['lang'])
+                self::keyboard($staff['role'], $staff['lang'], $staff['can_reports'] ?? null)
             );
         }
         return true;
@@ -410,7 +410,9 @@ class AdminBotService
         $stmt->execute(['chat' => $chatId]);
         $row = $stmt->fetch(\PDO::FETCH_ASSOC);
         return $row
-            ? ['id' => (int) $row['id'], 'branch_id' => (int) $row['branch_id'], 'lang' => self::langFor($row['language']), 'role' => (string) $row['role']]
+            ? ['id' => (int) $row['id'], 'branch_id' => (int) $row['branch_id'], 'lang' => self::langFor($row['language']), 'role' => (string) $row['role'],
+               // Права из «Сотрудники» (этап 7.8): владелец мог выдать кассиру отчёты или отобрать их у менеджера.
+               'can_reports' => Permissions::allowsUser((int) $row['id'], (string) $row['role'], 'reports.view')]
             : null;
     }
 

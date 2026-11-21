@@ -258,6 +258,9 @@ $router->post('/settings/users', [$settings, 'createUser']);
 $router->post('/settings/users/{id}/toggle', function (string $id) use ($settings) {
     $settings->toggleUser((int) $id);
 });
+$router->post('/settings/users/{id}/permissions', function (string $id) use ($settings) {
+    $settings->savePermissions((int) $id);
+});
 $router->post('/settings/users/{id}/reset-password', function (string $id) use ($settings) {
     $settings->resetUserPassword((int) $id);
 });

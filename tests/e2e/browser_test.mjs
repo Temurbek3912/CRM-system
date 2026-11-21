@@ -13,7 +13,13 @@
 // /dev/ui (образец компонентов, только в режиме разработки): обе темы, степпер, фильтр, панель справа и Esc.
 // Этап 7.2: меню из 8 разделов — каждый открывается за один клик, вкладки раздела, старые адреса ведут в новые места,
 // F2 — «Продать», меню пользователя; на телефоне — нижняя панель из 5 кнопок и «Ещё» со всеми разделами.
+// Этап 7.8: владелец выдаёт кассиру «Возвраты» на экране «Сотрудники» → кассир (уже в программе) делает возврат;
+// владелец сбрасывает права к набору → у кассира нет кнопки, адрес — 403. Для этого создаётся одна тестовая продажа,
+// в конце она убирается tests/purge_test_traces.php (вместе с возвратом), записи журнала о правах — тоже.
 import { chromium } from 'playwright-core';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 
 const BASE = process.argv[2] || process.env.QARZ_E2E_BASE || 'http://localhost:8080';
 const LOGIN = process.env.QARZ_SMOKE_USER || 'nishonova';
@@ -21,6 +27,14 @@ const PASS = process.env.QARZ_SMOKE_PASS || '543210';
 const CHANNEL = process.env.QARZ_E2E_CHANNEL || 'msedge';
 // Поиск ищет от 2 букв; «пл» есть в демо-товарах («платье»). На другой базе задайте QARZ_E2E_QUERY.
 const QUERY = process.env.QARZ_E2E_QUERY || 'пл';
+const CASH_LOGIN = process.env.QARZ_SMOKE_CASHIER || 'sardor';
+const CASH_PASS = process.env.QARZ_SMOKE_CASHIER_PASS || 'demo1234';
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+// SQL и уборка — через Docker (как в smoke.sh).
+const sql = (q) => execFileSync('docker', ['compose', 'exec', '-T', 'db', 'mariadb', '-uqarz', '-pqarz', 'qarz_pro', '-N', '-e', q],
+  { cwd: ROOT, encoding: 'utf8' }).trim();
+let testSaleId = null;
+let logFrom = null;
 
 let passed = 0;
 let failed = 0;
@@ -199,6 +213,59 @@ try {
   await setTheme('light');
   ok('«солнце» → снова светлая (демо-база без следов)', (await htmlTheme()) === null && isLight(await bodyBg()));
 
+  console.log('== Права: владелец выдал кассиру «Возвраты» → кассир делает возврат; отозвал → нет кнопки, 403 (этап 7.8)');
+  logFrom = sql('SELECT COALESCE(MAX(id), 0) FROM activity_log');
+  const cashId = sql(`SELECT id FROM users WHERE username = '${CASH_LOGIN}'`);
+  // Тестовая продажа в долг от владельца (как в smoke.sh) — её и вернёт кассир.
+  await page.goto(`${BASE}/sales/create`);
+  const csrf = await page.locator('input[name=_csrf]').first().getAttribute('value');
+  const price = sql('SELECT sale_price FROM products WHERE id = 1');
+  const sold = await page.request.post(`${BASE}/sales`, { maxRedirects: 0, form: { _csrf: csrf, client_id: '1', months: '3', down_payment: '0',
+    cart_json: JSON.stringify([{ product_id: 1, quantity: 1, unit_price: price, payment_method: 'installment' }]) } });
+  testSaleId = ((sold.headers().location || '').match(/sales\/(\d+)/) || [])[1] || null;
+  ok(`тестовая продажа №${testSaleId}`, !!testSaleId, sold.headers().location || sold.status());
+
+  const cashCtx = await browser.newContext({ viewport: { width: 1366, height: 840 }, locale: 'ru-RU' });
+  const cash = await cashCtx.newPage();
+  cash.on('pageerror', (e) => jsErrors.push(`кассир ${cash.url()}: ${e.message}`));
+  await cash.goto(`${BASE}/login`);
+  await cash.fill('#username', CASH_LOGIN);
+  await cash.fill('#password', CASH_PASS);
+  await Promise.all([cash.waitForURL(/\/dashboard/), cash.click('form[action="/login"] button[type=submit]')]);
+  await cash.goto(`${BASE}/sales/${testSaleId}/receipt`);
+  ok('до выдачи: у кассира на чеке нет «Возврат»', (await cash.locator(`a[href="/sales/${testSaleId}/return"]`).count()) === 0);
+
+  await page.goto(`${BASE}/settings?tab=staff&user=${cashId}`);
+  const form = page.locator('form[data-staff-perms]');
+  ok('«Сотрудники»: форма «Что может …» видна', await form.isVisible());
+  const sw = form.locator('label.ui-switch', { has: page.locator('input[value="returns.manage"]') });
+  ok('«Возвраты» у кассира выключены', !(await sw.locator('input').isChecked()));
+  await sw.click();
+  ok('включили «Возвраты» → набор «Своё»', await form.locator('input[name=preset][value=custom]').isChecked()
+    && (await form.locator('.staff-seg label.is-on').count()) === 1);
+  await Promise.all([page.waitForNavigation(), form.locator('button[type=submit]:not([name])').click()]);
+  ok('права сохранены (сообщение и отметка «своё» в списке)', await page.locator('.alert-success').isVisible()
+    && /своё/.test((await page.locator(`.staff-row[href*="user=${cashId}"] small`).textContent()) || ''));
+
+  // Кассир не перезаходит: право действует со следующего запроса.
+  await cash.reload();
+  const retLink = cash.locator(`a[href="/sales/${testSaleId}/return"]`);
+  ok('кассир (без повторного входа) видит «Возврат» на чеке', (await retLink.count()) === 1);
+  await Promise.all([cash.waitForURL(/\/return$/), retLink.click()]);
+  await cash.fill('#reason', 'e2e 7.8');
+  await Promise.all([cash.waitForURL(/\/receipt/), cash.locator(`form[action="/sales/${testSaleId}/return"] button[type=submit]`).click()]);
+  const returned = sql(`SELECT COUNT(*) FROM returns r JOIN sale_items si ON si.id = r.sale_item_id WHERE si.sale_id = ${testSaleId}`);
+  ok('кассир оформил возврат', returned === '1', returned);
+
+  await page.goto(`${BASE}/settings?tab=staff&user=${cashId}`);
+  await Promise.all([page.waitForNavigation(), page.locator('form[data-staff-perms] [data-staff-reset]').click()]);
+  ok('«Сбросить к набору» — отличий в базе нет', sql(`SELECT COUNT(*) FROM user_permissions WHERE user_id = ${cashId}`) === '0');
+  await cash.reload();
+  ok('отозвали — у кассира нет кнопки «Возврат»', (await cash.locator(`a[href="/sales/${testSaleId}/return"]`).count()) === 0);
+  const forbidden = await cash.goto(`${BASE}/sales/${testSaleId}/return`);
+  ok('отозвали — адрес возврата 403', forbidden?.status() === 403, forbidden?.status());
+  await cashCtx.close();
+
   console.log('== Телефон (375 px): нижняя панель, «Ещё», выход');
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(`${BASE}/dashboard`);
@@ -226,6 +293,20 @@ try {
   const back = page.locator('.shell-top .ui-mode button[value=light][aria-pressed=false]');
   if (await back.count().catch(() => 0)) { await back.click().catch(() => {}); await page.waitForLoadState().catch(() => {}); }
 } finally {
+  // Уборка 7.8: тестовая продажа с возвратом, права кассира — к набору, записи журнала о правах.
+  try {
+    if (testSaleId) {
+      const out = execFileSync('docker', ['compose', 'exec', '-T', 'app', 'php', 'tests/purge_test_traces.php', `--sales=${testSaleId}`, '--apply'],
+        { cwd: ROOT, encoding: 'utf8' });
+      ok(`уборка: продажа №${testSaleId} удалена, база сходится`, /Удалено/.test(out), out);
+    }
+    if (logFrom !== null) {
+      sql(`DELETE FROM user_permissions WHERE user_id = (SELECT id FROM users WHERE username = '${CASH_LOGIN}')`);
+      sql(`DELETE FROM activity_log WHERE id > ${logFrom} AND action = 'permissions_change'`);
+    }
+  } catch (e) {
+    ok('уборка после 7.8', false, String(e));
+  }
   await browser.close();
 }
 

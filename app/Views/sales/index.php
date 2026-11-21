@@ -8,7 +8,7 @@ use App\Core\View;
         <h1><?= t('nav.sales') ?></h1>
         <p class="topbar-sub"><?= t('sales.list_subtitle') ?></p>
     </div>
-    <a href="/sales/create" class="btn btn-primary"><?= Icon::svg('cart') ?> <?= t('nav.new_sale') ?></a>
+    <?php if (\App\Core\Auth::can('sales.create')): ?><a href="/sales/create" class="btn btn-primary"><?= Icon::svg('cart') ?> <?= t('nav.new_sale') ?></a><?php endif; ?>
 </div>
 
 <div class="card">
@@ -16,7 +16,7 @@ use App\Core\View;
         <div class="empty-state">
             <div class="empty-icon"><?= Icon::svg('receipt') ?></div>
             <p><?= t('sales.none_yet') ?></p>
-            <a href="/sales/create" class="btn btn-primary" style="margin-top:14px;"><?= Icon::svg('cart') ?> <?= t('sales.make_first') ?></a>
+            <?php if (\App\Core\Auth::can('sales.create')): ?><a href="/sales/create" class="btn btn-primary" style="margin-top:14px;"><?= Icon::svg('cart') ?> <?= t('sales.make_first') ?></a><?php endif; ?>
         </div>
     <?php else: ?>
         <div class="table-scroll">

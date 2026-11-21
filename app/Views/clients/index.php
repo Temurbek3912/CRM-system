@@ -13,7 +13,9 @@ use App\Core\View;
         <?php if (\App\Core\Auth::can('clients.broadcast')): ?>
             <a href="/broadcast" class="btn btn-ghost"><?= Icon::svg('bell') ?> <?= t('broadcast.button') ?></a>
         <?php endif; ?>
-        <a href="/clients/create" class="btn btn-primary"><?= Icon::svg('user-plus') ?> <?= t('clients.new') ?></a>
+        <?php if (\App\Core\Auth::can('clients.create')): ?>
+            <a href="/clients/create" class="btn btn-primary"><?= Icon::svg('user-plus') ?> <?= t('clients.new') ?></a>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -27,7 +29,7 @@ use App\Core\View;
     <div class="card empty-state">
         <div class="empty-icon"><?= Icon::svg('users') ?></div>
         <p><?= $q ? t('clients.nothing_found') : t('clients.empty') ?></p>
-        <?php if (!$q): ?><a href="/clients/create" class="btn btn-primary" style="margin-top:14px;"><?= Icon::svg('user-plus') ?> <?= t('clients.add') ?></a><?php endif; ?>
+        <?php if (!$q && \App\Core\Auth::can('clients.create')): ?><a href="/clients/create" class="btn btn-primary" style="margin-top:14px;"><?= Icon::svg('user-plus') ?> <?= t('clients.add') ?></a><?php endif; ?>
     </div>
 <?php else: ?>
     <div class="people-grid">

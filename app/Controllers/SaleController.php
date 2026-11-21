@@ -39,7 +39,7 @@ class SaleController
 
     public function create(): void
     {
-        Auth::requireLogin();
+        Auth::requirePermission('sales.create');
         // «Новая продажа» из карточки клиента: /sales/create?client=ID — клиент сразу выбран.
         $initialClient = null;
         $cid = (int) ($_GET['client'] ?? 0);
@@ -55,7 +55,7 @@ class SaleController
 
     public function store(): void
     {
-        Auth::requireLogin();
+        Auth::requirePermission('sales.create');
         Csrf::requireValid();
         // Та же форма второй раз (обрыв сети, двойной Enter до загрузки скрипта) — второй чек не создаём.
         FormOnce::redirectIfReplayed();

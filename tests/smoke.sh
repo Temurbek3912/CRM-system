@@ -95,6 +95,88 @@ grep -q 'class="snav snav--reports[^"]*" href\|href="/reports/sales" class="snav
 page="$(curl -s -b "$CJAR" "$BASE/settings")"
 grep -q 'SECRET\|bot_token" value="[^"]' <<<"$page" && bad "кассиру видны токены ботов" || ok "кассиру не видны токены ботов"
 
+echo "== Права сотрудников выдаёт владелец (этап 7.8)"
+CASH_ID="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT id FROM users WHERE username='$CASH_LOGIN'" 2>/dev/null | tr -d '\r')"
+OWNER_ID="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT id FROM users WHERE username='$USER_LOGIN'" 2>/dev/null | tr -d '\r')"
+LOG_FROM="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT COALESCE(MAX(id),0) FROM activity_log" 2>/dev/null | tr -d '\r')"
+DEFAULT_PERMS="sales.create labels.print clients.create cash.shift"
+# Владелец сохраняет кассиру ровно этот список прав (набор «Своё» от кассира). Кассир при этом остаётся в программе.
+setperms() {
+  local args=() ab t
+  t="$(csrf /settings)"
+  for ab in "$@"; do args+=(--data-urlencode "perms[]=$ab"); done
+  curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$t" --data-urlencode "preset=custom" \
+    --data-urlencode "base_role=cashier" "${args[@]}" "$BASE/settings/users/$CASH_ID/permissions"
+}
+# Ответ кассиру: GET адреса или POST с токеном его же сеанса (POST — только безвредные: несуществующий номер или пустая сумма).
+cash_code() {
+  if [ "$1" = "GET" ]; then curl -s -o /dev/null -w '%{http_code}' -b "$CJAR" "$BASE$2"
+  else
+    local t; t="$(curl -s -b "$CJAR" -c "$CJAR" "$BASE/clients" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')"
+    curl -s -o /dev/null -w '%{http_code}' -b "$CJAR" --data-urlencode "_csrf=$t" --data-urlencode "direction=in" --data-urlencode "amount=0" --data-urlencode "reason=other" "$BASE$2"
+  fi
+}
+page="$(curl -s -b "$JAR" "$BASE/settings?tab=staff&user=$CASH_ID")"
+grep -q "action=\"/settings/users/$CASH_ID/permissions\"" <<<"$page" && [ "$(grep -o 'name="perms\[\]"' <<<"$page" | wc -l)" = "19" ] \
+  && ok "экран «Сотрудники»: «Что может …», 19 переключателей" || bad "нет формы прав кассира на /settings?tab=staff"
+grep -q 'staff-ownonly' <<<"$page" && ok "подпись «Только владелец, нельзя выдать»" || bad "нет подписи «только владелец»"
+# право | метод | адрес. С правом — не 403 (страница 200, у POST — 302/404 без изменений), без права — 403.
+for row in "sales.create|GET|/sales/create" "returns.manage|GET|/reports/returns" "products.receive|GET|/products/1/receive" \
+           "products.manage|GET|/products/create" "labels.print|GET|/barcodes" "clients.create|GET|/clients/create" \
+           "reports.view|GET|/reports" "debts.mass_remind|GET|/debts/mass" "clients.broadcast|GET|/broadcast" \
+           "clients.delete|POST|/clients/999999/delete" "stock.move|POST|/products/999999/move" "cash.shift|POST|/cash/move" \
+           "cash.pay_out|POST|/cash/payout/999999"; do
+  ab="${row%%|*}"; rest="${row#*|}"; method="${rest%%|*}"; path="${rest#*|}"
+  others=""; for d in $DEFAULT_PERMS; do [ "$d" != "$ab" ] && others="$others $d"; done
+  # shellcheck disable=SC2086
+  setperms $others >/dev/null; without="$(cash_code "$method" "$path")"
+  # shellcheck disable=SC2086
+  setperms $others "$ab" >/dev/null; with="$(cash_code "$method" "$path")"
+  if [ "$without" = "403" ] && [ "$with" != "403" ] && { [ "$method" = "POST" ] || [ "$with" = "200" ]; }; then ok "«$ab»: без права 403, выдано — $with ($method $path)"
+  else bad "«$ab»: без права $without, с правом $with ($method $path)"; fi
+done
+# Права внутри страниц: закупка, цена, лимит, история смен, продажа сверх лимита.
+# shellcheck disable=SC2086
+setperms $DEFAULT_PERMS products.receive >/dev/null
+page="$(curl -s -b "$CJAR" "$BASE/products/1/receive")"
+grep -q 'name="purchase_price"' <<<"$page" && bad "закупка видна без products.view_cost" || ok "без «Видеть закупку» поля и цены закупки нет в HTML"
+# shellcheck disable=SC2086
+setperms $DEFAULT_PERMS products.receive products.view_cost sales.change_price clients.credit_limit cash.history sales.exceed_limit >/dev/null
+grep -q 'name="purchase_price"' <<<"$(curl -s -b "$CJAR" "$BASE/products/1/receive")" && ok "выдали «Видеть закупку» — поле есть" || bad "нет поля закупки при products.view_cost"
+page="$(curl -s -b "$CJAR" "$BASE/sales/create")"
+grep -q '"canChangePrice":true' <<<"$page" && ok "выдали «Менять цену» — canChangePrice true" || bad "canChangePrice не true при sales.change_price"
+grep -q 'over_limit_cashier\|только менеджер или владелец' <<<"$page" && bad "при sales.exceed_limit подсказка как кассиру" || ok "выдали «Сверх лимита» — подсказка менеджера"
+grep -q 'name="credit_limit"' <<<"$(curl -s -b "$CJAR" "$BASE/clients/1/edit")" && ok "выдали «Лимит долга» — поле есть" || bad "нет поля лимита при clients.credit_limit"
+grep -q 'История смен' <<<"$(curl -s -b "$CJAR" "$BASE/cash")" && ok "выдали «Прошлые смены» — история видна" || bad "нет истории смен при cash.history"
+# «Только владелец» не выдаются даже прямым POST.
+# shellcheck disable=SC2086
+setperms $DEFAULT_PERMS staff.manage settings.manage backup.download backup.restore activity.view clients.telegram_reset >/dev/null
+n="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT COUNT(*) FROM user_permissions WHERE user_id=$CASH_ID" 2>/dev/null | tr -d '\r')"
+c1="$(cash_code GET /settings/backup.sql)"; c2="$(cash_code GET /settings/activity)"
+[ "$n" = "0" ] && [ "$c1" = "403" ] && [ "$c2" = "403" ] && ok "«только владелец» прямым POST не выдаются (в базе 0 строк, бэкап и журнал 403)" || bad "только-владелец: строк $n, бэкап $c1, журнал $c2"
+# Владелец не ограничивает сам себя.
+t="$(csrf /settings)"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$t" --data-urlencode "preset=cashier" "$BASE/settings/users/$OWNER_ID/permissions"
+n="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT CONCAT(role, ':', (SELECT COUNT(*) FROM user_permissions WHERE user_id=$OWNER_ID)) FROM users WHERE id=$OWNER_ID" 2>/dev/null | tr -d '\r')"
+[ "$n" = "owner:0" ] && [ "$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/reports")" = "200" ] && ok "владелец не может ограничить себя (роль owner, отличий 0)" || bad "владелец ограничил себя: $n"
+# Сотрудника не сделать владельцем через набор.
+t="$(csrf /settings)"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$t" --data-urlencode "preset=owner" --data-urlencode "base_role=owner" "$BASE/settings/users/$CASH_ID/permissions"
+role="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT role FROM users WHERE id=$CASH_ID" 2>/dev/null | tr -d '\r')"
+[ "$role" = "cashier" ] && ok "набор «owner» не принимается — кассир остаётся кассиром" || bad "роль кассира стала $role"
+# Кассир не может менять права.
+code="$(cash_code POST "/settings/users/$CASH_ID/permissions")"
+[ "$code" = "403" ] && ok "кассир POST /settings/users/…/permissions → 403" || bad "кассир меняет права: $code"
+# Журнал и возврат к набору.
+t="$(csrf /settings)"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$t" --data-urlencode "preset=cashier" --data-urlencode "base_role=cashier" --data-urlencode "reset=1" "$BASE/settings/users/$CASH_ID/permissions"
+n="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT COUNT(*) FROM user_permissions WHERE user_id=$CASH_ID" 2>/dev/null | tr -d '\r')"
+[ "$n" = "0" ] && [ "$(cash_code GET /reports/returns)" = "403" ] && ok "«Сбросить к «Кассир»» — отличий нет, возвраты снова 403" || bad "сброс к набору: строк $n"
+logs="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT COUNT(*) FROM activity_log WHERE id > $LOG_FROM AND action='permissions_change' AND entity_id=$CASH_ID AND details LIKE '%+returns.manage%'" 2>/dev/null | tr -d '\r')"
+[ "${logs:-0}" -ge 1 ] && ok "каждое изменение в журнале действий (кто, кому, что): $logs" || bad "в журнале нет изменений прав"
+grep -q 'Права сотрудника изменены' <<<"$(curl -s -b "$JAR" "$BASE/settings/activity")" && ok "журнал показывает «Права сотрудника изменены»" || bad "в журнале нет подписи изменения прав"
+docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -e "DELETE FROM activity_log WHERE id > $LOG_FROM AND action='permissions_change'" 2>/dev/null
+
 echo "== Фото клиентов только после входа (этап 5.5)"
 qsql() { docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "$1" 2>/dev/null | tr -d '\r'; }
 PHOTO="$(qsql "SELECT photo FROM clients WHERE photo LIKE '/uploads/clients/%' AND branch_id=1 ORDER BY id LIMIT 1")"

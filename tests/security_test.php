@@ -115,23 +115,61 @@ function diffTables(array $a, array $b): array
 }
 
 // =====================================================================================================
-echo "== Матрица прав\n";
-foreach (['returns.manage', 'categories.manage', 'sales.change_price', 'activity.view', 'backup.restore', 'backup.download', 'staff.manage', 'cash.pay_out', 'cash.history', 'sales.exceed_limit', 'clients.credit_limit', 'clients.telegram_reset', 'debts.mass_remind', 'clients.broadcast'] as $ab) {
-    check("кассир: нет «{$ab}»", !Permissions::allows('cashier', $ab));
+echo "== Права: наборы ролей (этап 7.8 — выдаёт владелец)\n";
+foreach (['returns.manage', 'products.manage', 'products.receive', 'products.view_cost', 'stock.move', 'sales.change_price', 'activity.view', 'backup.restore', 'backup.download', 'staff.manage', 'cash.pay_out', 'cash.history', 'sales.exceed_limit', 'clients.credit_limit', 'clients.telegram_reset', 'debts.mass_remind', 'clients.broadcast', 'reports.view', 'clients.delete', 'hide.show_without_pin'] as $ab) {
+    check("кассир по умолчанию: нет «{$ab}»", !Permissions::allows('cashier', $ab));
 }
-foreach (['returns.manage', 'categories.manage', 'sales.change_price', 'cash.pay_out', 'cash.history', 'sales.exceed_limit', 'clients.credit_limit', 'debts.mass_remind', 'clients.broadcast'] as $ab) {
-    check("менеджер: есть «{$ab}»", Permissions::allows('manager', $ab));
+foreach (['sales.create', 'clients.create', 'cash.shift', 'labels.print'] as $ab) {
+    check("кассир по умолчанию: есть «{$ab}»", Permissions::allows('cashier', $ab));
 }
-foreach (['activity.view', 'backup.restore', 'backup.download', 'staff.manage', 'clients.telegram_reset'] as $ab) {
+foreach (['returns.manage', 'products.manage', 'sales.change_price', 'cash.pay_out', 'cash.history', 'sales.exceed_limit', 'clients.credit_limit', 'debts.mass_remind', 'clients.broadcast', 'reports.view', 'products.view_cost', 'stock.move'] as $ab) {
+    check("менеджер по умолчанию: есть «{$ab}»", Permissions::allows('manager', $ab));
+}
+foreach (Permissions::OWNER_ONLY as $ab) {
     check("менеджер: нет «{$ab}» (только владелец)", !Permissions::allows('manager', $ab));
 }
 $ownerAll = true;
-foreach (array_keys(Permissions::matrix()) as $ab) {
-    $ownerAll = $ownerAll && Permissions::allows('owner', $ab);
+foreach (array_merge(Permissions::grantable(), Permissions::OWNER_ONLY) as $ab) {
+    $ownerAll = $ownerAll && Permissions::allows('owner', $ab) && Permissions::allows('owner', $ab, [$ab => false]);
 }
-check('владелец: все права матрицы', $ownerAll);
+check('владелец: все права, и отличия его не ограничивают', $ownerAll);
 check('неизвестное право запрещено даже владельцу', !Permissions::allows('owner', 'returns.manag'));
-check('без роли (не вошёл) — ничего нельзя', !Permissions::allows(null, 'returns.manage'));
+check('без роли (не вошёл) — ничего нельзя', !Permissions::allows(null, 'returns.manage', ['returns.manage' => true]));
+check('неизвестная роль — ничего нельзя', !Permissions::allows('admin', 'sales.create', ['sales.create' => true]));
+check('переключателей на экране 19, 4 группы', count(Permissions::grantable()) === 19 && array_keys(Permissions::GRANTABLE) === ['sales', 'goods', 'clients', 'cash']);
+check('новые права из плана есть: закупка, склад, наклейки, суммы без PIN', Permissions::isGrantable('products.view_cost')
+    && Permissions::isGrantable('stock.move') && Permissions::isGrantable('labels.print') && Permissions::isGrantable('hide.show_without_pin'));
+check('«только владелец» нельзя выдать: их нет среди переключателей', array_intersect(Permissions::OWNER_ONLY, Permissions::grantable()) === []);
+$grantOk = true;
+$revokeOk = true;
+foreach (Permissions::grantable() as $ab) {
+    $grantOk = $grantOk && Permissions::allows('cashier', $ab, [$ab => true]) && Permissions::allows('manager', $ab, [$ab => true]);
+    $revokeOk = $revokeOk && !Permissions::allows('cashier', $ab, [$ab => false]) && !Permissions::allows('manager', $ab, [$ab => false]);
+}
+check('каждое право: выдано сотруднику — можно', $grantOk);
+check('каждое право: отобрано — нельзя', $revokeOk);
+$ownerOnlyBlocked = true;
+foreach (Permissions::OWNER_ONLY as $ab) {
+    $ownerOnlyBlocked = $ownerOnlyBlocked && !Permissions::allows('manager', $ab, [$ab => true]) && !Permissions::allows('cashier', $ab, [$ab => true]);
+}
+check('«только владелец» не действует, даже если записано в отличиях', $ownerOnlyBlocked);
+check('diff: только отличия от набора, «только владелец» и мусор отбрасываются',
+    Permissions::diff('cashier', array_merge(Permissions::preset('cashier'), ['returns.manage', 'staff.manage', 'backup.restore', 'nope'])) === ['returns.manage' => true]
+    && Permissions::diff('manager', Permissions::preset('manager')) === []
+    && Permissions::diff('cashier', []) === ['sales.create' => false, 'labels.print' => false, 'clients.create' => false, 'cash.shift' => false]);
+$routesSrc = '';
+foreach (glob(dirname(__DIR__) . '/app/Controllers/*.php') as $f) {
+    $routesSrc .= (string) file_get_contents($f);
+}
+$unused = [];
+foreach (Permissions::grantable() as $ab) {
+    // hide.show_without_pin — скрытие сумм появится в 7.3; до того права нет ни на одном адресе.
+    if ($ab !== 'hide.show_without_pin' && !str_contains($routesSrc, "requirePermission('{$ab}')") && !str_contains($routesSrc, "Auth::can('{$ab}')")) {
+        $unused[] = $ab;
+    }
+}
+check('каждое право проверяет сервер (requirePermission или Auth::can в контроллере)', $unused === [], implode(', ', $unused));
+check('в контроллерах не осталось проверок по роли вместо права', !preg_match("/requireRole\\(\\['owner', 'manager'\\]\\)/", $routesSrc));
 
 echo "== Тайм-аут сеанса\n";
 $now = 1_000_000;
@@ -928,10 +966,75 @@ check('формы на старых адресах не тронуты: POST /sa
     && str_contains($indexPhp, "\$router->post('/debts/{id}/pay'"));
 check('новые страницы закрыты теми же правами (контроллеры не менялись): возвраты, категории, отчёты',
     str_contains((string) file_get_contents(dirname(__DIR__) . '/app/Controllers/ReturnController.php'), "requirePermission('returns.manage')")
-    && str_contains((string) file_get_contents(dirname(__DIR__) . '/app/Controllers/CategoryController.php'), "requirePermission('categories.manage')"));
+    && str_contains((string) file_get_contents(dirname(__DIR__) . '/app/Controllers/CategoryController.php'), "requirePermission('products.manage')"));
 check('переключатель темы — в шапке, а не в боковом меню',
     (bool) preg_match('#<header class="shell-top">.*?action="/settings/theme" class="ui-mode".*?</header>#s', $layoutView)
     && !preg_match('#<aside class="sidebar".*?ui-mode.*?</aside>#s', $layoutView));
+
+// =====================================================================================================
+echo "\n== Этап 7.8: права выдаёт владелец\n";
+check('миграция 016: таблица user_permissions', (bool) val($db, "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'user_permissions'"));
+check('без отличий — права как у набора роли', Permissions::overridesFor(2) === []
+    && Permissions::effective('cashier', []) === Permissions::preset('cashier'));
+$changes = Permissions::saveFor(2, 'cashier', array_merge(Permissions::preset('cashier'), ['returns.manage', 'products.view_cost', 'staff.manage', 'backup.download']));
+check('выдал кассиру «Возвраты» и «Закупку»: в базе ровно 2 отличия', rows($db, 'SELECT ability, allowed FROM user_permissions WHERE user_id = 2 ORDER BY ability')
+    === [['ability' => 'products.view_cost', 'allowed' => 1], ['ability' => 'returns.manage', 'allowed' => 1]], json_encode(rows($db, 'SELECT * FROM user_permissions')));
+check('журнал получает, что изменилось', $changes === ['+returns.manage', '+products.view_cost'], json_encode($changes));
+check('«только владелец» прямым списком не выдаются', !in_array('staff.manage', array_keys(Permissions::overridesFor(2)), true)
+    && !Permissions::allowsUser(2, 'cashier', 'staff.manage') && !Permissions::allowsUser(2, 'cashier', 'backup.download'));
+$db->exec("INSERT INTO user_permissions (user_id, ability, allowed) VALUES (2, 'backup.restore', 1), (2, 'settings.manage', 1)");
+check('записанное вручную в базу «только владелец» не действует и не читается', !Permissions::allowsUser(2, 'cashier', 'backup.restore')
+    && !Permissions::allowsUser(2, 'cashier', 'settings.manage') && !array_key_exists('backup.restore', Permissions::overridesFor(2)));
+$db->exec("DELETE FROM user_permissions WHERE ability IN ('backup.restore', 'settings.manage')");
+
+// Права действуют на уже вошедшего сотрудника со следующего запроса: Auth сверяет сеанс с базой на каждом запросе.
+$sync = new ReflectionMethod(Auth::class, 'syncWithDatabase');
+$savedSess = $_SESSION ?? [];
+$_SESSION = ['user_id' => 2, 'role' => 'cashier', 'branch_id' => 1, 'pw_sig' => Auth::passwordSignature((string) val($db, 'SELECT password_hash FROM users WHERE id = 2'))];
+$sync->invoke(null);
+$canReturns = Auth::can('returns.manage');
+Permissions::saveFor(2, 'cashier', Permissions::preset('cashier'));
+$stillCached = Auth::can('returns.manage');
+$sync->invoke(null);
+check('вошедший кассир: выдано — может; отозвали — со следующего запроса нельзя', $canReturns && $stillCached && !Auth::can('returns.manage'));
+Permissions::saveFor(2, 'cashier', array_diff(Permissions::preset('cashier'), ['sales.create']));
+$sync->invoke(null);
+check('отобрали «Продавать» — нет права и нет раздела «Продать» в меню', !Auth::can('sales.create') && !array_key_exists('sell', App\Core\Nav::sections()));
+Permissions::saveFor(2, 'manager', Permissions::preset('manager'));
+$sync->invoke(null);
+check('набор «Менеджер» → роль в базе и в сеансе manager, отличий нет', val($db, 'SELECT role FROM users WHERE id = 2') === 'manager'
+    && Auth::role() === 'manager' && Permissions::overridesFor(2) === [] && Auth::can('reports.view'));
+$_SESSION = ['user_id' => 1, 'role' => 'owner', 'branch_id' => 1, 'pw_sig' => Auth::passwordSignature((string) val($db, 'SELECT password_hash FROM users WHERE id = 1'))];
+$db->exec("INSERT INTO user_permissions (user_id, ability, allowed) VALUES (1, 'reports.view', 0)");
+$sync->invoke(null);
+check('владельца отличия не ограничивают (даже записанные вручную)', Auth::can('reports.view') && Auth::can('staff.manage') && Auth::can('backup.restore'));
+$db->exec('DELETE FROM user_permissions WHERE user_id = 1');
+$threw = false;
+try {
+    Permissions::saveFor(1, 'cashier', []);
+} catch (InvalidArgumentException) {
+    $threw = true;
+}
+check('владелец не может сам себя ограничить: saveFor для владельца — отказ, роль прежняя', $threw && val($db, 'SELECT role FROM users WHERE id = 1') === 'owner');
+$threw = false;
+try {
+    Permissions::saveFor(2, 'owner', []);
+} catch (InvalidArgumentException) {
+    $threw = true;
+}
+check('сотруднику нельзя дать набор «владелец»', $threw && val($db, 'SELECT role FROM users WHERE id = 2') === 'manager');
+$_SESSION = $savedSess;
+Permissions::saveFor(2, 'cashier', Permissions::preset('cashier'));
+$settingsSrc = (string) file_get_contents(dirname(__DIR__) . '/app/Controllers/SettingsController.php');
+check('сохранение прав: только staff.manage, CSRF, журнал действий', (bool) preg_match("/function savePermissions.*?requirePermission\\('staff\\.manage'\\).*?Csrf::requireValid\\(\\).*?Activity::log\\('permissions_change'/s", $settingsSrc));
+$productViews = '';
+foreach (['create', 'edit', 'receive'] as $v) {
+    $productViews .= (string) file_get_contents(dirname(__DIR__) . "/app/Views/products/{$v}.php");
+}
+check('поле закупки в формах товара — только при products.view_cost', substr_count($productViews, "Auth::can('products.view_cost')") === 3);
+check('бот сотрудников берёт права из «Сотрудники»: выдали кассиру отчёты — кнопок 3 ряда',
+    count(AdminBotService::keyboard('cashier', 'ru', true)['keyboard']) === 3 && count(AdminBotService::keyboard('manager', 'ru', false)['keyboard']) === 1);
+check('журнал: подпись действия ru и uz', I18n::t('log.permissions_change') !== 'log.permissions_change');
 
 // =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {

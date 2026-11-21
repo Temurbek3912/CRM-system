@@ -147,7 +147,7 @@ class DebtController
 
     public function pay(int $planId): void
     {
-        Auth::requireLogin();
+        Auth::requirePermission('sales.create');
         Csrf::requireValid();
 
         $redirectBack = self::safeRedirect($_POST['redirect'] ?? '/clients/debts');

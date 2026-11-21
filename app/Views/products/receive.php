@@ -32,11 +32,13 @@ use App\Core\View;
             <input type="number" id="qty" name="qty" min="1" value="1" required autofocus>
         </div>
 
+        <?php if (\App\Core\Auth::can('products.view_cost')): // закупку видит только тот, кому выдано (этап 7.8) ?>
         <div class="field">
             <label for="purchase_price"><?= t('products.new_purchase_price') ?></label>
             <input type="text" inputmode="decimal" data-money id="purchase_price" name="purchase_price" placeholder="<?= \App\Core\View::moneyInput($product['purchase_price']) ?>">
             <p class="field-hint"><?= t('products.purchase_price_hint') ?></p>
         </div>
+        <?php endif; ?>
 
         <button type="submit" class="btn btn-primary btn-lg"><?= Icon::svg('package-down') ?> <?= t('products.receive_submit') ?></button>
         <a href="/products" class="btn btn-ghost"><?= t('common.cancel') ?></a>

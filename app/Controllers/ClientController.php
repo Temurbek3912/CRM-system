@@ -64,7 +64,7 @@ class ClientController
 
     public function create(): void
     {
-        Auth::requireLogin();
+        Auth::requirePermission('clients.create');
         View::render('clients/create', ['errors' => [], 'old' => []]);
     }
 
@@ -107,7 +107,7 @@ class ClientController
 
     public function store(): void
     {
-        Auth::requireLogin();
+        Auth::requirePermission('clients.create');
         Csrf::requireValid();
 
         $fullName = trim($_POST['full_name'] ?? '');
@@ -437,7 +437,7 @@ class ClientController
 
     public function edit(int $id): void
     {
-        Auth::requireLogin();
+        Auth::requirePermission('clients.create');
         $db = Database::connection();
         $stmt = $db->prepare('SELECT * FROM clients WHERE id = :id AND branch_id = :b');
         $stmt->execute(['id' => $id, 'b' => Auth::branchId()]);
@@ -454,7 +454,7 @@ class ClientController
 
     public function update(int $id): void
     {
-        Auth::requireLogin();
+        Auth::requirePermission('clients.create');
         Csrf::requireValid();
 
         $db = Database::connection();
@@ -538,7 +538,7 @@ class ClientController
      */
     public function delete(int $id): void
     {
-        Auth::requireRole(['owner', 'manager']);
+        Auth::requirePermission('clients.delete');
         Csrf::requireValid();
 
         $db = Database::connection();
