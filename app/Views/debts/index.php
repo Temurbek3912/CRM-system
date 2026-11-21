@@ -14,7 +14,7 @@ $tabs = [
     'week'           => t('debts.filter_week'),
     'paid'           => t('debts.filter_paid'),
 ];
-$selfUrl = '/debts?status=' . rawurlencode($filter) . ($q !== '' ? '&q=' . rawurlencode($q) : '');
+$selfUrl = '/clients/debts?status=' . rawurlencode($filter) . ($q !== '' ? '&q=' . rawurlencode($q) : '');
 $open = in_array($filter, ['active_overdue', 'overdue', 'week'], true);
 ?>
 <div class="topbar">
@@ -48,12 +48,12 @@ $open = in_array($filter, ['active_overdue', 'overdue', 'week'], true);
     <nav class="segmented" aria-label="<?= t('debts.status') ?>">
         <?php foreach ($tabs as $key => $label): ?>
             <?php $cnt = (int)($totals['cnt_' . $key] ?? 0); ?>
-            <a href="/debts?status=<?= $key ?><?= $q !== '' ? '&amp;q=' . View::e(rawurlencode($q)) : '' ?>"<?= $filter === $key ? ' class="active" aria-current="page"' : '' ?>>
+            <a href="/clients/debts?status=<?= $key ?><?= $q !== '' ? '&amp;q=' . View::e(rawurlencode($q)) : '' ?>"<?= $filter === $key ? ' class="active" aria-current="page"' : '' ?>>
                 <?= $label ?> <span class="count<?= $key === 'overdue' && $cnt > 0 ? ' danger' : '' ?>"><?= $cnt ?></span>
             </a>
         <?php endforeach; ?>
     </nav>
-    <form method="get" action="/debts" class="search-field" role="search">
+    <form method="get" action="/clients/debts" class="search-field" role="search">
         <input type="hidden" name="status" value="<?= View::e($filter) ?>">
         <?= Icon::svg('search') ?>
         <input type="search" name="q" value="<?= View::e($q) ?>" placeholder="<?= t('debts.search_placeholder') ?>" aria-label="<?= t('debts.search_placeholder') ?>">
@@ -63,7 +63,7 @@ $open = in_array($filter, ['active_overdue', 'overdue', 'week'], true);
 <div class="card card-flush">
     <?php if (!$plans): ?>
         <?= $q !== ''
-            ? View::emptyState('search', t('debts.nothing_found'), '/debts?status=' . rawurlencode($filter), null)
+            ? View::emptyState('search', t('debts.nothing_found'), '/clients/debts?status=' . rawurlencode($filter), null)
             : View::emptyState('wallet', $filter === 'paid' ? t('debts.empty_paid') : t('debts.empty_open'), null, null, $filter === 'paid' ? null : t('debts.empty_open_hint')) ?>
     <?php else: ?>
         <div class="table-scroll">

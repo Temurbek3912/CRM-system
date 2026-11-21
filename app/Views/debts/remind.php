@@ -21,7 +21,7 @@ $done = array_filter($rows, fn($r) => !empty($r['telegram_chat_id']) && $r['remi
         <p class="topbar-sub"><?= t('remind.subtitle') ?></p>
     </div>
     <div class="topbar-actions">
-        <a href="/debts" class="btn btn-ghost"><?= Icon::svg('chevron-left') ?> <?= t('nav.debts') ?></a>
+        <a href="/clients/debts" class="btn btn-ghost"><?= Icon::svg('chevron-left') ?> <?= t('nav.debts') ?></a>
     </div>
 </div>
 

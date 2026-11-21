@@ -21,7 +21,7 @@ use App\Core\View;
         <p class="topbar-sub"><?= t('reports.subtitle') ?></p>
     </div>
     <div class="topbar-actions">
-        <a href="/dashboard/overview" class="btn btn-ghost"><?= Icon::svg('chevron-left') ?> <?= t('reports.back_to_short') ?></a>
+        <a href="/reports/income" class="btn btn-ghost"><?= Icon::svg('chevron-left') ?> <?= t('reports.back_to_short') ?></a>
     </div>
 </div>
 

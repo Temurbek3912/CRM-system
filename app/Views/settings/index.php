@@ -29,6 +29,14 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
 ?>
 <div class="topbar"><h1><?= t('nav.settings') ?></h1></div>
 
+<?php // Этап 7.2: вместо жёлтых баннеров над каждой страницей — одна строка здесь (и точка на значке пользователя в шапке). ?>
+<?php if (!empty($_SESSION['weak_password'])): ?>
+    <p class="ui-chip ui-chip--warn settings-notice" role="note"><?= Icon::svg('alert') ?> <span><?= t('security.weak_password') ?></span></p>
+<?php endif; ?>
+<?php if (Auth::role() === 'owner' && Auth::insecureNetworkAccess()): ?>
+    <p class="ui-chip ui-chip--warn settings-notice" role="note"><?= Icon::svg('alert') ?> <span><?= t('security.http_lan_owner') ?></span></p>
+<?php endif; ?>
+
 <div class="pill-toggle" id="settingsTabs" data-tabs style="margin-bottom:1.5rem;">
     <a href="#" data-tab="profile" class="active"><?= t('settings.tab_profile') ?></a>
     <?php if ($isOwner): ?><a href="#" data-tab="staff"><?= t('settings.tab_staff') ?></a><?php endif; ?>

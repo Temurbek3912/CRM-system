@@ -175,6 +175,25 @@ $sheet = function (string $theme) use ($sections, $icons): void {
             </div>
         </div>
 
+        <div class="dev-ui__sec" data-dev-shell>
+            <h3><?= t('dev.sec_shell') ?></h3>
+            <nav class="ui-tabs c-goods" aria-label="<?= t('nav.section_tabs') ?>">
+                <a href="#" aria-current="page"><?= Icon::svg('box') ?> <?= t('nav.products') ?></a>
+                <a href="#"><?= Icon::svg('store') ?> <?= t('nav.warehouse') ?></a>
+                <a href="#"><?= Icon::svg('tag') ?> <?= t('products.categories') ?></a>
+            </nav>
+            <div class="ui-row">
+                <span class="ui-chip ui-chip--ok"><span class="ui-dot"></span><?= t('shell.shift_open', ['time' => '09:02']) ?></span>
+                <span class="ui-chip ui-chip--warn"><span class="ui-dot"></span><?= t('shell.shift_closed') ?></span>
+                <span class="ui-btn"><?= Icon::svg('eye-off') ?> <?= t('shell.hide') ?> <kbd>F8</kbd></span>
+            </div>
+            <div class="ui-row">
+                <span class="snav snav--sell c-sell"><span class="snav__ico"><?= Icon::svg('cart') ?></span><span class="snav__t"><?= t('ui.sell') ?></span><kbd>F2</kbd></span>
+                <span class="snav c-clients is-on"><span class="snav__ico"><?= Icon::svg('users') ?></span><span class="snav__t"><?= t('ui.clients_debts') ?></span></span>
+                <span class="snav c-reports"><span class="snav__ico"><?= Icon::svg('chart') ?></span><span class="snav__t"><?= t('nav.reports') ?></span></span>
+            </div>
+        </div>
+
         <div class="dev-ui__sec">
             <h3><?= t('dev.sec_icons') ?></h3>
             <div class="dev-ui__icons">

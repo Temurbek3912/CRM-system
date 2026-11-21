@@ -249,6 +249,26 @@
         }
     });
 
+    // ---------- Каркас 7.2: F2 — «Продать», «Скрыть» / F8 — заглушка до пункта 7.3 ----------
+    (function () {
+        var sellHref = APP.shell && APP.shell.sell;
+        var hideBtn = document.querySelector('[data-hide-stub]');
+        function hideStub() {
+            if (hideBtn && window.QP && QP.toast) { QP.toast(hideBtn.getAttribute('data-hide-msg'), 'warning'); }
+        }
+        if (hideBtn) { hideBtn.addEventListener('click', hideStub); }
+        document.addEventListener('keydown', function (e) {
+            if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) { return; }
+            if (e.key === 'F2' && sellHref) {
+                e.preventDefault();
+                if (window.location.pathname !== sellHref) { window.location = sellHref; }
+            } else if (e.key === 'F8' && hideBtn) {
+                e.preventDefault();
+                hideStub();
+            }
+        });
+    })();
+
     // ---------- Тайм-аут сеанса ----------
     // Сервер завершает сеанс после N минут без запросов. Пока сотрудник печатает или кликает, страница раз в минуту
     // продлевает сеанс (/session/ping). За минуту до конца показывает предупреждение с кнопкой «Продолжить работу».

@@ -119,7 +119,7 @@ $shop = \App\Core\ShopInfo::all();
         <?php if (\App\Core\Auth::can('returns.manage')): ?>
             <a href="/sales/<?= (int)$sale['id'] ?>/return" class="btn btn-ghost"><?= Icon::svg('undo') ?> <?= t('sales.make_return') ?></a>
         <?php endif; ?>
-        <a href="/sales" class="btn btn-ghost"><?= t('sales.back_to_list') ?></a>
+        <a href="/reports/sales" class="btn btn-ghost"><?= t('sales.back_to_list') ?></a>
     </div>
 
 <?php if ($plan): ?>

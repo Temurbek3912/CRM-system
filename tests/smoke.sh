@@ -22,10 +22,10 @@ code=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JAR
 case "$code" in *dashboard*) ok "вход: $code";; *) bad "вход: $code";; esac
 
 echo "== Страницы"
-for p in /dashboard /dashboard/overview "/dashboard/chart-data?period=month" /clients /clients/1 /clients/create /clients/1/edit \
+for p in /dashboard /reports/income "/dashboard/chart-data?period=month" /clients /clients/1 /clients/create /clients/1/edit \
          /products /products/create /products/1/edit /products/1/receive /products/1/barcode "/products/search?q=a" \
-         /categories /sales /sales/create /sales/1/receipt /sales/1/return /returns /debts "/debts?status=overdue" \
-         "/debts?status=paid" /reports "/reports/export.csv" /settings "/clients/search?q=a" /settings/activity \
+         /products/categories "/products?loc=warehouse" /barcodes "/barcodes?q=a" /reports/sales /sales/create /sales/1/receipt /sales/1/return /reports/returns \
+         /clients/debts "/clients/debts?status=overdue" "/clients/debts?status=paid" /reports "/reports/export.csv" /settings "/clients/search?q=a" /settings/activity \
          "/settings/activity?action=login&page=2" "/settings?tab=backup" /cash "/settings?tab=shop" /debts/mass "/debts/mass?group=week" /broadcast /dev/ui; do
   body="$(curl -s -b "$JAR" -c "$JAR" -w '\n%{http_code}' "$BASE$p")"
   code="${body##*$'\n'}"
@@ -36,6 +36,23 @@ for p in /dashboard /dashboard/overview "/dashboard/chart-data?period=month" /cl
     bad "$p → встроенный скрипт или on*= в разметке"
   else ok "$p"; fi
 done
+
+echo "== Старые адреса ведут в новые места (этап 7.2)"
+for pair in "/debts?status=overdue|/clients/debts?status=overdue" "/dashboard/overview|/reports/income" "/sales|/reports/sales" \
+            "/returns|/reports/returns" "/categories|/products/categories"; do
+  from="${pair%%|*}"; to="${pair#*|}"
+  res=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" "$BASE$from")
+  [ "$res" = "302 $BASE$to" ] && ok "$from → $to" || bad "$from → $res (ожидалось 302 $to)"
+done
+page="$(curl -s -b "$JAR" "$BASE/products/categories")"
+grep -q 'class="ui-tabs c-goods' <<<"$page" && grep -q 'href="/products/categories" aria-current="page"' <<<"$page" \
+  && ok "«Категории» — вкладка раздела «Товары»" || bad "нет вкладок «Товаров» на /products/categories"
+page="$(curl -s -b "$JAR" "$BASE/dashboard")"
+n=$(grep -o 'class="snav snav--[a-z]*' <<<"$page" | sort -u | wc -l)
+[ "$n" = "8" ] && ok "в меню владельца 8 разделов" || bad "в меню владельца $n разделов (ожидалось 8)"
+grep -q 'class="phone-bar' <<<"$page" && grep -q 'id="menuToggle"' <<<"$page" && ok "нижняя панель телефона и «Ещё» на месте" || bad "нет нижней панели телефона"
+grep -q 'alert-warning' <<<"$page" && bad "на главной остался жёлтый баннер" || ok "на главной нет жёлтых баннеров (смена — чип в шапке)"
+grep -q 'class="ui-chip shell-shift' <<<"$page" && ok "чип смены в шапке" || bad "нет чипа смены"
 
 echo "== Безопасность: заголовки и сеанс"
 hdr="$(curl -s -D - -o /dev/null -b "$JAR" "$BASE/dashboard")"
@@ -57,7 +74,7 @@ CTOKEN="$(curl -s -b "$CJAR" -c "$CJAR" "$BASE/login" | grep -o 'name="_csrf" va
 code=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$CJAR" -c "$CJAR" \
   --data-urlencode "_csrf=$CTOKEN" --data-urlencode "username=$CASH_LOGIN" --data-urlencode "password=$CASH_PASS" "$BASE/login")
 case "$code" in *dashboard*) ok "кассир вошёл";; *) bad "вход кассира: $code";; esac
-for p in /returns /sales/1/return /categories /settings/activity /settings/backup.sql /debts/mass /broadcast; do
+for p in /reports/returns /reports/income /reports /sales/1/return /products/categories /settings/activity /settings/backup.sql /debts/mass /broadcast; do
   code=$(curl -s -o /dev/null -w '%{http_code}' -b "$CJAR" "$BASE$p")
   [ "$code" = "403" ] && ok "кассир GET $p → 403" || bad "кассир GET $p → $code (ожидалось 403)"
 done
@@ -73,7 +90,8 @@ grep -q 'shift.history\|История смен' <<<"$page" && bad "кассир
 page="$(curl -s -b "$CJAR" "$BASE/sales/create")"
 grep -q '"canChangePrice":false' <<<"$page" && ok "«Новая продажа»: цена для кассира только для чтения" || bad "у кассира canChangePrice не false"
 page="$(curl -s -b "$CJAR" "$BASE/dashboard")"
-grep -q 'href="/returns"' <<<"$page" && bad "кассиру видна ссылка «Возвраты»" || ok "в меню кассира нет «Возвраты»"
+grep -q 'href="/reports/returns"\|href="/reports/income"' <<<"$page" && bad "кассиру видны «Возвраты» или «Деньги»" || ok "в меню кассира нет «Возвратов» и «Денег»"
+grep -q 'class="snav snav--reports[^"]*" href\|href="/reports/sales" class="snav snav--reports' <<<"$page" && ok "«Отчёты» кассира открываются на «Чеках»" || bad "«Отчёты» кассира ведут не на /reports/sales"
 page="$(curl -s -b "$CJAR" "$BASE/settings")"
 grep -q 'SECRET\|bot_token" value="[^"]' <<<"$page" && bad "кассиру видны токены ботов" || ok "кассиру не видны токены ботов"
 
@@ -162,16 +180,16 @@ fi
 if [ -n "$SALE_ID" ]; then
   PLAN_ID="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT id FROM installment_plans WHERE sale_id=$SALE_ID" 2>/dev/null | tr -d '\r')"
   echo "== Платёж 10 000 по плану №$PLAN_ID"
-  page="$(curl -s -b "$JAR" -c "$JAR" "$BASE/debts")"
+  page="$(curl -s -b "$JAR" -c "$JAR" "$BASE/clients/debts")"
   TOKEN="$(grep -o 'name="_csrf" value="[^"]*"' <<<"$page" | head -1 | sed 's/.*value="//;s/"$//')"
   ONCE="$(grep -o 'name="_once" value="[^"]*"' <<<"$page" | head -1 | sed 's/.*value="//;s/"$//')"
   [ -n "$ONCE" ] && ok "в окне платежа есть одноразовый ключ формы" || bad "в окне платежа нет _once"
-  loc=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" --data-urlencode "_once=$ONCE" \
-    --data-urlencode "_csrf=$TOKEN" --data-urlencode "amount=10 000" --data-urlencode "payment_method=cash" --data-urlencode "redirect=/debts" "$BASE/debts/$PLAN_ID/pay")
+  loc=$(MSYS2_ARG_CONV_EXCL="redirect=" curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" --data-urlencode "_once=$ONCE" \
+    --data-urlencode "_csrf=$TOKEN" --data-urlencode "amount=10 000" --data-urlencode "payment_method=cash" --data-urlencode "redirect=/clients/debts" "$BASE/debts/$PLAN_ID/pay")
   case "$loc" in *paid_plan=$PLAN_ID*) ok "платёж принят";; *) bad "платёж: $loc";; esac
   # Та же форма ещё раз (обрыв сети, «Назад» + отправить) — второй платёж не записывается (аудит 5.4).
-  loc=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" --data-urlencode "_once=$ONCE" \
-    --data-urlencode "_csrf=$TOKEN" --data-urlencode "amount=10 000" --data-urlencode "payment_method=cash" --data-urlencode "redirect=/debts" "$BASE/debts/$PLAN_ID/pay")
+  loc=$(MSYS2_ARG_CONV_EXCL="redirect=" curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" --data-urlencode "_once=$ONCE" \
+    --data-urlencode "_csrf=$TOKEN" --data-urlencode "amount=10 000" --data-urlencode "payment_method=cash" --data-urlencode "redirect=/clients/debts" "$BASE/debts/$PLAN_ID/pay")
   case "$loc" in *paid_plan=*) bad "повтор формы платежа снова провёл платёж";; */debts*) ok "повтор той же формы платежа не проведён";; *) bad "повтор формы: $loc";; esac
   paid="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT COALESCE(SUM(amount),0) FROM installment_payments WHERE plan_id=$PLAN_ID" 2>/dev/null | tr -d '\r')"
   [ "${paid%.*}" = "10000" ] && ok "в базе платёж 10000" || bad "в базе платежей: $paid"

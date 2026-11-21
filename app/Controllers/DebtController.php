@@ -136,7 +136,7 @@ class DebtController
      * Адрес возврата после платежа берём из формы — пропускаем только путь внутри этого же сайта
      * (начинается с одиночного «/»), иначе подставленный адрес превратил бы страницу в «открытый редирект».
      */
-    public static function safeRedirect(mixed $raw, string $fallback = '/debts'): string
+    public static function safeRedirect(mixed $raw, string $fallback = '/clients/debts'): string
     {
         $url = is_string($raw) ? $raw : '';
         if ($url === '' || $url[0] !== '/' || str_starts_with($url, '//') || strpbrk($url, "\\\r\n") !== false) {
@@ -150,7 +150,7 @@ class DebtController
         Auth::requireLogin();
         Csrf::requireValid();
 
-        $redirectBack = self::safeRedirect($_POST['redirect'] ?? '/debts');
+        $redirectBack = self::safeRedirect($_POST['redirect'] ?? '/clients/debts');
         // Повтор той же формы платежа не записывает платёж второй раз (найдено аудитом 5.4).
         FormOnce::redirectIfReplayed();
 

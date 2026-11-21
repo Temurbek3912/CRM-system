@@ -189,6 +189,30 @@ class ProductController
         View::render('products/barcode_label', ['product' => $product, 'copies' => $copies], withLayout: false);
     }
 
+    /**
+     * Раздел «Штрихкоды» (этап 7.2): найти товар и напечатать его наклейку — та же страница наклейки, что и из карточки
+     * товара. Выбор нескольких товаров, размер ленты и логотип — пункт 7.11.
+     */
+    public function barcodes(): void
+    {
+        Auth::requireLogin();
+        $q = trim((string) ($_GET['q'] ?? ''));
+        $params = ['b' => Auth::branchId()];
+        $where = 'p.branch_id = :b AND p.is_active = 1';
+        if ($q !== '') {
+            $where .= ' AND (p.model LIKE :q OR p.barcode LIKE :q2)';
+            $params['q'] = '%' . $q . '%';
+            $params['q2'] = $q . '%';
+        }
+        $stmt = Database::connection()->prepare(
+            "SELECT p.id, p.model, p.barcode, p.sale_price, p.qty_in_stock, p.location, c.name AS category_name
+             FROM products p LEFT JOIN categories c ON c.id = p.category_id
+             WHERE {$where} ORDER BY p.model LIMIT 200"
+        );
+        $stmt->execute($params);
+        View::render('products/barcodes', ['products' => $stmt->fetchAll(), 'q' => $q]);
+    }
+
     /** JSON-поиск товара по названию или штрихкоду — используется в корзине продажи. */
     public function search(): void
     {

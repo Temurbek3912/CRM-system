@@ -687,10 +687,12 @@ check('cookie сеанса Secure — тот же признак HTTPS', (functi
 $_SERVER = $srvBackup;
 $loginView = (string) file_get_contents(dirname(__DIR__) . '/app/Views/auth/login.php');
 $layoutView = (string) file_get_contents(dirname(__DIR__) . '/app/Views/layout.php');
-check('предупреждение на странице входа и владельцу на главной/настройках', str_contains($loginView, 'insecureNetworkAccess()')
-    && str_contains($layoutView, "Auth::role() === 'owner' && Auth::insecureNetworkAccess()"));
-check('открытие смены из баннера — с одноразовым ключом формы',
-    (bool) preg_match('#action="/cash/open" class="alert[^"]*shift-banner[^>]*>.*?FormOnce::field\(\)#s', $layoutView));
+$settingsView = (string) file_get_contents(dirname(__DIR__) . '/app/Views/settings/index.php');
+// Этап 7.2: баннеры над страницами убраны — предупреждение владельцу строкой в «Настройках».
+check('предупреждение на странице входа и владельцу в настройках', str_contains($loginView, 'insecureNetworkAccess()')
+    && str_contains($settingsView, "Auth::role() === 'owner' && Auth::insecureNetworkAccess()"));
+check('баннера открытия смены в каркасе больше нет — чип смены ведёт в «Кассу»',
+    !str_contains($layoutView, 'shift-banner') && (bool) preg_match('#<a href="/cash" class="ui-chip shell-shift#', $layoutView));
 
 // =====================================================================================================
 echo "\n== Этап 6: white-label (название, логотип, валюта, пояс) и данные вне папки программы\n";
@@ -877,6 +879,59 @@ foreach ($printViews as $pv) {
     }
 }
 check('печатные шаблоны, вход и мастер — без data-theme (всегда светлые)', $withTheme === [], $withTheme);
+
+// =====================================================================================================
+echo "\n== Этап 7.2: меню из 8 разделов, вкладки, старые адреса\n";
+use App\Core\Nav;
+$navAs = function (?string $role): array {
+    $_SESSION['role'] = $role;
+    $keys = array_keys(Nav::sections());
+    unset($_SESSION['role']);
+    return $keys;
+};
+check('владелец видит 8 разделов по порядку', $navAs('owner') === ['home', 'sell', 'clients', 'goods', 'codes', 'cash', 'reports', 'settings'], $navAs('owner'));
+check('кассир видит те же 8 разделов (у каждого есть доступная вкладка)', count($navAs('cashier')) === 8, $navAs('cashier'));
+$hrefAs = function (string $role, string $key): string {
+    $_SESSION['role'] = $role;
+    $h = Nav::sections()[$key]['href'] ?? '';
+    unset($_SESSION['role']);
+    return $h;
+};
+check('«Отчёты»: владельцу — «Деньги», кассиру — «Чеки» (нет права reports.view — нет вкладки)',
+    $hrefAs('owner', 'reports') === '/reports/income' && $hrefAs('cashier', 'reports') === '/reports/sales');
+$tabsAs = function (string $role, string $path, array $q = []): array {
+    $_SESSION['role'] = $role;
+    $t = Nav::tabs($path, $q);
+    unset($_SESSION['role']);
+    return array_map(fn ($x) => $x['href'] . ($x['current'] ? '*' : ''), $t);
+};
+check('вкладки «Отчётов» у владельца: Деньги, Чеки, Возвраты, Товары и клиенты',
+    $tabsAs('owner', '/reports/sales') === ['/reports/income', '/reports/sales*', '/reports/returns', '/reports'], $tabsAs('owner', '/reports/sales'));
+check('у кассира в «Отчётах» одна вкладка — полосы вкладок нет', $tabsAs('cashier', '/reports/sales') === [], $tabsAs('cashier', '/reports/sales'));
+check('у кассира в «Товарах» нет вкладки «Категории»', $tabsAs('cashier', '/products') === ['/products*', '/products?loc=warehouse']);
+check('«Склад» подсвечен по ?loc=warehouse, «Категории» — на /products/categories',
+    $tabsAs('owner', '/products', ['loc' => 'warehouse']) === ['/products', '/products?loc=warehouse*', '/products/categories']
+    && $tabsAs('owner', '/products/categories') === ['/products', '/products?loc=warehouse', '/products/categories*']);
+check('карточка клиента — вкладка «Клиенты», долги — «Долги»',
+    $tabsAs('owner', '/clients/5') === ['/clients*', '/clients/debts'] && $tabsAs('owner', '/clients/debts') === ['/clients', '/clients/debts*']
+    && $tabsAs('owner', '/debts/mass') === ['/clients', '/clients/debts*']);
+check('раздел по адресу: /sales/create — «Продать», чек — «Отчёты», /dashboard — «Главная»',
+    Nav::activeSection('/sales/create') === 'sell' && Nav::activeSection('/sales/12/receipt') === 'reports'
+    && Nav::activeSection('/dashboard') === 'home' && Nav::activeSection('/dashboard/overview') === 'reports' && Nav::activeSection('/settings/activity') === 'settings');
+check('старые адреса → новые места, запрос сохраняется',
+    Nav::movedTo('/debts?status=overdue&q=a') === '/clients/debts?status=overdue&q=a' && Nav::movedTo('/dashboard/overview') === '/reports/income'
+    && Nav::movedTo('/sales') === '/reports/sales' && Nav::movedTo('/returns/') === '/reports/returns' && Nav::movedTo('/categories') === '/products/categories'
+    && Nav::movedTo('/sales/create') === null && Nav::movedTo('/clients') === null);
+$indexPhp = (string) file_get_contents(dirname(__DIR__) . '/public/index.php');
+check('формы на старых адресах не тронуты: POST /sales, /categories, /debts/{id}/pay',
+    str_contains($indexPhp, "\$router->post('/sales', [\$sales, 'store'])") && str_contains($indexPhp, "\$router->post('/categories', [\$categories, 'store'])")
+    && str_contains($indexPhp, "\$router->post('/debts/{id}/pay'"));
+check('новые страницы закрыты теми же правами (контроллеры не менялись): возвраты, категории, отчёты',
+    str_contains((string) file_get_contents(dirname(__DIR__) . '/app/Controllers/ReturnController.php'), "requirePermission('returns.manage')")
+    && str_contains((string) file_get_contents(dirname(__DIR__) . '/app/Controllers/CategoryController.php'), "requirePermission('categories.manage')"));
+check('переключатель темы — в шапке, а не в боковом меню',
+    (bool) preg_match('#<header class="shell-top">.*?action="/settings/theme" class="ui-mode".*?</header>#s', $layoutView)
+    && !preg_match('#<aside class="sidebar".*?ui-mode.*?</aside>#s', $layoutView));
 
 // =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {

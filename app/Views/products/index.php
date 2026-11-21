@@ -25,9 +25,7 @@ $filtered = $q !== '' || $categoryId > 0 || $stock !== 'all';
     </div>
     <?php if ($canManage): ?>
     <div class="topbar-actions">
-        <?php if (\App\Core\Auth::can('categories.manage')): ?>
-        <a href="/categories" class="btn btn-ghost"><?= Icon::svg('tag') ?> <?= t('products.categories') ?></a>
-        <?php endif; ?>
+        <?php // «Категории» — вкладка раздела «Товары» над страницей (этап 7.2). ?>
         <a href="/products/create" class="btn btn-primary"><?= Icon::svg('plus') ?> <?= t('products.add') ?></a>
     </div>
     <?php endif; ?>

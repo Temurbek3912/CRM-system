@@ -111,7 +111,7 @@ $router->get('/', function () {
 // -- Главный экран (только иконки) и показатели дохода ---------------------
 $dashboard = new DashboardController();
 $router->get('/dashboard', [$dashboard, 'home']);
-$router->get('/dashboard/overview', [$dashboard, 'overview']);
+$router->get('/reports/income', [$dashboard, 'overview']);   // было /dashboard/overview (этап 7.2)
 $router->get('/dashboard/chart-data', [$dashboard, 'chartData']);
 $router->get('/search', [$dashboard, 'search']);
 $router->post('/dashboard/telegram-check', [$dashboard, 'telegramCheck']);
@@ -125,6 +125,7 @@ $router->get('/products/{id}/barcode', function (string $id) use ($products) {
     $products->barcodeLabel((int) $id);
 });
 $router->get('/products/search', [$products, 'search']);
+$router->get('/barcodes', [$products, 'barcodes']);
 $router->get('/products/{id}/edit', function (string $id) use ($products) {
     $products->edit((int) $id);
 });
@@ -143,7 +144,7 @@ $router->post('/products/{id}/move', function (string $id) use ($products) {
 
 // -- Категории товаров ---------------------------------------------------
 $categories = new CategoryController();
-$router->get('/categories', [$categories, 'index']);
+$router->get('/products/categories', [$categories, 'index']);   // было /categories
 $router->post('/categories', [$categories, 'store']);
 $router->post('/categories/{id}/update', function (string $id) use ($categories) {
     $categories->update((int) $id);
@@ -184,7 +185,7 @@ $router->post('/clients/{id}/remind', function (string $id) use ($clients) {
 
 // -- Продажи -----------------------------------------------------------
 $sales = new SaleController();
-$router->get('/sales', [$sales, 'index']);
+$router->get('/reports/sales', [$sales, 'index']);   // было /sales (POST /sales — продажа — на месте)
 $router->get('/sales/create', [$sales, 'create']);
 $router->post('/sales', [$sales, 'store']);
 $router->get('/sales/{id}/receipt', function (string $id) use ($sales) {
@@ -205,7 +206,7 @@ $router->post('/sales/{id}/notify', function (string $id) use ($sales) {
 
 // -- Возвраты ------------------------------------------------------------
 $returns = new ReturnController();
-$router->get('/returns', [$returns, 'index']);
+$router->get('/reports/returns', [$returns, 'index']);   // было /returns
 $router->get('/sales/{id}/return', function (string $id) use ($returns) {
     $returns->form((int) $id);
 });
@@ -215,7 +216,7 @@ $router->post('/sales/{id}/return', function (string $id) use ($returns) {
 
 // -- Долги ---------------------------------------------------------------
 $debts = new DebtController();
-$router->get('/debts', [$debts, 'index']);
+$router->get('/clients/debts', [$debts, 'index']);   // было /debts
 $router->get('/debts/mass', [$debts, 'remindForm']);
 $router->post('/debts/mass', [$debts, 'remindSend']);
 $router->post('/debts/{id}/pay', function (string $id) use ($debts) {
@@ -276,5 +277,14 @@ $router->post('/settings/telegram/staff/reset', [$settings, 'resetMyTelegram']);
 
 // -- Режим разработки (только при APP_DEBUG, иначе 404): образец компонентов дизайн-системы 2.0 -------------
 $router->get('/dev/ui', [new DevController(), 'ui']);
+
+// -- Старые адреса (этап 7.2: меню из 8 разделов) — в новые места, с тем же запросом. Закладки и ссылки из Telegram
+// продолжают работать; формы (POST) и адреса действий не менялись.
+foreach (array_keys(\App\Core\Nav::MOVED) as $old) {
+    $router->get($old, function () {
+        header('Location: ' . \App\Core\Nav::movedTo($_SERVER['REQUEST_URI'] ?? '/'), true, 302);
+        exit;
+    });
+}
 
 $router->dispatch($_SERVER['REQUEST_METHOD'], $_SERVER['REQUEST_URI']);

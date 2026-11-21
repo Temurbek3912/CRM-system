@@ -35,7 +35,7 @@ class CategoryController
         $name = trim($_POST['name'] ?? '');
         if ($name === '') {
             $_SESSION['flash_error'] = t('err.category_name_required');
-            header('Location: /categories');
+            header('Location: /products/categories');
             exit;
         }
 
@@ -44,14 +44,14 @@ class CategoryController
         $exists->execute(['name' => $name]);
         if ($exists->fetch()) {
             $_SESSION['flash_error'] = t('err.category_exists');
-            header('Location: /categories');
+            header('Location: /products/categories');
             exit;
         }
 
         $db->prepare('INSERT INTO categories (name) VALUES (:name)')->execute(['name' => $name]);
         Activity::log('create', 'category', (int) $db->lastInsertId(), "name={$name}");
 
-        header('Location: /categories');
+        header('Location: /products/categories');
         exit;
     }
 
@@ -63,7 +63,7 @@ class CategoryController
         $name = trim($_POST['name'] ?? '');
         if ($name === '') {
             $_SESSION['flash_error'] = t('err.category_name_empty');
-            header('Location: /categories');
+            header('Location: /products/categories');
             exit;
         }
 
@@ -71,7 +71,7 @@ class CategoryController
         $db->prepare('UPDATE categories SET name = :name WHERE id = :id')->execute(['name' => $name, 'id' => $id]);
         Activity::log('update', 'category', $id, "name={$name}");
 
-        header('Location: /categories');
+        header('Location: /products/categories');
         exit;
     }
 
@@ -87,14 +87,14 @@ class CategoryController
 
         if ((int) $count->fetch()['c'] > 0) {
             $_SESSION['flash_error'] = t('err.category_has_products');
-            header('Location: /categories');
+            header('Location: /products/categories');
             exit;
         }
 
         $db->prepare('DELETE FROM categories WHERE id = :id')->execute(['id' => $id]);
         Activity::log('delete', 'category', $id);
 
-        header('Location: /categories');
+        header('Location: /products/categories');
         exit;
     }
 }

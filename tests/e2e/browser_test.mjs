@@ -11,6 +11,8 @@
 // Этап 7.1: браузер «в тёмной теме Windows» (colorScheme: 'dark') — программа всё равно светлая; «луна» в меню
 // включает тёмную, она держится после перезагрузки, чек остаётся светлым; в конце тема возвращается на светлую.
 // /dev/ui (образец компонентов, только в режиме разработки): обе темы, степпер, фильтр, панель справа и Esc.
+// Этап 7.2: меню из 8 разделов — каждый открывается за один клик, вкладки раздела, старые адреса ведут в новые места,
+// F2 — «Продать», меню пользователя; на телефоне — нижняя панель из 5 кнопок и «Ещё» со всеми разделами.
 import { chromium } from 'playwright-core';
 
 const BASE = process.argv[2] || process.env.QARZ_E2E_BASE || 'http://localhost:8080';
@@ -45,19 +47,53 @@ try {
   await page.fill('#password', PASS);
   await Promise.all([page.waitForURL(/\/dashboard/), page.click('form[action="/login"] button[type=submit]')]);
   ok('вход владельца → главная', page.url().includes('/dashboard'));
-  ok('шапка: название магазина', ((await page.locator('.sidebar .brand-name').textContent()) || '').trim() === shop);
+  ok('меню: название магазина', ((await page.locator('.sidebar .brand-name').textContent()) || '').trim() === shop);
   const icon = await page.locator('link[rel=icon]').getAttribute('href');
   const iconResp = await page.request.get(BASE + icon);
   ok(`favicon магазина отдаётся (${icon})`, iconResp.ok() && /^image\//.test(iconResp.headers()['content-type'] || ''));
 
   console.log('== Страницы без ошибок JavaScript и CSP');
-  for (const p of ['/dashboard', '/dashboard/overview', '/clients', '/clients/1', '/products', '/sales', '/sales/create',
-                   '/debts', '/cash', '/reports', '/returns', '/settings', '/sales/1/receipt']) {
+  for (const p of ['/dashboard', '/reports/income', '/clients', '/clients/1', '/products', '/products/categories', '/reports/sales',
+                   '/sales/create', '/clients/debts', '/barcodes', '/cash', '/reports', '/reports/returns', '/settings', '/sales/1/receipt']) {
     const before = jsErrors.length;
     const resp = await page.goto(BASE + p);
     await page.waitForLoadState('networkidle');
     ok(`${p}: ${resp?.status()}, без ошибок в консоли`, resp?.status() === 200 && jsErrors.length === before, jsErrors.slice(before).join(' | '));
   }
+
+  console.log('== Меню из 8 разделов (7.2): каждый раздел за один клик');
+  const SECTIONS = [['home', /\/dashboard$/], ['sell', /\/sales\/create$/], ['clients', /\/clients$/], ['goods', /\/products$/],
+    ['codes', /\/barcodes$/], ['cash', /\/cash$/], ['reports', /\/reports\/income$/], ['settings', /\/settings$/]];
+  await page.goto(`${BASE}/dashboard`);
+  ok('в меню ровно 8 разделов', (await page.locator('.sidebar .snav').count()) === 8);
+  for (const [key, re] of SECTIONS) {
+    await Promise.all([page.waitForURL(re), page.click(`.sidebar .snav--${key}`)]);
+    ok(`«${key}» → ${new URL(page.url()).pathname}, пункт подсвечен`,
+      re.test(new URL(page.url()).pathname) && (await page.locator(`.sidebar .snav--${key}`).getAttribute('aria-current')) === 'page');
+  }
+  await page.goto(`${BASE}/reports/sales`);
+  ok('вкладки «Отчётов»: Деньги, Чеки, Возвраты, Товары и клиенты; «Чеки» выбраны',
+    (await page.locator('.ui-tabs a').count()) === 4 && (await page.locator('.ui-tabs a[aria-current=page]').getAttribute('href')) === '/reports/sales');
+  await Promise.all([page.waitForURL(/\/reports\/returns$/), page.click('.ui-tabs a[href="/reports/returns"]')]);
+  ok('вкладка «Возвраты» открывается', (await page.locator('.ui-tabs a[aria-current=page]').getAttribute('href')) === '/reports/returns');
+  for (const [from, to] of [['/debts?status=overdue', '/clients/debts?status=overdue'], ['/dashboard/overview', '/reports/income'],
+                            ['/sales', '/reports/sales'], ['/returns', '/reports/returns'], ['/categories', '/products/categories']]) {
+    await page.goto(BASE + from);
+    const u = new URL(page.url());
+    ok(`старый адрес ${from} → ${to}`, u.pathname + u.search === to, u.pathname + u.search);
+  }
+  await page.goto(`${BASE}/clients`);
+  await page.waitForLoadState('networkidle');
+  await Promise.all([page.waitForURL(/\/sales\/create$/), page.keyboard.press('F2')]);
+  ok('F2 → «Продать»', page.url().endsWith('/sales/create'));
+  await page.goto(`${BASE}/dashboard`);
+  await page.click('.shell-user > summary');
+  ok('меню пользователя открывается: профиль, язык, сменить пользователя, выйти',
+    await page.locator('.shell-user .ui-drop__menu a[href="/settings"]').first().isVisible()
+    && (await page.locator('.shell-user__lang button').count()) === 2 && await page.locator('.shell-user .logout-link').isVisible());
+  await page.keyboard.press('Escape');
+  ok('Esc закрывает меню пользователя', !(await page.locator('.shell-user').evaluate((d) => d.open)));
+  ok('чип смены ведёт в «Кассу»', (await page.locator('.shell-shift').getAttribute('href')) === '/cash');
 
   console.log('== Глобальный поиск (Ctrl+K)');
   await page.goto(`${BASE}/dashboard`);
@@ -86,7 +122,7 @@ try {
   }
 
   console.log('== «Доходы»: переключение периода графика');
-  await page.goto(`${BASE}/dashboard/overview`);
+  await page.goto(`${BASE}/reports/income`);
   const chartResp = page.waitForResponse((r) => r.url().includes('/dashboard/chart-data?period=year'));
   await page.click('button[data-period=year]');
   const cr = await chartResp;
@@ -100,13 +136,13 @@ try {
   await page.click('a[data-tab=system]');
   ok('вкладка «Система» открывается', await page.locator('[data-tab-panel=system]').isVisible());
 
-  console.log('== Тема: светлая по умолчанию, «луна» в меню, печать светлая (7.1)');
+  console.log('== Тема: светлая по умолчанию, «луна» в шапке, печать светлая (7.1, 7.2)');
   const bodyBg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const isLight = (rgb) => { const n = (rgb.match(/\d+/g) || []).map(Number); return n.length >= 3 && (n[0] + n[1] + n[2]) / 3 > 200; };
   const htmlTheme = () => page.evaluate(() => document.documentElement.getAttribute('data-theme'));
   // Кнопка темы отправляет форму и возвращает на ту же страницу — ждём саму перезагрузку, а не адрес.
   const setTheme = async (t) => {
-    await Promise.all([page.waitForEvent('load'), page.click(`.ui-mode button[value=${t}]`)]);
+    await Promise.all([page.waitForEvent('load'), page.click(`.shell-top .ui-mode button[value=${t}]`)]);
     await page.waitForLoadState('networkidle');
   };
   await page.goto(`${BASE}/dashboard`);
@@ -163,19 +199,31 @@ try {
   await setTheme('light');
   ok('«солнце» → снова светлая (демо-база без следов)', (await htmlTheme()) === null && isLight(await bodyBg()));
 
-  console.log('== Телефон: меню и выход');
-  await page.setViewportSize({ width: 390, height: 800 });
+  console.log('== Телефон (375 px): нижняя панель, «Ещё», выход');
+  await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(`${BASE}/dashboard`);
+  ok('страница не шире экрана телефона', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  ok('боковое меню спрятано, внизу 5 кнопок', !(await page.locator('.sidebar').isVisible())
+    && (await page.locator('.phone-bar .phone-bar__btn').count()) === 5 && await page.locator('.phone-bar').isVisible());
+  await Promise.all([page.waitForURL(/\/sales\/create$/), page.click('.phone-bar__btn--sell')]);
+  ok('«Продать» внизу → касса', page.url().endsWith('/sales/create'));
+  await Promise.all([page.waitForURL(/\/clients$/), page.click('.phone-bar__btn--clients')]);
+  ok('«Клиенты» внизу → клиенты', page.url().endsWith('/clients'));
   await page.click('#menuToggle');
-  ok('мобильное меню открывается', (await page.locator('#menuToggle').getAttribute('aria-expanded')) === 'true');
-  await Promise.all([page.waitForURL(/\/login/), page.click('.logout-link')]);
+  await page.locator('.sidebar .snav--codes').waitFor({ state: 'visible', timeout: 3000 }).catch(() => {});
+  ok('«Ещё» открывает все разделы', (await page.locator('#menuToggle').getAttribute('aria-expanded')) === 'true'
+    && await page.locator('.sidebar .snav--codes').isVisible());
+  await Promise.all([page.waitForURL(/\/barcodes$/), page.click('.sidebar .snav--codes')]);
+  ok('из «Ещё» → «Штрихкоды»', page.url().endsWith('/barcodes'));
+  await page.click('.shell-user > summary');
+  await Promise.all([page.waitForURL(/\/login/), page.click('.shell-user .logout-link')]);
   ok('выход → страница входа', page.url().includes('/login'));
   ok('за прогон ни одной ошибки JavaScript', jsErrors.length === 0, jsErrors.join(' | '));
 } catch (e) {
   ok('прогон без исключений', false, String(e));
   // Если прогон оборвался в тёмной теме — вернуть светлую, чтобы демо-база осталась как была.
   await page.goto(`${BASE}/dashboard`).catch(() => {});
-  const back = page.locator('.ui-mode button[value=light][aria-pressed=false]');
+  const back = page.locator('.shell-top .ui-mode button[value=light][aria-pressed=false]');
   if (await back.count().catch(() => 0)) { await back.click().catch(() => {}); await page.waitForLoadState().catch(() => {}); }
 } finally {
   await browser.close();

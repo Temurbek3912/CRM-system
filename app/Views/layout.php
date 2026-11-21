@@ -4,22 +4,23 @@ use App\Core\Auth;
 use App\Core\Csrf;
 use App\Core\I18n;
 use App\Core\Icon;
+use App\Core\Nav;
+use App\Core\View;
 
+// Каркас этапа 7.2 (макет docs/mockups/stage7): слева меню из 8 разделов (App\Core\Nav), сверху шапка — поиск Ctrl+K,
+// чип смены, «Скрыть», тема «солнце / луна», имя и роль с меню; над страницей — вкладки раздела. На телефоне меню
+// уезжает в панель «Ещё», внизу — 5 кнопок. Жёлтых баннеров больше нет: смена — чип в шапке, пароль по умолчанию и
+// HTTP по сети — строкой в «Настройках».
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/';
-$isActive = function (string $prefix) use ($path): string {
-    if ($prefix === '/dashboard') {
-        return $path === '/dashboard' ? ' active' : '';
-    }
-    // «Продажи» (/sales) не должны гореть одновременно с «Новая продажа» (/sales/create).
-    if ($prefix === '/sales') {
-        return (str_starts_with($path, '/sales') && !str_starts_with($path, '/sales/create')) ? ' active' : '';
-    }
-    return str_starts_with($path, $prefix) ? ' active' : '';
-};
+$fullPath = $_SERVER['REQUEST_URI'] ?? '/dashboard';
+$sections = Nav::sections();
+$active = Nav::activeSection($path);
+$tabs = Nav::tabs($path, $_GET);
 
 $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cashier' => t('role.cashier')];
 $roleLabel = $roleLabels[Auth::role() ?? ''] ?? '';
-$fullPath = $_SERVER['REQUEST_URI'] ?? '/dashboard';
+$userName = (string) (Auth::fullName() ?? '');
+$weakPassword = !empty($_SESSION['weak_password']);
 
 // Заголовок вкладки: заголовок самой страницы (первый <h1> её содержимого) + название приложения. Раньше он был один на все
 // страницы, и скринридер и история браузера их не различали. Страница без <h1> получает прежний общий заголовок.
@@ -41,106 +42,121 @@ $documentTitle = $pageHeading !== '' ? $pageHeading . ' — ' . $brandName : $br
 // Тема (этап 7.1): светлая по умолчанию, тёмная — только если пользователь сам выбрал (users.theme). Тема Windows
 // (prefers-color-scheme) не учитывается — решение владельца.
 $theme = Auth::theme();
+
+// Смена «мягкая» (этап 4): продавать можно и без неё. Чип в шапке: зелёный «Смена открыта · с 09:02» или жёлтый
+// «Смена не открыта»; щелчок — в «Кассу», где смену открывают и закрывают.
+$shift = Auth::check() ? (new \App\Services\ShiftService(\App\Core\Database::connection()))->current((int) Auth::branchId()) : null;
+$shiftTime = $shift !== null ? date('H:i', strtotime((string) $shift['opened_at'])) : '';
+$shiftText = $shift !== null ? t('shell.shift_open', ['time' => $shiftTime]) : t('shell.shift_closed');
+
+$initials = View::initials($userName !== '' ? $userName : '?');
+$navLink = function (array $s, string $extra = '') use ($active): string {
+    $on = $s['key'] === $active;
+    $kbd = $s['key'] === 'sell' ? '<kbd>F2</kbd>' : '';
+    return '<a href="' . View::e($s['href']) . '" class="snav snav--' . $s['key'] . ' c-' . $s['color'] . ($on ? ' is-on' : '') . $extra . '"'
+        . ($on ? ' aria-current="page"' : '') . ($s['key'] === 'sell' ? ' aria-keyshortcuts="F2"' : '') . '>'
+        . '<span class="snav__ico">' . Icon::svg($s['icon']) . '</span><span class="snav__t">' . View::e($s['label']) . '</span>' . $kbd . '</a>';
+};
 ?>
 <!doctype html>
 <html lang="<?= I18n::lang() ?>"<?= $theme === 'dark' ? ' data-theme="dark"' : '' ?>>
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <?php require __DIR__ . '/partials/head_brand.php'; ?>
-    <meta name="theme-color" content="#6d2c5e">
+    <meta name="theme-color" content="<?= $theme === 'dark' ? '#161F26' : '#FFFFFF' ?>">
     <title><?= htmlspecialchars($documentTitle, ENT_QUOTES, 'UTF-8') ?></title>
     <link rel="stylesheet" href="/assets/css/app.css">
 </head>
-<body>
+<body class="has-shell">
 <a class="skip-link" href="#main"><?= t('a11y.skip') ?></a>
 <div class="app-shell">
-    <button type="button" class="menu-toggle" id="menuToggle" aria-label="<?= t('nav.menu') ?>" aria-controls="sidebar" aria-expanded="false"><?= Icon::svg('menu') ?></button>
-
-    <aside class="sidebar" id="sidebar">
-        <div class="brand">
-            <img src="<?= \App\Core\View::e(\App\Core\Brand::logoUrl()) ?>" alt="">
-            <span class="brand-name"><?= \App\Core\View::e($brandName) ?></span>
-        </div>
-        <button type="button" class="nav-search" data-open-search aria-keyshortcuts="Control+K"><?= Icon::svg('search') ?> <span><?= t('search.short') ?></span> <kbd>Ctrl K</kbd></button>
-        <nav>
-            <a href="/dashboard" class="<?= $isActive('/dashboard') ?>"><?= Icon::svg('home') ?> <?= t('nav.home') ?></a>
-            <div class="nav-divider"></div>
-            <a href="/sales/create" class="<?= $isActive('/sales/create') ?>"><?= Icon::svg('cart') ?> <?= t('nav.new_sale') ?></a>
-            <a href="/clients" class="<?= $isActive('/clients') ?>"><?= Icon::svg('users') ?> <?= t('nav.clients') ?></a>
-            <a href="/products" class="<?= $isActive('/products') ?>"><?= Icon::svg('box') ?> <?= t('nav.products') ?></a>
-            <a href="/sales" class="<?= $isActive('/sales') ?>"><?= Icon::svg('receipt') ?> <?= t('nav.sales') ?></a>
-            <a href="/debts" class="<?= $isActive('/debts') ?>"><?= Icon::svg('wallet') ?> <?= t('nav.debts') ?></a>
-            <a href="/cash" class="<?= $isActive('/cash') ?>"><?= Icon::svg('cash') ?> <?= t('nav.cash') ?></a>
-            <div class="nav-divider"></div>
-            <?php if (Auth::role() !== 'cashier'): ?>
-            <a href="/dashboard/overview" class="<?= $isActive('/dashboard/overview') ?>"><?= Icon::svg('chart') ?> <?= t('nav.income') ?></a>
-            <?php endif; ?>
-            <?php if (Auth::role() !== 'cashier'): ?>
-            <a href="/reports" class="<?= $isActive('/reports') ?>"><?= Icon::svg('chart') ?> <?= t('nav.reports') ?></a>
-            <?php endif; ?>
-            <?php if (Auth::can('returns.manage')): ?>
-            <a href="/returns" class="<?= $isActive('/returns') ?>"><?= Icon::svg('undo') ?> <?= t('nav.returns') ?></a>
-            <?php endif; ?>
-            <div class="nav-divider"></div>
-            <a href="/settings" class="<?= $isActive('/settings') ?>"><?= Icon::svg('gear') ?> <?= t('nav.settings') ?></a>
+    <aside class="sidebar" id="sidebar" aria-label="<?= t('nav.main_menu') ?>">
+        <a class="brand" href="/dashboard">
+            <img src="<?= View::e(\App\Core\Brand::logoUrl()) ?>" alt="">
+            <span class="brand-name"><?= View::e($brandName) ?></span>
+        </a>
+        <nav class="snav-list" aria-label="<?= t('nav.main_menu') ?>">
+            <?php foreach ($sections as $key => $s): ?>
+                <?php if ($key !== 'settings'): ?><?= $navLink($s) ?><?php endif; ?>
+            <?php endforeach; ?>
+            <span class="snav-grow" aria-hidden="true"></span>
+            <?php if (isset($sections['settings'])): ?><?= $navLink($sections['settings']) ?><?php endif; ?>
         </nav>
-        <div class="user-box">
-            <span class="user-name"><?= htmlspecialchars(Auth::fullName() ?? '', ENT_QUOTES, 'UTF-8') ?></span>
-            <?php if ($roleLabel): ?><span class="user-role"><?= $roleLabel ?></span><?php endif; ?>
-            <div class="lang-switch">
-                <?php foreach (I18n::AVAILABLE as $code => $label): ?>
-                    <form method="post" action="/lang/<?= $code ?>" style="display:inline;">
-                        <?= Csrf::field() ?>
-                        <input type="hidden" name="redirect" value="<?= htmlspecialchars($fullPath, ENT_QUOTES, 'UTF-8') ?>">
-                        <button type="submit" class="<?= I18n::lang() === $code ? 'active' : '' ?>"><?= $code ?></button>
-                    </form>
-                <?php endforeach; ?>
-            </div>
+    </aside>
+
+    <div class="app-main">
+        <header class="shell-top">
+            <a class="shell-top__brand" href="/dashboard" aria-label="<?= View::e($brandName) ?>"><img src="<?= View::e(\App\Core\Brand::logoUrl()) ?>" alt=""></a>
+            <button type="button" class="shell-search" data-open-search aria-keyshortcuts="Control+K" title="<?= t('search.title') ?> (Ctrl+K)">
+                <?= Icon::svg('search') ?><span class="shell-search__t"><?= t('search.placeholder') ?></span><kbd>Ctrl K</kbd>
+            </button>
+            <a href="/cash" class="ui-chip shell-shift <?= $shift !== null ? 'ui-chip--ok' : 'ui-chip--warn' ?>" data-shift="<?= $shift !== null ? 'open' : 'closed' ?>"
+               aria-label="<?= View::e($shiftText) ?>" title="<?= View::e($shiftText) ?>"><span class="ui-dot"></span><?= Icon::svg('cash', 'shell-shift__ico') ?><span class="shell-shift__t"><?= View::e($shiftText) ?></span></a>
+            <?php // «Скрыть» (F8) — заглушка до пункта 7.3: суммы пока не прячет, честно говорит об этом. ?>
+            <button type="button" class="ui-btn shell-hide" data-hide-stub data-hide-msg="<?= View::e(t('shell.hide_soon')) ?>" aria-keyshortcuts="F8" title="<?= t('shell.hide') ?> (F8)">
+                <?= Icon::svg('eye-off') ?><span class="shell-hide__t"><?= t('shell.hide') ?></span><kbd>F8</kbd>
+            </button>
             <form method="post" action="/settings/theme" class="ui-mode" role="group" aria-label="<?= t('theme.switch') ?>">
                 <?= Csrf::field() ?>
-                <input type="hidden" name="redirect" value="<?= htmlspecialchars($fullPath, ENT_QUOTES, 'UTF-8') ?>">
+                <input type="hidden" name="redirect" value="<?= View::e($fullPath) ?>">
                 <button type="submit" name="theme" value="light" aria-pressed="<?= $theme === 'light' ? 'true' : 'false' ?>" aria-label="<?= t('theme.light') ?>" title="<?= t('theme.light') ?>"><?= Icon::svg('sun') ?></button>
                 <button type="submit" name="theme" value="dark" aria-pressed="<?= $theme === 'dark' ? 'true' : 'false' ?>" aria-label="<?= t('theme.dark') ?>" title="<?= t('theme.dark') ?>"><?= Icon::svg('moon') ?></button>
             </form>
-            <form method="post" action="/logout" class="logout-form">
-                <?= Csrf::field() ?>
-                <button type="submit" class="logout-link" title="Alt+Q" aria-keyshortcuts="Alt+Q"><?= Icon::svg('logout') ?> <?= t('nav.logout') ?></button>
-            </form>
-        </div>
-    </aside>
+            <details class="ui-drop ui-drop--right shell-user">
+                <summary aria-label="<?= t('shell.user_menu') ?>: <?= View::e($userName) ?><?= $roleLabel ? ', ' . $roleLabel : '' ?>">
+                    <span class="shell-user__ava<?= $weakPassword ? ' has-dot' : '' ?>" aria-hidden="true"><?= View::e($initials) ?></span>
+                    <span class="shell-user__t"><b class="user-name"><?= View::e($userName) ?></b><?php if ($roleLabel): ?><small class="user-role"><?= $roleLabel ?></small><?php endif; ?></span>
+                    <?= Icon::svg('chevron-down', 'ui-drop__chev') ?>
+                </summary>
+                <div class="ui-drop__menu">
+                    <a href="/settings"><?= Icon::svg('user') ?> <?= t('shell.profile') ?></a>
+                    <?php if ($weakPassword): ?><a href="/settings" class="shell-user__warn"><?= Icon::svg('alert') ?> <?= t('shell.weak_password') ?></a><?php endif; ?>
+                    <div class="shell-user__lang" role="group" aria-label="<?= t('shell.language') ?>">
+                        <?php foreach (I18n::AVAILABLE as $code => $label): ?>
+                            <form method="post" action="/lang/<?= $code ?>">
+                                <?= Csrf::field() ?>
+                                <input type="hidden" name="redirect" value="<?= View::e($fullPath) ?>">
+                                <button type="submit"<?= I18n::lang() === $code ? ' class="is-on" aria-pressed="true"' : ' aria-pressed="false"' ?> lang="<?= $code ?>"><?= View::e($label) ?></button>
+                            </form>
+                        <?php endforeach; ?>
+                    </div>
+                    <?php // «Сменить пользователя» без выхода — пункт 7.13; до него — выход и вход другим сотрудником. ?>
+                    <form method="post" action="/logout">
+                        <?= Csrf::field() ?>
+                        <button type="submit"><?= Icon::svg('swap') ?> <?= t('shell.switch_user') ?></button>
+                    </form>
+                    <form method="post" action="/logout" class="logout-form">
+                        <?= Csrf::field() ?>
+                        <button type="submit" class="logout-link" aria-keyshortcuts="Alt+Q"><?= Icon::svg('logout') ?> <?= t('nav.logout') ?> <kbd>Alt Q</kbd></button>
+                    </form>
+                </div>
+            </details>
+        </header>
 
-    <main class="main" id="main" tabindex="-1">
-        <?php if (!empty($_SESSION['weak_password'])): ?>
-            <div class="alert alert-warning" role="alert">
-                <?= Icon::svg('alert') ?>
-                <span><?= t('security.weak_password') ?> <a href="/settings" style="font-weight:700; text-decoration:underline;"><?= t('security.weak_password_action') ?></a></span>
-            </div>
-        <?php endif; ?>
-        <?php if (in_array($path, ['/dashboard', '/settings'], true) && Auth::role() === 'owner' && Auth::insecureNetworkAccess()): ?>
-            <div class="alert alert-warning no-print" role="note">
-                <?= Icon::svg('alert') ?>
-                <span><?= t('security.http_lan_owner') ?></span>
-            </div>
-        <?php endif; ?>
-        <?php
-        // Смена «мягкая» (этап 4): на главной и в «Новой продаже» просим открыть её, но продавать не мешаем.
-        $shiftMissing = in_array($path, ['/dashboard', '/sales/create'], true) && Auth::check()
-            && (new \App\Services\ShiftService(\App\Core\Database::connection()))->current((int) Auth::branchId()) === null;
-        ?>
-        <?php if ($shiftMissing): ?>
-            <form method="post" action="/cash/open" class="alert alert-warning shift-banner no-print">
-                <?= Icon::svg('cash') ?>
-                <span><?= t('shift.banner') ?></span>
-                <?= Csrf::field() ?><?= \App\Core\FormOnce::field() ?>
-                <input type="hidden" name="redirect" value="<?= htmlspecialchars($path, ENT_QUOTES, 'UTF-8') ?>">
-                <label class="sr-only" for="bannerOpening"><?= t('shift.opening_cash') ?></label>
-                <input type="text" inputmode="decimal" data-money id="bannerOpening" name="opening_cash" required placeholder="<?= t('shift.opening_short') ?>" class="shift-banner-input">
-                <button type="submit" class="btn btn-sm btn-accent"><?= t('shift.banner_btn') ?></button>
-            </form>
-        <?php endif; ?>
-        <?= $content ?>
-    </main>
+        <main class="main" id="main" tabindex="-1">
+            <?php if ($tabs !== []): ?>
+                <nav class="ui-tabs c-<?= Nav::color($path) ?> no-print" aria-label="<?= t('nav.section_tabs') ?>">
+                    <?php foreach ($tabs as $tab): ?>
+                        <a href="<?= View::e($tab['href']) ?>"<?= $tab['current'] ? ' aria-current="page"' : '' ?>><?= Icon::svg($tab['icon']) ?> <?= View::e($tab['label']) ?></a>
+                    <?php endforeach; ?>
+                </nav>
+            <?php endif; ?>
+            <?= $content ?>
+        </main>
+    </div>
+
+    <nav class="phone-bar no-print" aria-label="<?= t('nav.phone_bar') ?>">
+        <?php foreach (Nav::PHONE as $key): ?>
+            <?php if (!isset($sections[$key])): continue; endif; $s = $sections[$key]; $on = $key === $active; ?>
+            <a href="<?= View::e($s['href']) ?>" class="phone-bar__btn phone-bar__btn--<?= $key ?><?= $on ? ' is-on' : '' ?>"<?= $on ? ' aria-current="page"' : '' ?>>
+                <span class="phone-bar__ico"><?= Icon::svg($s['icon']) ?></span><span><?= View::e($key === 'clients' ? t('nav.clients') : $s['label']) ?></span>
+            </a>
+        <?php endforeach; ?>
+        <button type="button" class="phone-bar__btn" id="menuToggle" aria-controls="sidebar" aria-expanded="false">
+            <span class="phone-bar__ico"><?= Icon::svg('grid') ?></span><span><?= t('nav.more') ?></span>
+        </button>
+    </nav>
 </div>
 <?php // Общий поиск (Ctrl+K) — assets/js/search-palette.js; фокус и Escape — dialog.js. ?>
 <div class="modal-backdrop search-palette" id="searchPalette" style="display:none;">
@@ -167,7 +183,7 @@ $theme = Auth::theme();
         <?php unset($_SESSION['flash_error']); ?>
     <?php endif; ?>
 </div>
-<?= \App\Core\View::data('app-data', [
+<?= View::data('app-data', [
     // Тексты оверлея веб-камеры (assets/js/webcam-capture.js — статический файл, переводов сам не знает).
     'camera' => [
         'dialog'      => t('common.take_photo'),
@@ -198,6 +214,10 @@ $theme = Auth::theme();
         'timeout' => Auth::idleTimeoutSeconds(),
         'warn'    => t('auth.session_warning'),
         'stay'    => t('auth.session_stay'),
+    ],
+    // Горячие клавиши каркаса: F2 — «Продать» (если раздел виден).
+    'shell' => [
+        'sell' => isset($sections['sell']) ? $sections['sell']['href'] : null,
     ],
 ]) ?>
 <script src="/assets/js/app.js"></script>

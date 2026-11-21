@@ -196,107 +196,7 @@ a:hover { text-decoration: underline; }
 /* Строка корзины — тихая подсветка на секунду, когда товар только что добавлен. */
 tr.just-added { animation: flashAdded 0.9s ease; }
 
-/* ---------- Layout ---------- */
-.app-shell {
-  display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);   /* minmax(0,…): широкая таблица прокручивается внутри карточки, а не раздвигает страницу */
-  min-height: 100vh;
-}
-
-.sidebar {
-  background: linear-gradient(190deg, var(--brand-plum-dark) 0%, var(--brand-plum-deep) 100%);
-  color: #f3e9f0;
-  padding: 1.5rem 1.1rem;
-  display: flex;
-  flex-direction: column;
-  position: relative;
-}
-.sidebar .brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 2rem;
-  padding: 0 0.35rem;
-}
-.sidebar .brand img { max-width: 96px; max-height: 64px; object-fit: contain; border-radius: 8px; background: #fff; padding: 5px 6px; box-shadow: var(--shadow-sm); }
-.sidebar .brand .brand-name { color: #fff; font-weight: 700; font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
-
-.sidebar nav { display: flex; flex-direction: column; gap: 3px; }
-.sidebar nav a {
-  color: #e5d3df;
-  padding: 11px 13px;
-  border-radius: var(--radius-sm);
-  font-size: 14px;
-  font-weight: 500;
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  position: relative;
-  transition: background 0.15s ease, color 0.15s ease, transform 0.15s ease;
-}
-.sidebar nav a svg { width: 19px; height: 19px; flex-shrink: 0; opacity: 0.9; }
-.sidebar nav a:hover {
-  background: rgba(255,255,255,0.08);
-  color: #fff;
-  text-decoration: none;
-  transform: translateX(1px);
-}
-.sidebar nav a.active {
-  background: rgba(255,255,255,0.14);
-  color: #fff;
-  text-decoration: none;
-  font-weight: 600;
-}
-.sidebar nav a.active::before {
-  content: '';
-  position: absolute;
-  left: -1.1rem;
-  top: 8px;
-  bottom: 8px;
-  width: 4px;
-  border-radius: 0 4px 4px 0;
-  background: var(--accent);
-}
-.sidebar nav .nav-divider { height: 1px; background: rgba(255,255,255,0.10); margin: 10px 4px; }
-
-.sidebar .user-box {
-  margin-top: auto;
-  padding-top: 1rem;
-  border-top: 1px solid rgba(255,255,255,0.14);
-  font-size: 13px;
-  color: #d9c4d1;
-}
-.sidebar .user-box .user-name { color: #fff; font-weight: 600; display: block; margin-bottom: 2px; }
-.sidebar .user-box .user-role { display: inline-block; font-size: 11.5px; color: #c9a9bf; }
-.sidebar .user-box .logout-form { margin: 0; }
-.sidebar .user-box .logout-link {   /* это <button> (выход — POST), но выглядит как прежняя ссылка */
-  display: inline-flex; align-items: center; gap: 6px; margin-top: 10px;
-  color: #e5d3df; font-size: 13px;
-  background: none; border: 0; padding: 0; font-family: inherit; cursor: pointer;
-}
-.sidebar .user-box .logout-link:hover { color: #fff; }
-
-.lang-switch { display: flex; gap: 4px; margin-top: 10px; }
-.lang-switch button {
-  background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
-  color: #d9c4d1; font-size: 11.5px; font-weight: 600; text-transform: uppercase;
-  padding: 4px 9px; border-radius: var(--radius-pill); cursor: pointer;
-}
-.lang-switch button.active { background: var(--fill-accent-b); border-color: transparent; color: #fff; }   /* белый на --accent давал 3.6:1 */
-.lang-switch button:hover:not(.active) { background: rgba(255,255,255,0.16); color: #fff; }
-
-/* Тот же переключатель на экране входа — там тёмного фона сайдбара нет */
-.login-lang-switch { display: flex; gap: 6px; justify-content: flex-end; margin-bottom: 1rem; }
-.login-lang-switch button {
-  background: var(--paper); border: 1px solid var(--border-strong);
-  color: var(--ink-secondary); font-size: 12px; font-weight: 600; text-transform: uppercase;
-  padding: 5px 11px; border-radius: var(--radius-pill); cursor: pointer;
-}
-.login-lang-switch button.active { background: var(--brand-plum); border-color: transparent; color: #fff; }
-
-.menu-toggle { display: none; }
-
-.main { padding: 2rem 2.25rem 3rem; max-width: 1240px; min-width: 0; }
+/* ---------- Layout: каркас этапа 7.2 — в конце файла («Каркас 7.2») ---------- */
 
 .topbar {
   display: flex;
@@ -773,34 +673,6 @@ input:focus, select:focus, textarea:focus {
 
 /* ---------- Responsive ---------- */
 @media (max-width: 900px) {
-  .app-shell { grid-template-columns: minmax(0, 1fr); }
-  .sidebar {
-    position: fixed; inset: 0 auto 0 0; z-index: 40;
-    width: 250px; transform: translateX(-100%);
-    /* Закрытое меню скрыто не только сдвигом: visibility: hidden убирает его из порядка Tab и из дерева скринридера
-       (иначе Tab заходил во все 12 невидимых ссылок). Скрытие срабатывает ПОСЛЕ анимации (задержка 0.2 s), показ — сразу. */
-    visibility: hidden;
-    transition: transform 0.2s ease, box-shadow 0.2s ease, visibility 0s linear 0.2s;
-    /* Тень только у открытого меню: у закрытого она «просачивалась» серой полосой
-       по левому краю каждой страницы на телефоне. */
-    box-shadow: none;
-    /* Содержимое меню ~820 px, а окно телефона с панелью браузера 560–780: без прокрутки «Выйти» и всё ниже было недостижимо.
-       overscroll-behavior не даёт прокрутке меню «протекать» на страницу под ним. */
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-  .sidebar.open { transform: translateX(0); box-shadow: var(--shadow-lg); visibility: visible; transition-delay: 0s; }
-  /* Кнопка «☰» (fixed, 14–54 px сверху, поверх меню) закрывала угол логотипа: логотип начинается ниже неё. */
-  .sidebar .brand { padding-top: 38px; margin-bottom: 1.25rem; }
-  .menu-toggle {
-    display: flex; align-items: center; justify-content: center;
-    width: 40px; height: 40px; border-radius: var(--radius-sm);
-    background: var(--surface); border: 1px solid var(--border-strong);
-    position: fixed; top: 14px; left: 14px; z-index: 41;
-    cursor: pointer; box-shadow: var(--shadow-sm);
-  }
-  .menu-toggle svg { width: 20px; height: 20px; color: var(--ink); }
-  .main { padding: 4.5rem 1rem 2.5rem; }
   .home-hero { padding: 1.6rem 1.4rem; }
 }
 
@@ -839,12 +711,9 @@ button[aria-busy="true"]::after, .btn[aria-busy="true"]::after {
 @keyframes qpSpin { to { transform: rotate(360deg); } }
 
 /* Цели нажатия: на телефоне и планшете — не меньше ~40px (норма WCAG 2.2: 24px, Apple/Google: 44–48px). */
-.lang-switch button, .login-lang-switch button { min-height: 32px; padding-left: 12px; padding-right: 12px; }
-.logout-link { display: inline-flex; align-items: center; min-height: 36px; }
+.login-lang-switch button { min-height: 32px; padding-left: 12px; padding-right: 12px; }
 @media (max-width: 900px) {
-  .lang-switch button, .login-lang-switch button { min-height: 40px; padding-left: 16px; padding-right: 16px; font-size: 12.5px; }
-  .logout-link { min-height: 44px; }
-  .sidebar nav a { min-height: 44px; }
+  .login-lang-switch button { min-height: 40px; padding-left: 16px; padding-right: 16px; font-size: 12.5px; }
   .table-scroll { -webkit-overflow-scrolling: touch; }
 }
 
@@ -1016,8 +885,7 @@ input[type=file]:focus-visible { outline: none; border-color: var(--brand-plum);
   input[type=file] { min-height: 44px; }
   /* Фаза 26. Раньше 40–44 px у кнопок языка и «Выйти» были только при ≤560 px (на 561–900 и на широком окне с
      тачскрином — 32/36), а кнопка-иконка фото, поля и кнопки в таблицах были 32–38 px. Значения те же, что при ≤560. */
-  .lang-switch button, .login-lang-switch button { min-height: 40px; }
-  .logout-link { min-height: 44px; }
+  .login-lang-switch button { min-height: 40px; }
   .photo-icon-btn { width: 40px; height: 40px; }
   .modal-box .modal-close { width: 40px; height: 40px; }
   /* Чекбоксы/радио/файл исключены: общее правило для таблиц задевало бы и их. */
@@ -1283,17 +1151,8 @@ h2.h3 { font-size: 16px; font-weight: 600; }
 .mini-list .r { margin-left: auto; font-weight: 700; white-space: nowrap; text-align: right; }
 .mini-list .r .sub { display: block; font-weight: 400; font-size: 12px; color: var(--ink-muted); }
 
-/* ---- Кнопка поиска в меню и окно поиска (Ctrl+K) ---- */
-.sidebar .nav-search {
-  display: flex; align-items: center; gap: 10px; width: calc(100% - 24px); margin: 0 12px 10px; min-height: 40px; padding: 8px 12px;
-  border: 1px solid rgba(255,255,255,.14); border-radius: var(--radius-sm); background: rgba(255,255,255,.06); color: #e9dbe5;
-  font: 500 14px/1.2 var(--font-body); cursor: pointer; text-align: left;
-}
-.sidebar .nav-search:hover { background: rgba(255,255,255,.12); }
-.sidebar .nav-search svg { width: 17px; height: 17px; flex: none; }
-.sidebar .nav-search span { flex: 1; }
-.sidebar .nav-search kbd { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.25); color: #e9dbe5; }
-@media (pointer: coarse) { .sidebar .nav-search kbd, .global-search-trigger kbd { display: none; } }
+/* ---- Окно поиска (Ctrl+K); кнопка поиска — в шапке (.shell-search) ---- */
+@media (pointer: coarse) { .global-search-trigger kbd { display: none; } }
 .search-palette { align-items: flex-start; }
 .search-palette .modal-box { max-width: 620px; padding: 0; text-align: left; margin: 8vh auto auto; overflow: hidden; }
 .search-palette .modal-close { top: 10px; right: 10px; }
@@ -1406,7 +1265,8 @@ table.data tr.row-total td { border-top: 2px solid var(--border-strong); font-we
 .chart-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 .chart-box { position: relative; height: 260px; }
 @media print {
-  .sidebar, .menu-toggle, .toast-stack, .topbar-actions, .no-print, #searchPalette { display: none !important; }
+  .sidebar, .shell-top, .phone-bar, .toast-stack, .topbar-actions, .no-print, #searchPalette { display: none !important; }
+  .app-shell { display: block; }
 }
 
 /* ---- Аудит превью (этап 3): контраст ≥ 4.5:1 и цели нажатия 32 px мышью / 40 px пальцем ---- */
@@ -1675,11 +1535,6 @@ a.ui-chip:hover, button.ui-chip:hover { text-decoration: none; filter: brightnes
 .ui-mode button svg { width: 19px; height: 19px; }
 .ui-mode button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .14); }
 @media (pointer: coarse) { .ui-mode button { width: 44px; height: 44px; } }
-/* До нового каркаса (7.2) переключатель стоит в тёмном боковом меню рядом с языком */
-.sidebar .ui-mode { margin-top: 10px; background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .14); }
-.sidebar .ui-mode button { color: #e5d3df; }
-.sidebar .ui-mode button:hover { color: #fff; background: rgba(255, 255, 255, .1); }
-.sidebar .ui-mode button[aria-pressed="true"] { background: var(--fill-accent-b); color: #fff; box-shadow: none; }
 
 /* ---- Панель справа (drawer). На странице: <aside class="ui-panel"> — колонка справа. Выезжающая:
    <div class="modal-backdrop ui-drawer-scrim" id="…" style="display:none"><div class="modal-box ui-drawer"><h2 id>…</h2><button class="modal-close">
@@ -1721,3 +1576,162 @@ a.ui-chip:hover, button.ui-chip:hover { text-decoration: none; filter: brightnes
 .dev-ui__icons figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px; border-radius: var(--r-sm); background: var(--sunk); }
 .dev-ui__icons svg { width: 24px; height: 24px; }
 .dev-ui__icons figcaption { color: var(--muted); font-size: 11px; text-align: center; overflow-wrap: anywhere; }
+
+/* =====================================================================
+   Каркас 7.2 (макет docs/mockups/stage7, экраны 1 и 10). Только токены — обе темы сразу.
+   Слева: меню из 8 разделов (.snav, цвет раздела — .c-*). Сверху: шапка .shell-top (поиск, чип смены, «Скрыть»,
+   тема, пользователь). Над страницей: вкладки раздела .ui-tabs. Телефон (≤ 900 px): меню — выезжающая панель
+   «Ещё», внизу .phone-bar из 5 кнопок.
+   ===================================================================== */
+.c-settings { --c: var(--cash); --c-soft: var(--codes-soft); }
+body.has-shell { background: var(--bg); }
+.app-shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
+
+.sidebar {
+  position: sticky; top: 0; height: 100vh; overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 4px; padding: 18px 14px;
+  background: var(--surface); border-right: 1px solid var(--line); color: var(--ink);
+}
+.sidebar .brand { display: flex; align-items: center; gap: 10px; padding: 0 6px 16px; color: var(--ink); text-decoration: none; }
+.sidebar .brand:hover { text-decoration: none; }
+.sidebar .brand img { width: 42px; height: 42px; flex: none; object-fit: contain; border-radius: var(--r-md); background: var(--label-paper); border: 1px solid var(--line); padding: 3px; }
+.sidebar .brand-name { font: 700 15px/1.25 var(--f-head); overflow-wrap: anywhere; }
+.snav-list { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.snav-grow { flex: 1; min-height: 12px; }
+.snav {
+  display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 10px; border-radius: var(--r-md);
+  color: var(--ink); font: 600 15px/1.2 var(--f-head); text-decoration: none;
+}
+.snav:hover { background: var(--sunk); text-decoration: none; }
+.snav__ico { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: var(--r-sm); background: var(--c-soft); color: var(--c); }
+.snav__ico svg { width: 20px; height: 20px; }
+.snav__t { min-width: 0; overflow-wrap: anywhere; }
+.snav.is-on { background: var(--c-soft); }
+.snav.is-on .snav__ico { background: var(--c); color: var(--surface); }
+.snav--sell { margin: 4px 0 8px; padding: 10px; background: var(--sell); color: var(--on-accent); }
+.snav--sell:hover { background: var(--sell); filter: brightness(1.07); }
+.snav--sell .snav__ico, .snav--sell.is-on .snav__ico { background: rgba(255, 255, 255, .2); color: var(--on-accent); }
+.snav--sell.is-on { background: var(--sell); box-shadow: 0 0 0 3px var(--sell-soft); }
+.snav--sell kbd { margin-left: auto; background: rgba(255, 255, 255, .16); border-color: transparent; color: var(--on-accent); }
+
+.app-main { display: flex; flex-direction: column; min-width: 0; }
+.shell-top {
+  position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px; padding: 12px 24px;
+  background: var(--surface); border-bottom: 1px solid var(--line);
+}
+.shell-top__brand { display: none; }
+.shell-search {
+  flex: 1 1 160px; min-width: 0; max-width: 620px; display: flex; align-items: center; gap: 10px; height: var(--h-md); padding: 0 14px; margin: 0 auto 0 0;
+  border-radius: var(--r-md); border: 1px solid var(--line); background: var(--sunk); color: var(--muted);
+  font: 500 14px/1.2 var(--f-body); text-align: left; cursor: pointer;
+}
+.shell-search:hover { border-color: var(--line-strong); color: var(--ink); }
+.shell-search svg { width: 19px; height: 19px; flex: none; }
+.shell-search__t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell-shift { height: 36px; }
+.shell-shift__ico { display: none; }
+.shell-hide { flex: none; }
+.shell-user > summary { height: 46px; gap: 10px; padding: 0 10px 0 4px; border-color: var(--line); }
+.shell-user__ava {
+  position: relative; width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: var(--r-sm);
+  background: var(--clients-soft); color: var(--clients); font: 800 14px/1 var(--f-head);
+}
+.shell-user__ava.has-dot::after { content: ''; position: absolute; top: -3px; right: -3px; width: 11px; height: 11px; border-radius: 50%; background: var(--warn); border: 2px solid var(--surface); }
+.shell-user__t { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 170px; text-align: left; }
+.shell-user__t b { font: 700 13px/1.2 var(--f-head); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell-user__t small { color: var(--muted); font: 500 12px/1.2 var(--f-body); }
+.shell-user .ui-drop__menu { min-width: 250px; }
+.shell-user .ui-drop__menu form { margin: 0; }
+.shell-user .ui-drop__menu kbd { margin-left: auto; }
+.shell-user__warn, .shell-user__warn svg { color: var(--warn) !important; }
+.shell-user__lang { display: flex; gap: 4px; padding: 4px 0; margin: 2px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.shell-user__lang form { flex: 1; }
+.shell-user .ui-drop__menu .shell-user__lang button { justify-content: center; }
+
+.main { width: 100%; max-width: 1320px; min-width: 0; padding: 22px 24px 40px; }
+
+/* ---- Вкладки раздела (над страницей): <nav class="ui-tabs c-goods"><a aria-current="page">…</a></nav> ---- */
+.ui-tabs { display: flex; gap: 4px; margin: 0 0 var(--gap-md); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.ui-tabs::-webkit-scrollbar { display: none; }
+.ui-tabs > a {
+  display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap); padding: 8px 14px 10px; margin-bottom: -1px;
+  border-bottom: 3px solid transparent; color: var(--muted); font: 700 15px/1.2 var(--f-head); white-space: nowrap; text-decoration: none;
+}
+.ui-tabs > a:hover { color: var(--ink); text-decoration: none; }
+.ui-tabs > a svg { width: 20px; height: 20px; flex: none; }
+.ui-tabs > a[aria-current="page"] { color: var(--c, var(--ink)); border-bottom-color: var(--c, var(--ink)); }
+
+/* ---- «Штрихкоды» (7.2: найти товар → наклейка) ---- */
+.ui-barcodes__search { max-width: 520px; margin-bottom: var(--gap-md); }
+.ui-barcodes__search { position: relative; }
+.ui-barcodes__search svg { position: absolute; left: 14px; top: 50%; width: 19px; height: 19px; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.ui-barcodes__search input { width: 100%; height: var(--h-md); padding-left: 42px; }
+.ui-barcodes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ui-barcodes__item { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; }
+.ui-barcodes__ico { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: var(--r-sm); background: var(--c-soft); color: var(--c); }
+.ui-barcodes__ico svg { width: 22px; height: 22px; }
+.ui-barcodes__t { flex: 1 1 220px; min-width: 0; }
+.ui-barcodes__t b { display: block; font: 700 var(--fs-md)/1.3 var(--f-head); overflow-wrap: anywhere; }
+.ui-barcodes__t small { color: var(--muted); font-size: var(--fs-sm); }
+.ui-barcodes__price { font: 700 var(--fs-md)/1 var(--f-head); white-space: nowrap; }
+
+/* Окно уже 1280 px: шапка компактнее — «Скрыть» и пользователь без подписей (подсказка и меню остаются) */
+@media (max-width: 1280px) {
+  .shell-search kbd, .shell-hide kbd { display: none; }
+  .shell-hide__t, .shell-user__t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .shell-hide { width: var(--h-md); padding: 0; }
+  .shell-user > summary { padding-right: 6px; }
+}
+
+/* Нижняя панель — только на телефоне */
+.phone-bar { display: none; }
+
+@media (max-width: 900px) {
+  .app-shell { display: block; }
+  .sidebar {
+    position: fixed; inset: 0 auto 0 0; z-index: 60; width: min(300px, 86vw); height: auto;
+    transform: translateX(-100%); visibility: hidden; box-shadow: none;
+    /* visibility: hidden убирает закрытое меню из порядка Tab и из дерева скринридера; скрытие — после анимации */
+    transition: transform .2s ease, box-shadow .2s ease, visibility 0s linear .2s;
+    padding-bottom: calc(18px + env(safe-area-inset-bottom));
+  }
+  .sidebar.open { transform: none; visibility: visible; box-shadow: var(--shadow-pop); transition-delay: 0s; }
+  .shell-top { gap: 6px; padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top)); }
+  .shell-top__brand { display: block; margin-right: auto; }
+  .shell-top__brand img { display: block; width: 38px; height: 38px; object-fit: contain; border-radius: var(--r-sm); background: var(--label-paper); border: 1px solid var(--line); padding: 2px; }
+  .shell-search { flex: none; width: var(--tap); height: var(--tap); padding: 0; margin: 0; justify-content: center; }
+  .shell-search kbd, .shell-hide kbd, .shell-user .ui-drop__chev { display: none; }
+  .shell-search__t, .shell-hide__t, .shell-shift__t, .shell-user__t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .shell-shift { width: var(--tap); height: var(--tap); padding: 0; justify-content: center; }
+  .shell-shift .ui-dot { display: none; }
+  .shell-shift__ico { display: block; width: 22px; height: 22px; }
+  .shell-hide { width: var(--tap); height: var(--tap); min-width: 0; padding: 0; }
+  .shell-top .ui-mode button[aria-pressed="true"] { display: none; }   /* одна кнопка: та тема, на которую переключить */
+  .shell-user > summary { height: var(--tap); padding: 0 3px; }
+  .main { padding: 16px 16px calc(96px + env(safe-area-inset-bottom)); }
+  .phone-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 6px 4px calc(8px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line);
+  }
+  .phone-bar__btn {
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; min-height: 52px; min-width: 0;
+    margin: 0; padding: 2px; border: 0; background: none; color: var(--muted); font: 600 11.5px/1.15 var(--f-head);
+    text-align: center; text-decoration: none; cursor: pointer;
+  }
+  .phone-bar__btn:hover { text-decoration: none; color: var(--ink); }
+  .phone-bar__btn > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .phone-bar__ico { display: grid; place-items: center; }
+  .phone-bar__ico svg { width: 24px; height: 24px; }
+  .phone-bar__btn.is-on, .phone-bar__btn[aria-expanded="true"] { color: var(--sell); }
+  .phone-bar__btn--sell .phone-bar__ico svg { width: 26px; height: 26px; }
+  .phone-bar__btn--sell .phone-bar__ico { width: 50px; height: 50px; margin-top: -22px; border-radius: 16px; background: var(--sell); color: var(--on-accent); box-shadow: var(--shadow); }
+  .phone-bar__btn--sell.is-on .phone-bar__ico { box-shadow: 0 0 0 3px var(--sell-soft), var(--shadow); }
+  .has-shell .toast-stack { bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .has-shell .session-warning { bottom: calc(84px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 360px) {
+  .shell-top { gap: 4px; padding-left: 8px; padding-right: 8px; }
+  .shell-top__brand img { width: 34px; height: 34px; }
+}
+/* Строка-напоминание в «Настройках» (пароль по умолчанию, HTTP по сети) — вместо баннеров над страницами */
+.settings-notice { display: flex; height: auto; min-height: 36px; padding: 8px 14px; margin: 0 0 var(--gap); border-radius: var(--r-md); white-space: normal; font-weight: 600; line-height: 1.4; }

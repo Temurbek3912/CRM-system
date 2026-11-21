@@ -67,7 +67,7 @@ $canReports = Auth::role() !== 'cashier';
     <section class="card card-flush">
         <div class="card-head">
             <h2 class="h3"><?= t('home.due_title') ?></h2>
-            <a href="/debts?status=overdue"><?= t('home.all_debts') ?> →</a>
+            <a href="/clients/debts?status=overdue"><?= t('home.all_debts') ?> →</a>
         </div>
         <?php if (!$dueList): ?>
             <?= View::emptyState('check', t('home.due_empty'), null, null, t('home.due_empty_hint')) ?>
@@ -108,7 +108,7 @@ $canReports = Auth::role() !== 'cashier';
                 <a class="qa-main" href="/sales/create"><?= Icon::svg('cart') ?> <?= t('nav.new_sale') ?></a>
                 <a href="/clients/create"><?= Icon::svg('user-plus') ?> <?= t('home.tile.add_client') ?></a>
                 <a href="/products"><?= Icon::svg('package-down') ?> <?= t('home.qa_receive') ?></a>
-                <a href="/debts"><?= Icon::svg('wallet') ?> <?= t('nav.debts') ?></a>
+                <a href="/clients/debts"><?= Icon::svg('wallet') ?> <?= t('nav.debts') ?></a>
                 <?php if ($canReports): ?>
                     <a href="/reports#cash-day"><?= Icon::svg('cash') ?> <?= t('home.qa_cash_day') ?></a>
                 <?php endif; ?>
@@ -116,7 +116,7 @@ $canReports = Auth::role() !== 'cashier';
         </section>
 
         <section class="card">
-            <div class="card-head"><h2 class="h3"><?= t('home.recent_sales') ?></h2><a href="/sales"><?= t('home.all') ?> →</a></div>
+            <div class="card-head"><h2 class="h3"><?= t('home.recent_sales') ?></h2><a href="/reports/sales"><?= t('home.all') ?> →</a></div>
             <?php if (!$recent): ?>
                 <p class="muted"><?= t('home.no_sales') ?></p>
             <?php else: ?>
