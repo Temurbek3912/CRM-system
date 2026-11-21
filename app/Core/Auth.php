@@ -113,7 +113,7 @@ class Auth
      */
     private static function syncWithDatabase(): bool
     {
-        $stmt = Database::connection()->prepare('SELECT is_active, role, branch_id, full_name, password_hash FROM users WHERE id = :id');
+        $stmt = Database::connection()->prepare('SELECT is_active, role, branch_id, full_name, password_hash, theme FROM users WHERE id = :id');
         $stmt->execute(['id' => (int) $_SESSION['user_id']]);
         $user = $stmt->fetch(\PDO::FETCH_ASSOC);
         $sig = $user ? self::passwordSignature((string) $user['password_hash']) : '';
@@ -133,7 +133,20 @@ class Auth
         $_SESSION['role'] = $user['role'];
         $_SESSION['branch_id'] = $user['branch_id'];
         $_SESSION['full_name'] = $user['full_name'];
+        $_SESSION['theme'] = self::normalizeTheme($user['theme'] ?? null);
         return true;
+    }
+
+    /** Тема оформления: только 'light' (по умолчанию) или 'dark' (этап 7.1, решение владельца). */
+    public static function normalizeTheme(mixed $theme): string
+    {
+        return $theme === 'dark' ? 'dark' : 'light';
+    }
+
+    /** Тема вошедшего пользователя; без входа (страница входа, мастер) — всегда светлая. */
+    public static function theme(): string
+    {
+        return self::check() ? self::normalizeTheme($_SESSION['theme'] ?? null) : 'light';
     }
 
     /** Короткая подпись хеша пароля: сменили пароль — подпись другая. Сам хеш в сеанс не кладём. */
@@ -193,6 +206,7 @@ class Auth
         $_SESSION['branch_id'] = $user['branch_id'];
         $_SESSION['role']      = $user['role'];
         $_SESSION['full_name'] = $user['full_name'];
+        $_SESSION['theme']     = self::normalizeTheme($user['theme'] ?? null);
         $_SESSION['last_activity'] = time();
         $_SESSION['pw_sig'] = self::passwordSignature((string) $user['password_hash']);
         // Пароль «по умолчанию» (он написан в документации) — до смены показываем заметное напоминание.

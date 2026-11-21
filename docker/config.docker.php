@@ -20,4 +20,6 @@ return [
     'login_lockout_minutes' => 15,
     'session_idle_minutes'  => 30,
     'overdue_critical_days' => 14,
+    // Режим разработки: образец компонентов /dev/ui (этап 7.1). У магазина (установщик, config.php) его нет.
+    'app_debug'             => true,
 ];

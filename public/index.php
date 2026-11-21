@@ -7,6 +7,7 @@ use App\Controllers\CategoryController;
 use App\Controllers\ClientController;
 use App\Controllers\DashboardController;
 use App\Controllers\DebtController;
+use App\Controllers\DevController;
 use App\Controllers\ProductController;
 use App\Controllers\ReportController;
 use App\Controllers\ReturnController;
@@ -251,6 +252,7 @@ $router->get('/reports/export.csv', [$reports, 'exportCsv']);
 $settings = new SettingsController();
 $router->get('/settings', [$settings, 'index']);
 $router->post('/settings/password', [$settings, 'updatePassword']);
+$router->post('/settings/theme', [$settings, 'saveTheme']);
 $router->post('/settings/users', [$settings, 'createUser']);
 $router->post('/settings/users/{id}/toggle', function (string $id) use ($settings) {
     $settings->toggleUser((int) $id);
@@ -271,5 +273,8 @@ $router->post('/settings/telegram/staff', [$settings, 'saveTelegramStaff']);
 $router->post('/settings/telegram/staff/check', [$settings, 'checkStaffBotNow']);
 $router->post('/settings/telegram/staff/language', [$settings, 'saveMyBotLanguage']);
 $router->post('/settings/telegram/staff/reset', [$settings, 'resetMyTelegram']);
+
+// -- Режим разработки (только при APP_DEBUG, иначе 404): образец компонентов дизайн-системы 2.0 -------------
+$router->get('/dev/ui', [new DevController(), 'ui']);
 
 $router->dispatch($_SERVER['REQUEST_METHOD'], $_SERVER['REQUEST_URI']);

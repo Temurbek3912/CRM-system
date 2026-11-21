@@ -1,6 +1,6 @@
 <?php use App\Core\Auth; use App\Core\I18n; use App\Core\Icon; ?>
 <?php if (Auth::check()): ?>
-    <!doctype html><html lang="<?= I18n::lang() ?>"><head><meta charset="utf-8">
+    <!doctype html><html lang="<?= I18n::lang() ?>"<?= Auth::theme() === 'dark' ? ' data-theme="dark"' : '' ?>><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= t('errors.not_found') ?> — <?= \App\Core\View::e(\App\Core\Brand::name()) ?></title>
     <?php require __DIR__ . '/../partials/head_brand.php'; ?>

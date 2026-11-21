@@ -38,9 +38,12 @@ if ($path === '/dashboard') {
 }
 $brandName = \App\Core\Brand::name();
 $documentTitle = $pageHeading !== '' ? $pageHeading . ' — ' . $brandName : $brandName . ' — ' . t('app.tagline');
+// Тема (этап 7.1): светлая по умолчанию, тёмная — только если пользователь сам выбрал (users.theme). Тема Windows
+// (prefers-color-scheme) не учитывается — решение владельца.
+$theme = Auth::theme();
 ?>
 <!doctype html>
-<html lang="<?= I18n::lang() ?>">
+<html lang="<?= I18n::lang() ?>"<?= $theme === 'dark' ? ' data-theme="dark"' : '' ?>>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -94,6 +97,12 @@ $documentTitle = $pageHeading !== '' ? $pageHeading . ' — ' . $brandName : $br
                     </form>
                 <?php endforeach; ?>
             </div>
+            <form method="post" action="/settings/theme" class="ui-mode" role="group" aria-label="<?= t('theme.switch') ?>">
+                <?= Csrf::field() ?>
+                <input type="hidden" name="redirect" value="<?= htmlspecialchars($fullPath, ENT_QUOTES, 'UTF-8') ?>">
+                <button type="submit" name="theme" value="light" aria-pressed="<?= $theme === 'light' ? 'true' : 'false' ?>" aria-label="<?= t('theme.light') ?>" title="<?= t('theme.light') ?>"><?= Icon::svg('sun') ?></button>
+                <button type="submit" name="theme" value="dark" aria-pressed="<?= $theme === 'dark' ? 'true' : 'false' ?>" aria-label="<?= t('theme.dark') ?>" title="<?= t('theme.dark') ?>"><?= Icon::svg('moon') ?></button>
+            </form>
             <form method="post" action="/logout" class="logout-form">
                 <?= Csrf::field() ?>
                 <button type="submit" class="logout-link" title="Alt+Q" aria-keyshortcuts="Alt+Q"><?= Icon::svg('logout') ?> <?= t('nav.logout') ?></button>

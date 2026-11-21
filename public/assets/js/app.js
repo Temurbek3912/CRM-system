@@ -138,6 +138,17 @@
             if (e.defaultPrevented) { return; }          // страница сама остановила отправку (проверка полей)
             if (form.dataset.submitting === '1') { e.preventDefault(); return; }
             form.dataset.submitting = '1';
+            // Отключённая кнопка не попадает в отправку: значение нажатой кнопки с name (тема «солнце / луна»:
+            // name="theme" value="dark") переносим в скрытое поле, иначе сервер его не получит.
+            var sub = e.submitter;
+            if (sub && sub.name && sub.form === form) {
+                var keep = form.querySelector('input[type=hidden][data-submitter]') || document.createElement('input');
+                keep.type = 'hidden';
+                keep.setAttribute('data-submitter', '');
+                keep.name = sub.name;
+                keep.value = sub.value;
+                form.appendChild(keep);
+            }
             var btns = form.querySelectorAll('button[type=submit], input[type=submit], button:not([type])');
             for (var i = 0; i < btns.length; i++) { btns[i].disabled = true; btns[i].setAttribute('aria-busy', 'true'); }
             setTimeout(function () { release(form); }, RESET_MS);   // если страница осталась (нет сети) — снова разрешаем

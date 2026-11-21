@@ -8,6 +8,9 @@
 // Проверяет: вход (название магазина в заголовке и шапке, свой favicon), что на основных страницах нет ошибок JS
 // и нарушений CSP, глобальный поиск Ctrl+K, корзину POS (поиск товара → строка в корзине → итог), переключение
 // периода на графике «Доходов», вкладки настроек, мобильное меню и выход.
+// Этап 7.1: браузер «в тёмной теме Windows» (colorScheme: 'dark') — программа всё равно светлая; «луна» в меню
+// включает тёмную, она держится после перезагрузки, чек остаётся светлым; в конце тема возвращается на светлую.
+// /dev/ui (образец компонентов, только в режиме разработки): обе темы, степпер, фильтр, панель справа и Esc.
 import { chromium } from 'playwright-core';
 
 const BASE = process.argv[2] || process.env.QARZ_E2E_BASE || 'http://localhost:8080';
@@ -24,7 +27,7 @@ const ok = (title, cond, details = '') => {
 };
 
 const browser = await chromium.launch({ channel: CHANNEL, headless: true });
-const context = await browser.newContext({ viewport: { width: 1366, height: 840 }, locale: 'ru-RU' });
+const context = await browser.newContext({ viewport: { width: 1366, height: 840 }, locale: 'ru-RU', colorScheme: 'dark' });
 const page = await context.newPage();
 const jsErrors = [];
 page.on('pageerror', (e) => jsErrors.push(`${page.url()}: ${e.message}`));
@@ -97,6 +100,69 @@ try {
   await page.click('a[data-tab=system]');
   ok('вкладка «Система» открывается', await page.locator('[data-tab-panel=system]').isVisible());
 
+  console.log('== Тема: светлая по умолчанию, «луна» в меню, печать светлая (7.1)');
+  const bodyBg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const isLight = (rgb) => { const n = (rgb.match(/\d+/g) || []).map(Number); return n.length >= 3 && (n[0] + n[1] + n[2]) / 3 > 200; };
+  const htmlTheme = () => page.evaluate(() => document.documentElement.getAttribute('data-theme'));
+  // Кнопка темы отправляет форму и возвращает на ту же страницу — ждём саму перезагрузку, а не адрес.
+  const setTheme = async (t) => {
+    await Promise.all([page.waitForEvent('load'), page.click(`.ui-mode button[value=${t}]`)]);
+    await page.waitForLoadState('networkidle');
+  };
+  await page.goto(`${BASE}/dashboard`);
+  ok('Windows в тёмной теме, а у пользователя светлая: нет data-theme, фон светлый', (await htmlTheme()) === null && isLight(await bodyBg()), await bodyBg());
+  await setTheme('dark');
+  ok('«луна» → data-theme="dark", фон тёмный', (await htmlTheme()) === 'dark' && !isLight(await bodyBg()), await bodyBg());
+  await page.reload();
+  ok('тёмная тема держится после перезагрузки', (await htmlTheme()) === 'dark'
+    && (await page.locator('.ui-mode button[value=dark]').getAttribute('aria-pressed')) === 'true');
+  await page.goto(`${BASE}/sales/1/receipt`);
+  ok('чек в тёмной теме остаётся светлым', (await htmlTheme()) === null && isLight(await bodyBg()), await bodyBg());
+
+  console.log('== /dev/ui: образец компонентов');
+  const devBefore = jsErrors.length;
+  const devResp = await page.goto(`${BASE}/dev/ui`);
+  await page.waitForLoadState('networkidle');
+  if (devResp?.status() === 404) {
+    ok('/dev/ui — 404 (режим разработки выключен), проверка пропущена', true);
+  } else {
+    ok('/dev/ui: 200, обе темы на странице', devResp?.status() === 200
+      && (await page.locator('[data-sheet=light]').count()) === 1 && (await page.locator('[data-sheet=dark]').count()) === 1);
+    const sheetBg = (t) => page.locator(`[data-sheet=${t}]`).evaluate((el) => getComputedStyle(el).backgroundColor);
+    ok('светлый лист светлый, тёмный — тёмный', isLight(await sheetBg('light')) && !isLight(await sheetBg('dark')));
+    const step = page.locator('[data-sheet=light] [data-ui-step]').first();
+    const qty = step.locator('input');
+    const q0 = Number(await qty.inputValue());
+    await step.locator('button[data-step="1"]').click();
+    await step.locator('button[data-step="1"]').click();
+    await step.locator('button[data-step="-1"]').click();
+    ok(`степпер: ${q0} → +1 +1 −1 = ${q0 + 1}`, Number(await qty.inputValue()) === q0 + 1);
+    await qty.fill('0');
+    await qty.dispatchEvent('input');
+    ok('степпер: на минимуме «−» выключена', await step.locator('button[data-step="-1"]').isDisabled());
+    const drop = page.locator('[data-sheet=light] details.ui-drop').first();
+    await drop.locator('summary').click();
+    ok('выпадающий фильтр открывается', await drop.evaluate((d) => d.open));
+    await page.keyboard.press('Escape');
+    ok('Esc закрывает фильтр', !(await drop.evaluate((d) => d.open)));
+    await drop.locator('summary').click();
+    await page.locator('[data-sheet=light] h2').first().click();
+    ok('щелчок вне фильтра закрывает его', !(await drop.evaluate((d) => d.open)));
+    const opener = page.locator('[data-sheet=light] [data-drawer-open]').first();
+    const drawer = page.locator('#' + (await opener.getAttribute('data-drawer-open')));
+    await opener.click();
+    ok('панель справа открывается', await drawer.isVisible() && (await opener.getAttribute('aria-expanded')) === 'true');
+    await page.keyboard.press('Escape');
+    await drawer.waitFor({ state: 'hidden', timeout: 3000 }).catch(() => {});
+    ok('Esc закрывает панель справа', !(await drawer.isVisible()) && (await opener.getAttribute('aria-expanded')) === 'false');
+    ok('/dev/ui без ошибок JavaScript', jsErrors.length === devBefore, jsErrors.slice(devBefore).join(' | '));
+  }
+
+  console.log('== Тема: обратно светлая');
+  await page.goto(`${BASE}/dashboard`);
+  await setTheme('light');
+  ok('«солнце» → снова светлая (демо-база без следов)', (await htmlTheme()) === null && isLight(await bodyBg()));
+
   console.log('== Телефон: меню и выход');
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto(`${BASE}/dashboard`);
@@ -107,6 +173,10 @@ try {
   ok('за прогон ни одной ошибки JavaScript', jsErrors.length === 0, jsErrors.join(' | '));
 } catch (e) {
   ok('прогон без исключений', false, String(e));
+  // Если прогон оборвался в тёмной теме — вернуть светлую, чтобы демо-база осталась как была.
+  await page.goto(`${BASE}/dashboard`).catch(() => {});
+  const back = page.locator('.ui-mode button[value=light][aria-pressed=false]');
+  if (await back.count().catch(() => 0)) { await back.click().catch(() => {}); await page.waitForLoadState().catch(() => {}); }
 } finally {
   await browser.close();
 }

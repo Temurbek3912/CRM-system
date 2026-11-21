@@ -144,6 +144,8 @@ for key, uses in sorted(used.items()):
         given = set(re.findall(r"""['"]([a-z_]+)['"]\s*=>""", args))
         # tr() и broadcastToStaff() сами добавляют {cur} (валюту) в параметры
         auto = {'cur'} if (callee.endswith('tr(') or 'broadcastToStaff' in callee) else set()
+        # {shop} подставляет сам I18n::fill() — название магазина (white-label, этап 6), если 'shop' не передан явно
+        auto.add('shop')
         missing = want - given - auto
         extra = given - want
         if missing:

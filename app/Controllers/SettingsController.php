@@ -288,6 +288,29 @@ class SettingsController
         exit;
     }
 
+    /**
+     * Тема оформления («солнце / луна» в шапке) — у каждого пользователя своя, хранится в users.theme (этап 7.1).
+     * Только 'light' и 'dark'; всё остальное — светлая. Возвращает туда, откуда нажали (только свой сайт).
+     */
+    public function saveTheme(): void
+    {
+        Auth::requireLogin();
+        Csrf::requireValid();
+
+        $theme = Auth::normalizeTheme($_POST['theme'] ?? null);
+        Database::connection()
+            ->prepare('UPDATE users SET theme = :theme WHERE id = :id')
+            ->execute(['theme' => $theme, 'id' => Auth::userId()]);
+        $_SESSION['theme'] = $theme;
+
+        $back = $_POST['redirect'] ?? '/dashboard';
+        if (!is_string($back) || $back === '' || $back[0] !== '/' || str_starts_with($back, '//') || str_contains($back, '\\')) {
+            $back = '/dashboard';
+        }
+        header('Location: ' . $back);
+        exit;
+    }
+
     /** Доступно любому сотруднику — проверяет, не подключился ли он сам только что через свою ссылку. */
     public function checkStaffBotNow(): void
     {

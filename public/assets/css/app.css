@@ -1,63 +1,121 @@
 /* =====================================================================
-   ShopBase — дизайн-система
-   Отправная точка — фирменные цвета из логотипа (глубокий сливовый +
-   пыльный голубой). К ним добавлен тёплый медный акцент для всего, что
-   связано с деньгами (цены, "Новая продажа", выручка) — как маркер:
-   увидел медный цвет — здесь про деньги. Остальная палитра — спокойная,
-   чтобы плотные экраны (отчёты, журнал) не спорили с яркими разделами
-   (главный экран, карточки клиентов и товаров).
+   ShopBase — дизайн-система 2.0 (этап 7.1, макеты docs/mockups/stage7)
+   Цвет у каждого раздела: Продать — зелёный, Клиенты — синий, Товары — оранжевый, Штрихкоды — графит,
+   Касса — бирюзовый, Отчёты — фиолетовый. Состояния ok / warn / bad — отдельно от цветов разделов.
+   Две темы, и только две (решение владельца 20.11.2026): светлая — по умолчанию, тёмная — только выбором
+   пользователя (<html data-theme="dark">, хранится в users.theme). prefers-color-scheme НЕ используется:
+   при тёмной теме Windows программа всё равно светлая. Все цвета — только токенами.
+   Контраст текста ≥ 4.5:1 во всех парах «цвет на фоне / на мягком фоне / белый на цвете» в обеих темах
+   (поэтому зелёный, синий, оранжевый, ok и warn чуть темнее, чем в макете).
+   Старые имена токенов (--paper, --ink-secondary, --success, …) — псевдонимы новых: старые страницы работают
+   и в тёмной теме, пока их не перерисуют пункты 7.2–7.9.
    ===================================================================== */
 
 /* Шрифты лежат в самой программе (assets/fonts) — работают без интернета. */
 @import url('../fonts/fonts.css');
 
-:root {
-  /* -- Фирменные цвета -- */
-  --brand-plum:        #6d2c5e;
-  --brand-plum-dark:   #3d1836;
-  --brand-plum-deep:   #2b1027;
-  --brand-plum-light:  #f4e9f1;
-  --brand-plum-mid:    #8f4478;
-  --brand-blue:        #8fb0c2;
-  --brand-blue-dark:   #4c7188;
-  --brand-blue-light:  #eaf1f4;
+/* ---- Светлая палитра. Та же палитра принудительно — у печатных страниц (.print-page: чек, договор, график, Z-отчёт,
+   наклейки — бумага всегда белая) и у блока .theme-light (образец /dev/ui показывает обе темы рядом). ---- */
+:root, .theme-light, .print-page {
+  --bg: #EEF1F4;            /* фон страницы */
+  --surface: #FFFFFF;       /* карточки, панели, поля */
+  --sunk: #F6F8FA;          /* утопленные блоки: сегмент, плитки внутри карточки */
+  --ink: #15212C;           /* основной текст */
+  --muted: #56626E;         /* подписи, подсказки (5.1:1 на --bg) */
+  --line: #DFE5EA;          /* рамки и разделители */
+  --line-strong: #C8D1D9;   /* рамка полей ввода */
 
-  /* -- Денежный акцент -- */
-  --accent:         #b9783a;
-  --accent-dark:    #925d29;
-  --accent-bg:      #fbf0e2;
+  --sell: #0B7560;    --sell-soft: #DFF2EC;
+  --clients: #1F5AD6; --clients-soft: #E5EDFE;
+  --goods: #A85407;   --goods-soft: #FBEEDF;
+  --codes: #3E4B59;   --codes-soft: #E6EBF0;
+  --cash: #0E7490;    --cash-soft: #DFF1F6;
+  --reports: #7C3AED; --reports-soft: #EEE7FD;
+  --home: #15212C;    --home-soft: #E6EBF0;
 
-  /* -- Функциональные цвета -- */
-  --success:        #3f6b4f;
-  --success-bg:     #e9f2ec;
-  --danger:         #a1431f;   /* было #b5502c — 4.4:1 на светлом фоне бейджа; стало 5.5:1 */
-  --danger-bg:      #fbece5;
-  --warning:        #8a6218;   /* было #a8791f — 3.5:1 на белом, ниже нормы AA; стало 5.5:1 */
-  --warning-bg:     #faf1de;
+  --ok: #137537;   --ok-soft: #E2F4E7;
+  --warn: #A34A08; --warn-soft: #FCEFDA;
+  --bad: #C81E1E;  --bad-soft: #FCE5E5;
 
-  /* -- Нейтральные -- */
-  --paper:          #f7f5f2;
-  --surface:        #ffffff;
-  --surface-2:      #fbf8f6;
-  --ink:            #241c29;
-  --ink-secondary:  #6a616f;
-  --ink-muted:      #9b93a0;
-  --border:         rgba(36, 28, 41, 0.10);
-  --border-strong:  rgba(36, 28, 41, 0.18);
+  --on-accent: #FFFFFF;           /* текст на цветной кнопке */
+  --scrim: rgba(21, 33, 44, .45); /* подложка под окном и панелью */
+  --shadow: 0 1px 2px rgba(21, 33, 44, .06), 0 6px 18px rgba(21, 33, 44, .07);
+  --shadow-pop: 0 20px 60px rgba(21, 33, 44, .22);
+  --focus: #1F5AD6;
 
-  /* -- Типографика -- */
+  /* Бумага наклейки и чека — всегда белая и чёрная, в любой теме. */
+  --label-paper: #FFFFFF; --label-ink: #000000;
+
+  /* Старые фирменные цвета (страницы до 7.2–7.9) */
+  --brand-plum: #6d2c5e; --brand-plum-light: #f4e9f1; --brand-plum-mid: #8f4478;
+  --brand-blue: #8fb0c2; --brand-blue-dark: #4c7188; --brand-blue-light: #eaf1f4;
+  --accent: #b9783a; --accent-dark: #925d29; --accent-bg: #fbf0e2;
+  --link: #6d2c5e;
+  color-scheme: light;
+}
+
+/* ---- Тёмная палитра: только по выбору пользователя ---- */
+:root[data-theme="dark"], .theme-dark {
+  --bg: #0E1418; --surface: #161F26; --sunk: #1B252D; --ink: #E5ECF1; --muted: #95A3AF;
+  --line: #27333C; --line-strong: #394853;
+
+  --sell: #2FB393;    --sell-soft: #123129;
+  --clients: #6E9BFF; --clients-soft: #172644;
+  --goods: #F0A04B;   --goods-soft: #36260F;
+  --codes: #A9B6C3;   --codes-soft: #222D36;
+  --cash: #3DB6D4;    --cash-soft: #0F2D36;
+  --reports: #A98BFA; --reports-soft: #261C40;
+  --home: #E5ECF1;    --home-soft: #222D36;
+
+  --ok: #4ACB7A;   --ok-soft: #14301E;
+  --warn: #F0A04B; --warn-soft: #36260F;
+  --bad: #FF7A7A;  --bad-soft: #3A1717;
+
+  --on-accent: #0B1A16;
+  --scrim: rgba(0, 0, 0, .6);
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 18px rgba(0, 0, 0, .25);
+  --shadow-pop: 0 20px 60px rgba(0, 0, 0, .55);
+  --focus: #6E9BFF;
+
+  --brand-plum: #E3A9D4; --brand-plum-light: #3A2234; --brand-plum-mid: #B0679A;
+  --brand-blue: #8fb0c2; --brand-blue-dark: #A9C6D6; --brand-blue-light: #1C2A33;
+  --accent: #b9783a; --accent-dark: #E7A866; --accent-bg: #36260F;
+  --link: #E3A9D4;
+  color-scheme: dark;
+}
+
+/* ---- Токены, одинаковые в обеих темах (повторены на каждом элементе, который задаёт палитру: var() вычисляется там,
+   где объявлено, — иначе псевдонимы внутри .theme-dark брали бы цвета светлой темы с :root) ---- */
+:root, .theme-light, .theme-dark, .print-page {
   /* Шрифты локальные; системные — только запасной вариант, если файл шрифта повреждён. */
-  --font-display: 'Manrope', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
-  --font-body: 'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --f-head: 'Manrope', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  --f-body: 'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+  /* Размеры текста: база 15 px (поля и кнопки — 15–16), заголовок страницы 26, приветствие 28 */
+  --fs-xs: 12px; --fs-sm: 13px; --fs-base: 15px; --fs-md: 16px; --fs-lg: 18px;
+  --fs-h3: 17px; --fs-h2: 20px; --fs-h1: 26px; --fs-hello: 28px; --fs-kpi: 24px; --fs-total: 34px;
+  /* Высоты элементов управления: маленькая 36, обычная 44 (цель нажатия пальцем), большая 60 */
+  --h-sm: 36px; --h-md: 44px; --h-lg: 60px; --tap: 44px;
+  /* Скругления и отступы */
+  --r-xs: 7px; --r-sm: 10px; --r-md: 12px; --r-lg: 16px; --r-xl: 18px; --r-2xl: 22px; --r-pill: 999px;
+  --gap-xs: 6px; --gap-sm: 8px; --gap: 12px; --gap-md: 16px; --gap-lg: 24px;
 
-  /* -- Форма -- */
-  --radius-sm: 8px;
-  --radius-md: 14px;
-  --radius-lg: 20px;
-  --radius-xl: 26px;
-  --radius-pill: 100px;
-
-  /* -- Тени -- */
+  /* Псевдонимы для страниц до редизайна */
+  --paper: var(--bg);
+  --surface-2: var(--sunk);
+  --ink-secondary: var(--muted);
+  --ink-muted: var(--muted);
+  --border: var(--line);
+  --border-strong: var(--line-strong);
+  --success: var(--ok);     --success-bg: var(--ok-soft);
+  --danger: var(--bad);     --danger-bg: var(--bad-soft);
+  --warning: var(--warn);   --warning-bg: var(--warn-soft);
+  --brand-plum-dark: #3d1836; --brand-plum-deep: #2b1027;   /* фон бокового меню — тёмный в обеих темах */
+  /* Заливки цветных кнопок старого вида (белый текст на них) — одинаковые в обеих темах */
+  --fill-plum-a: #6d2c5e; --fill-plum-b: #3d1836;
+  --fill-accent-a: #b9783a; --fill-accent-b: #925d29;
+  --font-display: var(--f-head);
+  --font-body: var(--f-body);
+  --radius-sm: 8px; --radius-md: 14px; --radius-lg: 20px; --radius-xl: 26px; --radius-pill: 100px;
   --shadow-xs: 0 1px 2px rgba(36, 20, 34, 0.06);
   --shadow-sm: 0 2px 8px rgba(36, 20, 34, 0.07);
   --shadow-md: 0 8px 24px rgba(43, 16, 39, 0.10);
@@ -65,6 +123,15 @@
   --shadow-plum: 0 10px 26px rgba(109, 44, 94, 0.32);
   --shadow-accent: 0 10px 24px rgba(185, 120, 58, 0.30);
 }
+:root[data-theme="dark"], .theme-dark {
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, .35);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, .35);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, .45);
+  --shadow-lg: 0 18px 44px rgba(0, 0, 0, .55);
+  --shadow-plum: 0 10px 26px rgba(0, 0, 0, .4);
+  --shadow-accent: 0 10px 24px rgba(0, 0, 0, .4);
+}
+.theme-light, .theme-dark { background: var(--bg); color: var(--ink); }
 
 * { box-sizing: border-box; }
 
@@ -73,8 +140,8 @@ html, body {
   padding: 0;
   background: var(--paper);
   color: var(--ink);
-  font-family: var(--font-body);
-  font-size: 15px;
+  font-family: var(--f-body);
+  font-size: var(--fs-base);
   line-height: 1.5;
   font-variant-numeric: tabular-nums lining-nums;
   -webkit-font-smoothing: antialiased;
@@ -87,21 +154,21 @@ h1, h2, h3, h4 {
   color: var(--ink);
   letter-spacing: -0.01em;
 }
-h1 { font-size: 27px; }
-h2 { font-size: 20px; }
+h1 { font-size: var(--fs-h1); }
+h2 { font-size: var(--fs-h2); }
 h3 { font-size: 16px; font-weight: 600; }
 h3 svg { width: 17px; height: 17px; vertical-align: -3px; margin-right: 3px; color: var(--ink-secondary); }
 p { line-height: 1.6; }
 
-a { color: var(--brand-plum); text-decoration: none; }
+a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
 
 :focus-visible {
-  outline: 2px solid var(--brand-plum-mid);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
-::selection { background: var(--brand-plum-light); color: var(--brand-plum-dark); }
+::selection { background: var(--clients-soft); color: var(--ink); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
@@ -215,7 +282,7 @@ tr.just-added { animation: flashAdded 0.9s ease; }
   color: #d9c4d1; font-size: 11.5px; font-weight: 600; text-transform: uppercase;
   padding: 4px 9px; border-radius: var(--radius-pill); cursor: pointer;
 }
-.lang-switch button.active { background: var(--accent-dark); border-color: transparent; color: #fff; }   /* белый на --accent давал 3.6:1 */
+.lang-switch button.active { background: var(--fill-accent-b); border-color: transparent; color: #fff; }   /* белый на --accent давал 3.6:1 */
 .lang-switch button:hover:not(.active) { background: rgba(255,255,255,0.16); color: #fff; }
 
 /* Тот же переключатель на экране входа — там тёмного фона сайдбара нет */
@@ -304,7 +371,7 @@ tr.just-added { animation: flashAdded 0.9s ease; }
 .tile .tile-sub { font-size: 13px; color: var(--ink-secondary); margin-top: 2px; }
 
 .tile.tile-primary {
-  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-dark) 100%);
+  background: linear-gradient(135deg, var(--fill-accent-a) 0%, var(--fill-accent-b) 100%);
   border-color: transparent;
   box-shadow: var(--shadow-accent);
   grid-column: span 2;
@@ -567,13 +634,13 @@ input:focus, select:focus, textarea:focus {
 .btn:active { transform: translateY(1px); }
 .btn svg { width: 17px; height: 17px; }
 .btn-primary {
-  background: linear-gradient(135deg, var(--brand-plum) 0%, var(--brand-plum-dark) 100%);
+  background: linear-gradient(135deg, var(--fill-plum-a) 0%, var(--fill-plum-b) 100%);
   color: #fff;
   box-shadow: var(--shadow-plum);
 }
 .btn-primary:hover { filter: brightness(1.06); text-decoration: none; }
 .btn-accent {
-  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-dark) 100%);
+  background: linear-gradient(135deg, var(--fill-accent-a) 0%, var(--fill-accent-b) 100%);
   color: #fff;
   box-shadow: var(--shadow-accent);
 }
@@ -614,7 +681,8 @@ input:focus, select:focus, textarea:focus {
 
 /* ---------- Barcode preview ---------- */
 .barcode-box {
-  background: #fff;
+  background: var(--label-paper);
+  color: var(--label-ink);
   border: 1.5px dashed var(--border-strong);
   border-radius: var(--radius-md);
   padding: 18px 20px;
@@ -624,7 +692,7 @@ input:focus, select:focus, textarea:focus {
   gap: 6px;
 }
 .barcode-box svg { max-width: 100%; }
-.barcode-box .barcode-number { font-family: 'IBM Plex Sans', monospace; letter-spacing: 0.12em; font-size: 14px; color: var(--ink-secondary); }
+.barcode-box .barcode-number { font-family: 'IBM Plex Sans', monospace; letter-spacing: 0.12em; font-size: 14px; color: #3a3a3a; }
 
 /* ---------- Login ---------- */
 .login-screen {
@@ -749,13 +817,13 @@ svg:not([width]):not([height]) { width: 1.15em; height: 1.15em; flex-shrink: 0; 
 /* Цифры одинаковой ширины: суммы в столбцах таблиц выравниваются по разрядам, а не «прыгают». */
 table.data td, table.data th, .kpi-value, .money { font-variant-numeric: tabular-nums; }
 
-::selection { background: var(--brand-plum-light); color: var(--brand-plum-dark); }
+::selection { background: var(--clients-soft); color: var(--ink); }
 h1, h2 { text-wrap: balance; }
 
 /* Ссылка «Перейти к содержимому» для клавиатуры и экранных чтецов — видна только в фокусе. */
 .skip-link {
   position: absolute; left: 12px; top: -48px; z-index: 100;
-  background: var(--brand-plum-dark); color: #fff; padding: 10px 16px; border-radius: var(--radius-sm);
+  background: var(--fill-plum-b); color: #fff; padding: 10px 16px; border-radius: var(--radius-sm);
   font-weight: 600; text-decoration: none; transition: top 0.15s ease;
 }
 .skip-link:focus { top: 12px; }
@@ -1206,7 +1274,7 @@ h2.h3 { font-size: 16px; font-weight: 600; }
 }
 .quick-actions a:hover { background: var(--paper); text-decoration: none; }
 .quick-actions a svg { width: 19px; height: 19px; color: var(--brand-plum); flex: none; }
-.quick-actions a.qa-main { grid-column: 1 / -1; background: linear-gradient(135deg, var(--accent), var(--accent-dark)); color: #fff; border: 0; box-shadow: var(--shadow-accent); }
+.quick-actions a.qa-main { grid-column: 1 / -1; background: linear-gradient(135deg, var(--fill-accent-a), var(--fill-accent-b)); color: #fff; border: 0; box-shadow: var(--shadow-accent); }
 .quick-actions a.qa-main svg { color: #fff; }
 .mini-list { list-style: none; margin: 0; padding: 0; }
 .mini-list li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
@@ -1392,8 +1460,264 @@ table.data.stack-sm.is-stacked td .action-menu .menu a { display: flex; }
 .badge.grade-a { background: var(--success-bg); color: var(--success); }
 .badge.grade-b { background: var(--warning-bg); color: var(--warning); }
 .badge.grade-c { background: var(--danger-bg); color: var(--danger); }
-.badge.grade-d { background: var(--danger); color: #fff; }
+.badge.grade-d { background: var(--danger); color: var(--on-accent); }
 .pos-limit-warn { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--danger-bg); color: var(--danger); font-size: 13px; font-weight: 600; }
 .settings-shop { max-width: 560px; }
 
 .plan-docs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+
+/* =====================================================================
+   Компоненты дизайн-системы 2.0 (этап 7.1, макеты docs/mockups/stage7)
+   Префикс ui- — чтобы не задеть старые .btn / .chip / .card / .stepper страниц до редизайна (пункты 7.2–7.9
+   переводят страницы на эти компоненты по одной). Образец всех компонентов в обеих темах: /dev/ui (APP_DEBUG).
+   Цвет раздела — переменные --c / --c-soft: класс .c-sell, .c-clients, … или style="--c:…;--c-soft:…".
+   Поведение (степпер, выпадающий фильтр, панель справа) — assets/js/ui.js, через data-атрибуты.
+   ===================================================================== */
+:root, .theme-light { --track-off: #77848F; }
+:root[data-theme="dark"], .theme-dark { --track-off: #6A7884; }
+
+.c-home    { --c: var(--home);    --c-soft: var(--home-soft); }
+.c-sell    { --c: var(--sell);    --c-soft: var(--sell-soft); }
+.c-clients { --c: var(--clients); --c-soft: var(--clients-soft); }
+.c-goods   { --c: var(--goods);   --c-soft: var(--goods-soft); }
+.c-codes   { --c: var(--codes);   --c-soft: var(--codes-soft); }
+.c-cash    { --c: var(--cash);    --c-soft: var(--cash-soft); }
+.c-reports { --c: var(--reports); --c-soft: var(--reports-soft); }
+.c-ok      { --c: var(--ok);      --c-soft: var(--ok-soft); }
+.c-warn    { --c: var(--warn);    --c-soft: var(--warn-soft); }
+.c-bad     { --c: var(--bad);     --c-soft: var(--bad-soft); }
+
+.num, .money, .ui-kpi b { font-variant-numeric: tabular-nums; }
+
+/* ---- Заголовок страницы и карточка ---- */
+.ui-ph { display: flex; align-items: center; gap: var(--gap); flex-wrap: wrap; margin-bottom: var(--gap-md); }
+.ui-ph h1 { font: 800 var(--fs-h1)/1.2 var(--f-head); letter-spacing: -.01em; margin: 0 auto 0 0; }
+.ui-ph p { margin: 2px 0 0; color: var(--muted); flex-basis: 100%; }
+.ui-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px 18px; min-width: 0; }
+.ui-card__h { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.ui-card__h h2, .ui-card__h h3 { font: 700 var(--fs-h3)/1.3 var(--f-head); margin: 0 auto 0 0; }
+
+/* ---- Кнопка «значок + подпись»: три размера (36 / 44 / 60 px) ---- */
+.ui-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: var(--h-md); min-width: var(--h-md); padding: 0 16px; margin: 0;
+  border-radius: var(--r-md); border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink);
+  font: 700 14.5px/1 var(--f-head); white-space: nowrap; cursor: pointer; text-decoration: none;
+  transition: background .15s ease, border-color .15s ease, filter .15s ease, transform .1s ease;
+}
+.ui-btn:hover { background: var(--sunk); text-decoration: none; }
+.ui-btn:active { transform: translateY(1px); }
+.ui-btn svg { width: 20px; height: 20px; flex: none; }
+.ui-btn--sm { height: var(--h-sm); min-width: var(--h-sm); padding: 0 12px; gap: 6px; font-size: var(--fs-sm); border-radius: var(--r-sm); }
+.ui-btn--sm svg { width: 17px; height: 17px; }
+.ui-btn--lg { height: var(--h-lg); min-width: var(--h-lg); padding: 0 22px; gap: 10px; font-size: var(--fs-lg); border-radius: 14px; }
+.ui-btn--lg svg { width: 24px; height: 24px; }
+.ui-btn--block { display: flex; width: 100%; }
+.ui-btn--primary { background: var(--sell); border-color: var(--sell); color: var(--on-accent); }
+.ui-btn--accent  { background: var(--c, var(--sell)); border-color: var(--c, var(--sell)); color: var(--on-accent); }
+.ui-btn--dark    { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.ui-btn--danger  { background: var(--bad); border-color: var(--bad); color: var(--on-accent); }
+.ui-btn--primary:hover, .ui-btn--accent:hover, .ui-btn--dark:hover, .ui-btn--danger:hover { filter: brightness(1.08); }
+.ui-btn--primary:hover { background: var(--sell); }
+.ui-btn--accent:hover  { background: var(--c, var(--sell)); }
+.ui-btn--dark:hover    { background: var(--ink); }
+.ui-btn--danger:hover  { background: var(--bad); }
+.ui-btn--ghost { background: transparent; border-color: transparent; }
+.ui-btn--ghost:hover { background: var(--sunk); }
+.ui-btn--icon { padding: 0; width: var(--h-md); }
+.ui-btn--icon.ui-btn--sm { width: var(--h-sm); }
+.ui-btn--icon.ui-btn--lg { width: var(--h-lg); }
+.ui-btn kbd { background: transparent; color: inherit; border-color: currentColor; opacity: .8; }
+.ui-btn[disabled], .ui-btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; filter: none; transform: none; }
+@media (pointer: coarse) {
+  .ui-btn--sm { height: 40px; min-width: 40px; }
+  .ui-btn--icon.ui-btn--sm { width: 40px; }
+  .ui-btn kbd { display: none; }
+}
+
+/* ---- Плитка-действие (главная: «Продать», «Принять платёж», …) ---- */
+.ui-acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: var(--gap); }
+:where(.ui-act) { --c: var(--sell); --c-soft: var(--sell-soft); }   /* :where — класс раздела .c-* перекрывает */
+.ui-act {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 16px; min-height: 118px; min-width: 0;
+  border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); color: var(--ink);
+  font: inherit; text-align: left; text-decoration: none; cursor: pointer;
+  transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease;
+}
+.ui-act:hover { border-color: var(--c); box-shadow: var(--shadow); text-decoration: none; transform: translateY(-1px); }
+.ui-act__ico { width: 46px; height: 46px; border-radius: 13px; display: grid; place-items: center; background: var(--c-soft); color: var(--c); flex: none; }
+.ui-act__ico svg { width: 26px; height: 26px; }
+.ui-act b { font: 700 var(--fs-md)/1.25 var(--f-head); }
+.ui-act small { display: block; color: var(--muted); font-size: var(--fs-sm); margin-top: 2px; }
+.ui-act--big { grid-column: 1 / -1; flex-direction: row; align-items: center; background: var(--c); border-color: var(--c); color: var(--on-accent); }
+.ui-act--big:hover { border-color: var(--c); filter: brightness(1.06); }
+.ui-act--big .ui-act__ico { width: 58px; height: 58px; background: rgba(255, 255, 255, .18); color: var(--on-accent); }
+.ui-act--big b { font-size: 22px; }
+.ui-act--big small { color: inherit; }
+.ui-act--big kbd { margin-left: auto; background: rgba(255, 255, 255, .16); border-color: transparent; color: var(--on-accent); }
+/* Большая плитка — во весь ряд: «span 2» при одной колонке (телефон) создавал лишнюю узкую колонку */
+@media (pointer: coarse) { .ui-act kbd { display: none; } }
+
+/* ---- KPI-плитка: подпись, крупная цифра, пояснение; скрытая сумма — .ui-mask ---- */
+.ui-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: var(--gap); }
+.ui-kpi { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 14px 16px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); }
+.ui-kpi > span { color: var(--muted); font-size: var(--fs-sm); font-weight: 500; }
+.ui-kpi > b { font: 800 var(--fs-kpi)/1.2 var(--f-head); letter-spacing: -.01em; overflow-wrap: anywhere; }
+.ui-kpi > b em { font-style: normal; font-size: 14px; font-weight: 600; color: var(--muted); }
+.ui-kpi > small { color: var(--muted); font-size: 12.5px; }
+.ui-kpi > small.is-up { color: var(--ok); font-weight: 600; }
+.ui-kpi > small.is-down { color: var(--bad); font-weight: 600; }
+.ui-kpi--warn { background: var(--warn-soft); border-color: transparent; }
+.ui-kpi--warn > span, .ui-kpi--warn > b { color: var(--warn); }
+.ui-kpi--bad { background: var(--bad-soft); border-color: transparent; }
+.ui-kpi--bad > span, .ui-kpi--bad > b { color: var(--bad); }
+.ui-mask { display: inline-flex; align-items: center; gap: 8px; letter-spacing: .18em; color: var(--muted); }
+.ui-mask svg { width: 18px; height: 18px; flex: none; }
+
+/* ---- Чип статуса ---- */
+.ui-chip {
+  display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border: 0; border-radius: var(--r-pill);
+  background: var(--sunk); color: var(--muted); font: 600 var(--fs-sm)/1 var(--f-head); white-space: nowrap; text-decoration: none;
+}
+.ui-chip--ok   { background: var(--ok-soft);      color: var(--ok); }
+.ui-chip--warn { background: var(--warn-soft);    color: var(--warn); }
+.ui-chip--bad  { background: var(--bad-soft);     color: var(--bad); }
+.ui-chip--info { background: var(--clients-soft); color: var(--clients); }
+.ui-chip--sm { height: 24px; padding: 0 9px; gap: 5px; font-size: var(--fs-xs); }
+.ui-chip svg { width: 16px; height: 16px; flex: none; }
+a.ui-chip, button.ui-chip { cursor: pointer; }
+a.ui-chip:hover, button.ui-chip:hover { text-decoration: none; filter: brightness(.97); }
+.ui-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+/* Метка категории под названием товара */
+.ui-cat { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 6px; border-radius: var(--r-pill); background: var(--c-soft, var(--goods-soft)); color: var(--c, var(--goods)); font: 600 12.5px/1.2 var(--f-head); white-space: nowrap; }
+.ui-cat svg { width: 16px; height: 16px; flex: none; }
+
+/* ---- Выпадающий фильтр: <details class="ui-drop"><summary>Надёжность <small>любая</small></summary><div class="ui-drop__menu">…</div></details>
+   Открыт один; закрывается кликом вне, Escape (фокус — на заголовок) и после выбора (ui.js). .is-on — фильтр задан. ---- */
+.ui-drop { position: relative; display: inline-block; }
+.ui-drop > summary {
+  list-style: none; display: inline-flex; align-items: center; gap: 8px; height: 42px; padding: 0 12px;
+  border-radius: 11px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink);
+  font: 600 13.5px/1 var(--f-head); white-space: nowrap; cursor: pointer; user-select: none;
+}
+.ui-drop > summary::-webkit-details-marker { display: none; }
+.ui-drop > summary:hover { background: var(--sunk); }
+.ui-drop > summary small { color: var(--muted); font-size: inherit; font-weight: 500; }
+.ui-drop > summary svg { width: 18px; height: 18px; color: var(--muted); flex: none; }
+.ui-drop > summary .ui-drop__chev { transition: transform .15s ease; }
+.ui-drop[open] > summary .ui-drop__chev { transform: rotate(180deg); }
+.ui-drop.is-on > summary { border-color: var(--clients); background: var(--clients-soft); color: var(--clients); }
+.ui-drop.is-on > summary small, .ui-drop.is-on > summary svg { color: inherit; }
+.ui-drop__menu {
+  position: absolute; left: 0; top: calc(100% + 6px); z-index: 50; min-width: 220px; padding: 6px; display: grid; gap: 2px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-pop);
+}
+.ui-drop--right .ui-drop__menu { left: auto; right: 0; }
+.ui-drop__menu a, .ui-drop__menu button, .ui-drop__menu label {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; margin: 0; padding: 8px 12px; border: 0; border-radius: 10px;
+  background: none; color: var(--ink); font: 600 14px/1.2 var(--f-body); text-align: left; text-decoration: none; cursor: pointer;
+}
+.ui-drop__menu a:hover, .ui-drop__menu button:hover, .ui-drop__menu label:hover { background: var(--sunk); text-decoration: none; }
+.ui-drop__menu [aria-current="true"], .ui-drop__menu .is-on { background: var(--clients-soft); color: var(--clients); }
+.ui-drop__menu svg { width: 18px; height: 18px; flex: none; }
+@media (pointer: coarse) {
+  .ui-drop > summary { height: var(--tap); }
+  .ui-drop__menu a, .ui-drop__menu button, .ui-drop__menu label { min-height: var(--tap); }
+}
+
+/* ---- Сегмент со счётчиками: <nav class="ui-seg"><a aria-current="page">Все <i>48</i></a>…</nav> ---- */
+.ui-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; max-width: 100%; padding: 3px; border-radius: 11px; background: var(--sunk); border: 1px solid var(--line); }
+.ui-seg > a, .ui-seg > button {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 12px; margin: 0; border: 0; border-radius: 8px;
+  background: none; color: var(--muted); font: 600 13.5px/1.2 var(--f-head); white-space: nowrap; text-decoration: none; cursor: pointer;
+}
+.ui-seg > a:hover, .ui-seg > button:hover { color: var(--ink); text-decoration: none; }
+.ui-seg > [aria-current="page"], .ui-seg > [aria-pressed="true"], .ui-seg > .is-on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .1); }
+.ui-seg i { font-style: normal; min-width: 22px; padding: 1px 6px; border-radius: 6px; background: var(--line); color: var(--ink); font-size: var(--fs-xs); font-weight: 700; text-align: center; }
+.ui-seg i.is-bad { background: var(--bad-soft); color: var(--bad); }
+.ui-seg--scroll { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.ui-seg--scroll::-webkit-scrollbar { display: none; }
+@media (max-width: 900px), (pointer: coarse) { .ui-seg > a, .ui-seg > button { min-height: 40px; } }
+
+/* ---- Степпер −/+: <div class="ui-step" data-ui-step><button data-step="-1">−</button><input type="number"><button data-step="1">+</button></div> ---- */
+.ui-step { display: inline-flex; align-items: stretch; height: var(--h-md); border: 1px solid var(--line-strong); border-radius: 11px; overflow: hidden; background: var(--surface); }
+.ui-step > button { width: 40px; display: grid; place-items: center; padding: 0; margin: 0; border: 0; background: none; color: var(--ink); cursor: pointer; }
+.ui-step > button:hover:not([disabled]) { background: var(--sunk); }
+.ui-step > button[disabled] { color: var(--muted); opacity: .5; cursor: default; }
+.ui-step > button svg { width: 18px; height: 18px; }
+.ui-step > input, .ui-step > input[type=number] {
+  width: 52px; min-width: 0; height: auto; padding: 0 2px; border: 0; border-radius: 0; background: transparent; box-shadow: none;
+  color: var(--ink); font: 700 var(--fs-md)/1 var(--f-head); text-align: center; -moz-appearance: textfield; appearance: textfield;
+}
+.ui-step > input::-webkit-outer-spin-button, .ui-step > input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.ui-step > input:focus { box-shadow: inset 0 0 0 2px var(--focus); border: 0; }
+.ui-step--sm { height: var(--h-sm); }
+.ui-step--sm > button { width: 34px; }
+.ui-step--sm > input { width: 40px; font-size: 14.5px; }
+@media (pointer: coarse) { .ui-step { height: var(--tap); } .ui-step > button { width: 44px; } }
+
+/* ---- Переключатель: <label class="ui-switch"><input type="checkbox" role="switch"><span class="ui-switch__track"></span> Подпись</label> ---- */
+.ui-switch { position: relative; display: inline-flex; align-items: center; gap: 10px; min-height: 32px; margin: 0; color: var(--ink); font: 600 14px/1.3 var(--f-body); cursor: pointer; }
+.ui-switch > input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.ui-switch__track { position: relative; flex: none; width: 40px; height: 24px; border-radius: var(--r-pill); background: var(--track-off); transition: background .15s ease; }
+.ui-switch__track::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: left .15s ease; }
+.ui-switch > input:checked + .ui-switch__track { background: var(--c, var(--sell)); }
+.ui-switch > input:checked + .ui-switch__track::after { left: 19px; }
+.ui-switch > input:focus-visible + .ui-switch__track { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ui-switch > input:disabled + .ui-switch__track { opacity: .5; }
+.ui-switch--row { display: flex; padding: 9px 12px; border-radius: 11px; background: var(--sunk); }
+@media (pointer: coarse) { .ui-switch { min-height: var(--tap); } }
+
+/* ---- Переключатель темы «солнце / луна» (form → POST /settings/theme) ---- */
+.ui-mode { display: inline-flex; gap: 2px; margin: 0; padding: 3px; border-radius: var(--r-md); background: var(--sunk); border: 1px solid var(--line); }
+.ui-mode button { width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--muted); cursor: pointer; }
+.ui-mode button:hover { color: var(--ink); }
+.ui-mode button svg { width: 19px; height: 19px; }
+.ui-mode button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .14); }
+@media (pointer: coarse) { .ui-mode button { width: 44px; height: 44px; } }
+/* До нового каркаса (7.2) переключатель стоит в тёмном боковом меню рядом с языком */
+.sidebar .ui-mode { margin-top: 10px; background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .14); }
+.sidebar .ui-mode button { color: #e5d3df; }
+.sidebar .ui-mode button:hover { color: #fff; background: rgba(255, 255, 255, .1); }
+.sidebar .ui-mode button[aria-pressed="true"] { background: var(--fill-accent-b); color: #fff; box-shadow: none; }
+
+/* ---- Панель справа (drawer). На странице: <aside class="ui-panel"> — колонка справа. Выезжающая:
+   <div class="modal-backdrop ui-drawer-scrim" id="…" style="display:none"><div class="modal-box ui-drawer"><h2 id>…</h2><button class="modal-close">
+   — фокус, Tab, Escape даёт dialog.js; открыть — кнопка data-drawer-open="id" (ui.js). ---- */
+.ui-panel { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 18px; border-radius: var(--r-xl); background: var(--surface); border: 1px solid var(--line); }
+.modal-backdrop.ui-drawer-scrim { background: var(--scrim); padding: 0; justify-content: flex-end; align-items: stretch; overflow: hidden; }
+.modal-box.ui-drawer {
+  display: flex; flex-direction: column; gap: 14px; width: min(420px, 100%); max-width: none; height: 100%; margin: 0;
+  overflow-y: auto; overscroll-behavior: contain; padding: 22px; border-radius: var(--r-xl) 0 0 var(--r-xl); text-align: left;
+  background: var(--surface); color: var(--ink); box-shadow: var(--shadow-pop); animation: uiDrawerIn .22s cubic-bezier(.2, .7, .3, 1) both;
+}
+.modal-box.ui-drawer > h2 { margin: 0; padding-right: 48px; font: 800 var(--fs-h2)/1.25 var(--f-head); overflow-wrap: anywhere; }
+.modal-box.ui-drawer .modal-close { top: 16px; right: 16px; width: 40px; height: 40px; background: var(--sunk); color: var(--ink); }
+@keyframes uiDrawerIn { from { transform: translateX(28px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (max-width: 560px) { .modal-box.ui-drawer { width: 100%; border-radius: 0; } }
+
+/* ---- Ряды и стопки ---- */
+.ui-row { display: flex; align-items: center; gap: var(--gap); flex-wrap: wrap; }
+.ui-stack { display: flex; flex-direction: column; gap: var(--gap-md); min-width: 0; }
+
+/* ---- Образец /dev/ui ---- */
+.dev-ui .ui-ph { margin-bottom: var(--gap-lg); }
+.dev-ui__themes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(560px, 100%), 1fr)); gap: 20px; align-items: start; }
+.dev-ui__sheet { display: flex; flex-direction: column; gap: 22px; padding: 22px; border-radius: var(--r-xl); border: 1px solid var(--line); min-width: 0; }
+.dev-ui__sheet > h2 { display: flex; align-items: center; gap: 10px; margin: 0; font: 800 var(--fs-h2)/1.2 var(--f-head); }
+.dev-ui__sheet > h2 svg { width: 22px; height: 22px; }
+.dev-ui__sec { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.dev-ui__sec > h3 { margin: 0; color: var(--muted); font: 700 var(--fs-xs)/1.3 var(--f-head); text-transform: uppercase; letter-spacing: .05em; }
+.dev-ui__swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.dev-ui__sw { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: var(--r-md); background: var(--c-soft); color: var(--c); font: 700 var(--fs-sm)/1.2 var(--f-head); min-width: 0; }
+.dev-ui__sw > span { width: 26px; height: 26px; border-radius: 8px; background: var(--c); color: var(--on-accent); display: grid; place-items: center; flex: none; }
+.dev-ui__sw svg { width: 16px; height: 16px; }
+.dev-ui__type > * { margin: 0; }
+.dev-ui__type .t-h1 { font: 800 var(--fs-h1)/1.2 var(--f-head); }
+.dev-ui__type .t-h3 { font: 700 var(--fs-h3)/1.3 var(--f-head); }
+.dev-ui__type .t-body { font-size: var(--fs-base); }
+.dev-ui__type .t-small { font-size: var(--fs-sm); color: var(--muted); }
+.dev-ui__icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+.dev-ui__icons figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px; border-radius: var(--r-sm); background: var(--sunk); }
+.dev-ui__icons svg { width: 24px; height: 24px; }
+.dev-ui__icons figcaption { color: var(--muted); font-size: 11px; text-align: center; overflow-wrap: anywhere; }

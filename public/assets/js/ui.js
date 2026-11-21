@@ -265,4 +265,83 @@
         decorate(el);
         return el;
     };
+
+    // ---------- Дизайн-система 2.0 (этап 7.1): степпер, выпадающий фильтр, панель справа ----------
+    // Степпер: <div class="ui-step" data-ui-step><button data-step="-1">…<input type="number" min max>…<button data-step="1">
+    function stepSync(box) {
+        var input = box.querySelector('input');
+        if (!input) { return; }
+        var v = Number(input.value) || 0;
+        var min = input.min !== '' ? Number(input.min) : -Infinity;
+        var max = input.max !== '' ? Number(input.max) : Infinity;
+        Array.prototype.forEach.call(box.querySelectorAll('button[data-step]'), function (b) {
+            var d = Number(b.getAttribute('data-step'));
+            b.disabled = d < 0 ? v <= min : v >= max;
+        });
+    }
+    document.addEventListener('click', function (e) {
+        var b = e.target.closest ? e.target.closest('[data-ui-step] button[data-step]') : null;
+        if (!b) { return; }
+        var box = b.closest('[data-ui-step]');
+        var input = box.querySelector('input');
+        if (!input) { return; }
+        var step = Number(input.step) > 0 ? Number(input.step) : 1;
+        var v = (Number(input.value) || 0) + Number(b.getAttribute('data-step')) * step;
+        if (input.min !== '') { v = Math.max(Number(input.min), v); }
+        if (input.max !== '') { v = Math.min(Number(input.max), v); }
+        input.value = String(v);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        stepSync(box);
+    });
+    document.addEventListener('input', function (e) {
+        var box = e.target.closest ? e.target.closest('[data-ui-step]') : null;
+        if (box) { stepSync(box); }
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-ui-step]'), stepSync);
+
+    // Выпадающий фильтр <details class="ui-drop">: открыт один; клик вне и Escape закрывают; выбор пункта — тоже.
+    function closeDrops(except) {
+        Array.prototype.forEach.call(document.querySelectorAll('details.ui-drop[open]'), function (d) {
+            if (d !== except) { d.open = false; }
+        });
+    }
+    document.addEventListener('toggle', function (e) {
+        var d = e.target;
+        if (d && d.classList && d.classList.contains('ui-drop') && d.open) { closeDrops(d); }
+    }, true);
+    document.addEventListener('click', function (e) {
+        var inside = e.target.closest ? e.target.closest('details.ui-drop') : null;
+        closeDrops(inside);
+        if (inside && e.target.closest('.ui-drop__menu a, .ui-drop__menu button')) { inside.open = false; }
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Escape') { return; }
+        var open = document.querySelector('details.ui-drop[open]');
+        if (open) {
+            open.open = false;
+            var s = open.querySelector('summary');
+            if (s) { s.focus(); }
+        }
+    });
+
+    // Панель справа: кнопка data-drawer-open="id" открывает .ui-drawer-scrim; «×» и щелчок по подложке закрывают
+    // (Escape, фокус и ловушку Tab даёт dialog.js — он нажимает «×»).
+    document.addEventListener('click', function (e) {
+        var opener = e.target.closest ? e.target.closest('[data-drawer-open]') : null;
+        if (opener) {
+            var d = document.getElementById(opener.getAttribute('data-drawer-open'));
+            if (d) { d.style.display = 'flex'; opener.setAttribute('aria-expanded', 'true'); }
+            return;
+        }
+        var scrim = e.target.classList && e.target.classList.contains('ui-drawer-scrim') ? e.target : null;
+        var close = e.target.closest ? e.target.closest('.ui-drawer-scrim .modal-close') : null;
+        var box = scrim || (close && close.closest('.ui-drawer-scrim'));
+        if (box) {
+            box.style.display = 'none';
+            Array.prototype.forEach.call(document.querySelectorAll('[data-drawer-open="' + box.id + '"]'), function (o) {
+                o.setAttribute('aria-expanded', 'false');
+            });
+        }
+    });
 })();

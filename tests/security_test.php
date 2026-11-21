@@ -825,6 +825,60 @@ foreach (glob($uploadsTmp . '/brand/*') ?: [] as $f) {
 @rmdir($uploadsTmp);
 
 // =====================================================================================================
+echo "\n== Этап 7.1: тема оформления, режим разработки, печать всегда светлая\n";
+$themeCol = rows($db, "SELECT COLUMN_TYPE, COLUMN_DEFAULT, IS_NULLABLE FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'theme'")[0] ?? [];
+check('users.theme — ENUM(light, dark), NOT NULL, по умолчанию light',
+    ($themeCol['COLUMN_TYPE'] ?? '') === "enum('light','dark')" && trim((string) ($themeCol['COLUMN_DEFAULT'] ?? ''), "'") === 'light'
+    && ($themeCol['IS_NULLABLE'] ?? '') === 'NO', $themeCol);
+$db->prepare("INSERT INTO users (branch_id, full_name, username, password_hash, role) VALUES (1, 'Тема', 'theme_new', 'x', 'cashier')")->execute();
+check('новый пользователь получает светлую тему', val($db, "SELECT theme FROM users WHERE username = 'theme_new'") === 'light');
+$db->exec("DELETE FROM users WHERE username = 'theme_new'");
+$normOk = Auth::normalizeTheme('dark') === 'dark';
+foreach (['light', 'DARK', ' dark', 'system', '', null, 1, true, ['dark'], 'auto'] as $v) {
+    $normOk = $normOk && Auth::normalizeTheme($v) === 'light';
+}
+check("Auth::normalizeTheme: только 'dark' → dark, всё остальное → light", $normOk);
+$savedSession = $_SESSION ?? [];
+$_SESSION = ['theme' => 'dark'];
+check('Auth::theme() без входа — светлая (даже если в сеансе dark)', Auth::theme() === 'light');
+$_SESSION = ['user_id' => 1, 'theme' => 'dark'];
+check('Auth::theme() у вошедшего с dark — dark', Auth::theme() === 'dark');
+$_SESSION = ['user_id' => 1, 'theme' => 'evil"><script>'];
+check('Auth::theme() с мусором в сеансе — light', Auth::theme() === 'light');
+$_SESSION = $savedSession;
+
+$prevDebug = getenv('APP_DEBUG');
+putenv('APP_DEBUG=0');
+check('Config::debug() при APP_DEBUG=0 — выключен', App\Core\Config::debug() === false);
+putenv('APP_DEBUG=1');
+check('Config::debug() при APP_DEBUG=1 — включён', App\Core\Config::debug() === true);
+putenv('APP_DEBUG=0');
+ob_start();
+@(new App\Controllers\DevController())->ui();        // http_response_code() в CLI после вывода — только предупреждение
+$devOut = (string) ob_get_clean();
+check('DevController::ui при выключенном debug — страница 404, образца компонентов нет',
+    str_contains($devOut, I18n::t('errors.not_found')) && !str_contains($devOut, 'dev-ui__sheet'), mb_substr($devOut, 0, 200));
+$prevDebug === false ? putenv('APP_DEBUG') : putenv('APP_DEBUG=' . $prevDebug);
+$cfgInstaller = (string) @file_get_contents(dirname(__DIR__) . '/config/config.example.php');
+check('в образце настроек установщика нет app_debug', !str_contains($cfgInstaller, "'app_debug'") || str_contains($cfgInstaller, "'app_debug' => false"));
+
+$css = (string) file_get_contents(dirname(__DIR__) . '/public/assets/css/app.css');
+check('app.css не следует теме Windows (нет @media prefers-color-scheme)', !str_contains((string) preg_replace('#/\*.*?\*/#s', '', $css), 'prefers-color-scheme'));
+check('app.css: тёмная палитра только по [data-theme="dark"]', str_contains($css, '[data-theme="dark"]'));
+$printViews = ['sales/receipt', 'sales/contract', 'sales/schedule', 'cash/report', 'products/barcode_label', 'auth/login', 'auth/setup'];
+$withTheme = [];
+foreach ($printViews as $pv) {
+    $f = dirname(__DIR__) . '/app/Views/' . $pv . '.php';
+    if (!is_file($f)) {
+        $withTheme[] = $pv . ' (нет файла)';
+    } elseif (str_contains((string) file_get_contents($f), 'data-theme')) {
+        $withTheme[] = $pv;
+    }
+}
+check('печатные шаблоны, вход и мастер — без data-theme (всегда светлые)', $withTheme === [], $withTheme);
+
+// =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {
     @unlink($f);
 }

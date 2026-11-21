@@ -26,7 +26,7 @@ for p in /dashboard /dashboard/overview "/dashboard/chart-data?period=month" /cl
          /products /products/create /products/1/edit /products/1/receive /products/1/barcode "/products/search?q=a" \
          /categories /sales /sales/create /sales/1/receipt /sales/1/return /returns /debts "/debts?status=overdue" \
          "/debts?status=paid" /reports "/reports/export.csv" /settings "/clients/search?q=a" /settings/activity \
-         "/settings/activity?action=login&page=2" "/settings?tab=backup" /cash "/settings?tab=shop" /debts/mass "/debts/mass?group=week" /broadcast; do
+         "/settings/activity?action=login&page=2" "/settings?tab=backup" /cash "/settings?tab=shop" /debts/mass "/debts/mass?group=week" /broadcast /dev/ui; do
   body="$(curl -s -b "$JAR" -c "$JAR" -w '\n%{http_code}' "$BASE$p")"
   code="${body##*$'\n'}"
   if [ "$code" != "200" ]; then bad "$p → $code"; continue; fi
@@ -320,6 +320,37 @@ curl -s -b "$JAR" "$BASE/sales/1/receipt" | grep -q "class=\"receipt-logo\"" && 
 if [ -n "$OLD_LOGO" ]; then sql "UPDATE app_settings SET setting_value='$OLD_LOGO' WHERE setting_key='shop_logo'"; else sql "DELETE FROM app_settings WHERE setting_key='shop_logo'"; fi
 case "$NEW_LOGO" in /uploads/brand/logo_*.png) docker compose exec -T app rm -f "public$NEW_LOGO";; esac
 rm -rf "$LOGO_TMP"
+
+echo "== Тема: светлая по умолчанию, тёмная — только выбором, печать всегда светлая (этап 7.1)"
+qsql "UPDATE users SET theme='light' WHERE username='$USER_LOGIN'"
+html_theme() { curl -s -b "$JAR" -c "$JAR" "$BASE$1" | grep -o '<html[^>]*>' | head -1; }
+case "$(html_theme /dashboard)" in *data-theme*) bad "новый вход: тема не светлая";; *) ok "по умолчанию светлая (нет data-theme)";; esac
+grep -q "@media[^{]*prefers-color-scheme" public/assets/css/app.css && bad "app.css смотрит на тему Windows (prefers-color-scheme)" || ok "app.css не смотрит на тему Windows"
+code=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" --data-urlencode "theme=dark" "$BASE/settings/theme")
+[ "$(qsql "SELECT theme FROM users WHERE username='$USER_LOGIN'")" = "light" ] && ok "без CSRF тема не меняется ($code)" || bad "тема сменилась без CSRF"
+TOKEN="$(csrf /dashboard)"
+# MSYS2_ARG_CONV_EXCL: Git Bash иначе превращает «redirect=/clients» в путь Windows (C:/Program Files/Git/clients).
+loc=$(MSYS2_ARG_CONV_EXCL="redirect=" curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$TOKEN" \
+  --data-urlencode "theme=dark" --data-urlencode "redirect=/clients" "$BASE/settings/theme")
+case "$loc" in 302*"/clients") ok "тёмная выбрана → обратно на /clients";; *) bad "смена темы: $loc";; esac
+[ "$(qsql "SELECT theme FROM users WHERE username='$USER_LOGIN'")" = "dark" ] && ok "выбор сохранён в users.theme" || bad "users.theme не dark"
+case "$(html_theme /dashboard)" in *'data-theme="dark"'*) ok "страницы программы — тёмные";; *) bad "нет data-theme=dark на главной";; esac
+for p in /sales/1/receipt /products/1/barcode; do
+  case "$(html_theme "$p")" in *data-theme*) bad "печатная $p стала тёмной";; *) ok "печатная $p — светлая";; esac
+done
+case "$(curl -s "$BASE/login" | grep -o '<html[^>]*>' | head -1)" in *data-theme*) bad "вход не светлый";; *) ok "страница входа — светлая";; esac
+TOKEN="$(csrf /dashboard)"
+loc=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$TOKEN" \
+  --data-urlencode "theme=auto" --data-urlencode "redirect=//evil.example/x" "$BASE/settings/theme")
+[ "$(qsql "SELECT theme FROM users WHERE username='$USER_LOGIN'")" = "light" ] && ok "непонятное значение темы → светлая" || bad "theme=auto не стало light"
+case "$loc" in */dashboard) ok "чужой адрес возврата не принят → /dashboard";; *) bad "открытый редирект: $loc";; esac
+code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/dev/ui")
+[ "$code" != "200" ] && ok "/dev/ui без входа не открывается ($code)" || bad "/dev/ui открыт без входа"
+page="$(curl -s -b "$JAR" "$BASE/dev/ui")"
+grep -q 'theme-light' <<<"$page" && grep -q 'theme-dark' <<<"$page" && grep -q 'data-ui-step' <<<"$page" && grep -q 'ui-drawer' <<<"$page" \
+  && ok "/dev/ui (APP_DEBUG): обе темы, степпер, панель справа" || bad "/dev/ui: нет образца компонентов"
+code=$(docker compose exec -T -e APP_DEBUG=0 app php -r 'require "app/autoload.php"; echo App\Core\Config::debug() ? "on" : "off";')
+[ "$code" = "off" ] && ok "APP_DEBUG=0 выключает режим разработки" || bad "APP_DEBUG=0: $code"
 
 echo "== Уборка: тестовая продажа и смена не остаются в базе"
 # Иначе каждый прогон оставлял в демо-базе чек, возврат и закрытую смену (этап 5.6). QARZ_SMOKE_KEEP=1 — оставить.

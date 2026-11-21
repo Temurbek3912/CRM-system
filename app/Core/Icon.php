@@ -49,6 +49,25 @@ class Icon
         'more' => '<circle cx="5.5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18.5" cy="12" r="1.3" fill="currentColor"/>',
         'clock' => '<circle cx="12" cy="12" r="8.3"/><path d="M12 7.5V12l3 2"/>',
         'cash' => '<rect x="2.8" y="6.2" width="18.4" height="11.6" rx="1.8"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/>',
+        // Этап 7.1 (дизайн-система 2.0): скрытие сумм, роли, сеть и доступ с телефона, склад, тема, элементы управления.
+        'eye-off' => '<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.5 0 9.2 7 9.2 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.9 8.4 2.8 12 2.8 12S6 18 12 18a9.6 9.6 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+        'crown' => '<path d="M3.5 8.2 7.8 12 12 5.2 16.2 12l4.3-3.8L18.6 19H5.4L3.5 8.2Z"/>',
+        'badge' => '<rect x="5" y="3.2" width="14" height="17.6" rx="2"/><circle cx="12" cy="10" r="2.8"/><path d="M8.6 16.8c.6-1.7 1.9-2.5 3.4-2.5s2.8.8 3.4 2.5"/>',
+        'wifi' => '<path d="M2.5 8.8a14.5 14.5 0 0 1 19 0M5.3 12.2a10 10 0 0 1 13.4 0M8.4 15.5a5.4 5.4 0 0 1 7.2 0"/><circle cx="12" cy="19" r=".9" fill="currentColor"/>',
+        'qr' => '<rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><path d="M14 14h2.6v2.6H14zM18 18h2.5v2.5H18zM14 18.5v2M18 14h2.5"/>',
+        'truck' => '<path d="M3 6.5h11v9.5H3zM14 9.5h3.8l3.2 3.2v3.3h-7"/><circle cx="7" cy="17.8" r="1.7"/><circle cx="17" cy="17.8" r="1.7"/>',
+        'sun' => '<circle cx="12" cy="12" r="3.8"/><path d="M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.5 5.5l1.4 1.4M17.1 17.1l1.4 1.4M5.5 18.5l1.4-1.4M17.1 6.9l1.4-1.4"/>',
+        'moon' => '<path d="M19.8 14.6A8 8 0 0 1 9.4 4.2a8 8 0 1 0 10.4 10.4Z"/>',
+        'minus' => '<path d="M5 12h14"/>',
+        'chevron-down' => '<path d="M6 9.5 12 15.5 18 9.5"/>',
+        'filter' => '<path d="M3.5 5h17l-6.6 7.6v5.6l-3.8 1.8v-7.4L3.5 5Z"/>',
+        'scan' => '<path d="M3.5 8V5.5a2 2 0 0 1 2-2H8M16 3.5h2.5a2 2 0 0 1 2 2V8M20.5 16v2.5a2 2 0 0 1-2 2H16M8 20.5H5.5a2 2 0 0 1-2-2V16M7 12h10"/>',
+        'lock' => '<rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',
+        'shield' => '<path d="M12 3.2 19.5 6v5.6c0 4.4-3.2 7.8-7.5 9.2-4.3-1.4-7.5-4.8-7.5-9.2V6L12 3.2Z"/><path d="m8.8 12 2.3 2.3 4.2-4.6"/>',
+        'user' => '<circle cx="12" cy="8.2" r="3.8"/><path d="M4.6 20.2c.8-3.8 3.8-5.8 7.4-5.8s6.6 2 7.4 5.8"/>',
+        'grid' => '<rect x="4" y="4" width="6.8" height="6.8" rx="1.5"/><rect x="13.2" y="4" width="6.8" height="6.8" rx="1.5"/><rect x="4" y="13.2" width="6.8" height="6.8" rx="1.5"/><rect x="13.2" y="13.2" width="6.8" height="6.8" rx="1.5"/>',
+        'list' => '<path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.8" cy="6.5" r=".9" fill="currentColor"/><circle cx="4.8" cy="12" r=".9" fill="currentColor"/><circle cx="4.8" cy="17.5" r=".9" fill="currentColor"/>',
+        'store' => '<path d="M3.5 20.5V9.2L12 3.5l8.5 5.7v11.3"/><path d="M7.5 20.5v-7h9v7M7.5 17h9"/>',
     ];
 
     public static function svg(string $name, string $class = '', float $strokeWidth = 0): string
