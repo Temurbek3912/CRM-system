@@ -22,6 +22,7 @@ class ClientController
     public function index(): void
     {
         Auth::requireLogin();
+        \App\Core\Privacy::zone();   // режим скрытности (этап 7.3)
         $db = Database::connection();
         $q = trim($_GET['q'] ?? '');
 

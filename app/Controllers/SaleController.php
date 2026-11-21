@@ -22,6 +22,7 @@ class SaleController
     public function index(): void
     {
         Auth::requireLogin();
+        \App\Core\Privacy::zone();   // режим скрытности (этап 7.3)
         $db = Database::connection();
 
         $stmt = $db->prepare(
@@ -96,6 +97,8 @@ class SaleController
         }
 
         $saleId = $result['sale_id'];
+        // Главная после продажи снова скрыта (этап 7.3): у кассы стоит покупатель.
+        \App\Core\Privacy::hide();
         FormOnce::remember('/sales/' . $saleId . '/receipt');
         Activity::log('create', 'sale', $saleId, "total={$result['total']}, type={$result['type']}, credit={$result['credit']}");
         $branchId = (int) Auth::branchId();

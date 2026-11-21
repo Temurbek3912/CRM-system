@@ -14,12 +14,20 @@ trap 'rm -f "$JAR"' EXIT
 ok()   { echo "  [OK]  $*"; }
 bad()  { echo "  [FAIL] $*"; FAIL=1; }
 csrf() { curl -s -b "$JAR" -c "$JAR" "$BASE$1" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//'; }
+qsql0() { docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "$1" 2>/dev/null | tr -d '\r'; }
+# Режим скрытности (этап 7.3): после входа суммы скрыты — проверки страниц с суммами сначала нажимают «Показать».
+show_amounts() {
+  local jar="$1" t
+  t="$(curl -s -b "$jar" -c "$jar" "$BASE/dashboard" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')"
+  MSYS2_ARG_CONV_EXCL="redirect=" curl -s -o /dev/null -b "$jar" -c "$jar" --data-urlencode "_csrf=$t" --data-urlencode "redirect=/dashboard" "$BASE/privacy/show"
+}
 
 echo "== Вход"
 TOKEN="$(csrf /login)"
 code=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JAR" \
   --data-urlencode "_csrf=$TOKEN" --data-urlencode "username=$USER_LOGIN" --data-urlencode "password=$USER_PASS" "$BASE/login")
 case "$code" in *dashboard*) ok "вход: $code";; *) bad "вход: $code";; esac
+show_amounts "$JAR"
 
 echo "== Страницы"
 for p in /dashboard /reports/income "/dashboard/chart-data?period=month" /clients /clients/1 /clients/create /clients/1/edit \
@@ -177,6 +185,87 @@ logs="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT C
 grep -q 'Права сотрудника изменены' <<<"$(curl -s -b "$JAR" "$BASE/settings/activity")" && ok "журнал показывает «Права сотрудника изменены»" || bad "в журнале нет подписи изменения прав"
 docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -e "DELETE FROM activity_log WHERE id > $LOG_FROM AND action='permissions_change'" 2>/dev/null
 
+echo "== Главная и режим скрытности (этап 7.3)"
+PRIV_LOG_FROM="$(qsql0 "SELECT COALESCE(MAX(id),0) FROM activity_log")"
+# Свежий вход владельца: главная скрыта, даже если в другом сеансе суммы показаны.
+OJAR="$(mktemp)"
+t="$(curl -s -b "$OJAR" -c "$OJAR" "$BASE/login" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')"
+curl -s -o /dev/null -b "$OJAR" -c "$OJAR" --data-urlencode "_csrf=$t" --data-urlencode "username=$USER_LOGIN" --data-urlencode "password=$USER_PASS" "$BASE/login"
+page="$(curl -s -b "$OJAR" "$BASE/dashboard")"
+main="$(sed -n '/<main/,/<\/main>/p' <<<"$page")"
+grep -q 'data-amounts="hidden"' <<<"$page" && grep -q 'class="ui-veil' <<<"$main" && ! grep -q 'class="home-row"\|data-pay-plan' <<<"$main" \
+  && ! grep -qE '[0-9]{1,3}( [0-9]{3})+' <<<"$main" && ok "после входа главная скрыта: «• • •», панель «Суммы и долги скрыты», ни сумм, ни должников" || bad "после входа главная не скрыта"
+n=$(grep -o 'class="ui-act[ "]' <<<"$main" | wc -l)
+[ "$n" = "5" ] && ok "5 плиток действий на месте и в скрытом режиме" || bad "плиток действий: $n (ожидалось 5)"
+show_amounts "$OJAR"
+page="$(curl -s -b "$OJAR" "$BASE/dashboard")"
+grep -q 'data-amounts="shown"' <<<"$page" && grep -q 'class="home-row"' <<<"$page" && grep -q 'id="dueTab-late"' <<<"$page" && grep -q 'action="/privacy/hide"' <<<"$page" \
+  && ok "«Показать»: суммы, «Кто должен заплатить» (Сегодня / Просрочили / На неделе), кнопка «Скрыть»" || bad "после «Показать» главная не открылась"
+ids="$(sed -n '/id="duePanel-late"/,/id="duePanel-week"/p' <<<"$page" | grep -o 'href="/clients/[0-9]*"><b>' | sort)"
+[ -n "$ids" ] && [ "$(uniq -d <<<"$ids" | wc -l)" = "0" ] && ok "«Просрочили»: одна строка на клиента ($(wc -l <<<"$ids") клиентов)" || bad "в «Просрочили» клиент повторяется или пусто"
+grep -q 'data-amounts="shown"' <<<"$(curl -s -b "$OJAR" "$BASE/cash")" && ok "состояние в сеансе: другая страница тоже показана" || bad "показ не сохранился в сеансе"
+t="$(curl -s -b "$OJAR" "$BASE/dashboard" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')"
+MSYS2_ARG_CONV_EXCL="redirect=" curl -s -o /dev/null -b "$OJAR" -c "$OJAR" --data-urlencode "_csrf=$t" --data-urlencode "redirect=/dashboard" "$BASE/privacy/hide"
+page="$(curl -s -b "$OJAR" "$BASE/clients/debts")"
+grep -q 'data-amounts="hidden"' <<<"$page" && grep -q 'class="ui-veil' <<<"$page" && ! grep -q 'data-pay-plan' <<<"$page" && ok "«Скрыть»: «Долги» тоже скрыты (списка нет в HTML)" || bad "«Долги» не скрыты"
+for p in /cash /reports /reports/income /reports/sales /reports/returns; do
+  m="$(sed -n '/<main/,/<\/main>/p' <<<"$(curl -s -b "$OJAR" "$BASE$p")")"
+  grep -qE '[0-9]{1,3}( [0-9]{3})+' <<<"$m" && bad "скрыто, но на $p есть суммы" || ok "скрыто: на $p сумм нет"
+done
+res=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$OJAR" "$BASE/reports/export.csv")
+[ "$res" = "302 $BASE/reports" ] && ok "выгрузка CSV при скрытых суммах → назад в «Отчёты»" || bad "export.csv при скрытии: $res"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b "$OJAR" "$BASE/dashboard/chart-data?period=week")" = "403" ] && ok "данные графика при скрытии → 403" || bad "chart-data при скрытии отдаётся"
+code=$(curl -s -o /dev/null -w '%{http_code}' -b "$OJAR" "$BASE/privacy/show")
+{ [ "$code" = "404" ] || [ "$code" = "405" ]; } && ok "GET /privacy/show не показывает суммы ($code)" || bad "GET /privacy/show → $code"
+code=$(curl -s -o /dev/null -w '%{http_code}' -b "$OJAR" --data-urlencode "_csrf=bad" "$BASE/privacy/show")
+grep -q 'data-amounts="hidden"' <<<"$(curl -s -b "$OJAR" "$BASE/dashboard")" && ok "POST /privacy/show без верного CSRF не показывает ($code)" || bad "показ без CSRF"
+rm -f "$OJAR"
+# Настройка «Скрытие сумм» — только владелец; «только по паролю владельца» и право «Видеть суммы без PIN».
+page="$(curl -s -b "$JAR" "$BASE/settings?tab=privacy")"
+grep -q 'action="/settings/privacy"' <<<"$page" && grep -q 'name="autohide" value="2" checked' <<<"$page" && ! grep -q 'name="require_pin" value="1" checked' <<<"$page" \
+  && ok "«Настройки» → «Скрытие сумм»: по умолчанию 2 мин, пароль владельца выкл." || bad "нет вкладки «Скрытие сумм» или не те значения по умолчанию"
+[ "$(cash_code POST /settings/privacy)" = "403" ] && ok "кассир POST /settings/privacy → 403" || bad "кассир меняет настройку скрытия"
+t="$(csrf /settings)"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$t" --data-urlencode "autohide=5" --data-urlencode "require_pin=1" "$BASE/settings/privacy"
+[ "$(qsql0 "SELECT GROUP_CONCAT(setting_value ORDER BY setting_key) FROM app_settings WHERE setting_key IN ('privacy_autohide_minutes','privacy_require_pin')")" = "5,1" ] \
+  && ok "владелец включил «только по паролю владельца» и 5 мин" || bad "настройка скрытия не сохранилась"
+cash_show() {
+  local t; t="$(curl -s -b "$CJAR" -c "$CJAR" "$BASE/dashboard" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')"
+  if [ -n "${1:-}" ]; then
+    MSYS2_ARG_CONV_EXCL="redirect=" curl -s -o /dev/null -b "$CJAR" -c "$CJAR" --data-urlencode "_csrf=$t" --data-urlencode "redirect=/dashboard" --data-urlencode "pin=$1" "$BASE/privacy/show"
+  else
+    MSYS2_ARG_CONV_EXCL="redirect=" curl -s -o /dev/null -b "$CJAR" -c "$CJAR" --data-urlencode "_csrf=$t" --data-urlencode "redirect=/dashboard" "$BASE/privacy/show"
+  fi
+  curl -s -b "$CJAR" "$BASE/dashboard" | grep -o 'data-amounts="[a-z]*"'
+}
+cash_hide() {
+  local t; t="$(curl -s -b "$CJAR" -c "$CJAR" "$BASE/dashboard" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')"
+  curl -s -o /dev/null -b "$CJAR" -c "$CJAR" --data-urlencode "_csrf=$t" "$BASE/privacy/hide"
+}
+cash_hide
+grep -q 'data-pin-open="privacyPin"' <<<"$(curl -s -b "$CJAR" "$BASE/dashboard")" && ok "кассиру «Показать» открывает окно «Пароль владельца»" || bad "у кассира нет окна пароля владельца"
+[ "$(cash_show)" = 'data-amounts="hidden"' ] && ok "кассир без пароля владельца — суммы не показываются" || bad "кассир показал суммы без пароля"
+[ "$(cash_show "$CASH_PASS")" = 'data-amounts="hidden"' ] && ok "свой пароль кассира не подходит" || bad "пароль кассира открыл суммы"
+[ "$(cash_show "$USER_PASS")" = 'data-amounts="shown"' ] && ok "пароль владельца — суммы показаны" || bad "пароль владельца не подошёл"
+cash_hide
+# shellcheck disable=SC2086
+setperms $DEFAULT_PERMS hide.show_without_pin >/dev/null
+[ "$(cash_show)" = 'data-amounts="shown"' ] && ok "выдали «Видеть суммы без PIN владельца» — кассир показывает без пароля" || bad "право hide.show_without_pin не действует"
+cash_hide
+# shellcheck disable=SC2086
+setperms $DEFAULT_PERMS >/dev/null
+[ "$(cash_show)" = 'data-amounts="hidden"' ] && ok "отобрали право — снова нужен пароль владельца" || bad "после отзыва права кассир показывает без пароля"
+t="$(csrf /settings)"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$t" --data-urlencode "autohide=2" "$BASE/settings/privacy"
+[ "$(cash_show)" = 'data-amounts="shown"' ] && ok "«только по паролю» выключили — кассир показывает сам" || bad "кассир не показывает при выключенной настройке"
+cash_hide
+qsql0 "DELETE FROM app_settings WHERE setting_key IN ('privacy_autohide_minutes','privacy_require_pin')"
+t="$(csrf /settings)"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$t" --data-urlencode "preset=cashier" --data-urlencode "base_role=cashier" --data-urlencode "reset=1" "$BASE/settings/users/$CASH_ID/permissions"
+qsql0 "DELETE FROM activity_log WHERE id > $PRIV_LOG_FROM AND (action IN ('permissions_change','login','logout') OR (action='update' AND details LIKE 'privacy_%'))"
+[ "$(qsql0 "SELECT COUNT(*) FROM app_settings WHERE setting_key LIKE 'privacy_%'")" = "0" ] && [ "$(qsql0 "SELECT COUNT(*) FROM user_permissions WHERE user_id=$CASH_ID")" = "0" ] \
+  && ok "уборка: настройки скрытия и права кассира — как были" || bad "после блока 7.3 остались следы"
+
 echo "== Фото клиентов только после входа (этап 5.5)"
 qsql() { docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "$1" 2>/dev/null | tr -d '\r'; }
 PHOTO="$(qsql "SELECT photo FROM clients WHERE photo LIKE '/uploads/clients/%' AND branch_id=1 ORDER BY id LIMIT 1")"
@@ -262,6 +351,7 @@ fi
 if [ -n "$SALE_ID" ]; then
   PLAN_ID="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT id FROM installment_plans WHERE sale_id=$SALE_ID" 2>/dev/null | tr -d '\r')"
   echo "== Платёж 10 000 по плану №$PLAN_ID"
+  show_amounts "$JAR"   # после продажи главная и «Долги» снова скрыты (этап 7.3)
   page="$(curl -s -b "$JAR" -c "$JAR" "$BASE/clients/debts")"
   TOKEN="$(grep -o 'name="_csrf" value="[^"]*"' <<<"$page" | head -1 | sed 's/.*value="//;s/"$//')"
   ONCE="$(grep -o 'name="_once" value="[^"]*"' <<<"$page" | head -1 | sed 's/.*value="//;s/"$//')"

@@ -49,6 +49,10 @@ $shift = Auth::check() ? (new \App\Services\ShiftService(\App\Core\Database::con
 $shiftTime = $shift !== null ? date('H:i', strtotime((string) $shift['opened_at'])) : '';
 $shiftText = $shift !== null ? t('shell.shift_open', ['time' => $shiftTime]) : t('shell.shift_closed');
 
+// Режим скрытности (этап 7.3): показаны ли суммы и нужен ли пароль владельца, чтобы их показать.
+$amountsShown = \App\Core\Privacy::shown();
+$privacyNeedsPin = !$amountsShown && \App\Core\Privacy::needsPin();
+
 $initials = View::initials($userName !== '' ? $userName : '?');
 $navLink = function (array $s, string $extra = '') use ($active): string {
     $on = $s['key'] === $active;
@@ -68,7 +72,7 @@ $navLink = function (array $s, string $extra = '') use ($active): string {
     <title><?= htmlspecialchars($documentTitle, ENT_QUOTES, 'UTF-8') ?></title>
     <link rel="stylesheet" href="/assets/css/app.css">
 </head>
-<body class="has-shell">
+<body class="has-shell" data-amounts="<?= $amountsShown ? 'shown' : 'hidden' ?>">
 <a class="skip-link" href="#main"><?= t('a11y.skip') ?></a>
 <div class="app-shell">
     <aside class="sidebar" id="sidebar" aria-label="<?= t('nav.main_menu') ?>">
@@ -93,10 +97,28 @@ $navLink = function (array $s, string $extra = '') use ($active): string {
             </button>
             <a href="/cash" class="ui-chip shell-shift <?= $shift !== null ? 'ui-chip--ok' : 'ui-chip--warn' ?>" data-shift="<?= $shift !== null ? 'open' : 'closed' ?>"
                aria-label="<?= View::e($shiftText) ?>" title="<?= View::e($shiftText) ?>"><span class="ui-dot"></span><?= Icon::svg('cash', 'shell-shift__ico') ?><span class="shell-shift__t"><?= View::e($shiftText) ?></span></a>
-            <?php // «Скрыть» (F8) — заглушка до пункта 7.3: суммы пока не прячет, честно говорит об этом. ?>
-            <button type="button" class="ui-btn shell-hide" data-hide-stub data-hide-msg="<?= View::e(t('shell.hide_soon')) ?>" aria-keyshortcuts="F8" title="<?= t('shell.hide') ?> (F8)">
-                <?= Icon::svg('eye-off') ?><span class="shell-hide__t"><?= t('shell.hide') ?></span><kbd>F8</kbd>
+            <?php // «Скрыть» / «Показать» (F8, этап 7.3): состояние в сеансе (App\Core\Privacy), не в браузере. ?>
+            <?php if ($amountsShown): ?>
+            <form method="post" action="/privacy/hide" class="shell-hide-form" data-privacy-form>
+                <?= Csrf::field() ?>
+                <input type="hidden" name="redirect" value="<?= View::e($fullPath) ?>">
+                <button type="submit" class="ui-btn shell-hide" data-privacy-toggle data-show-label="<?= View::e(t('shell.show')) ?>" aria-keyshortcuts="F8" title="<?= t('shell.hide') ?> (F8)">
+                    <?= Icon::svg('eye-off') ?><span class="shell-hide__t"><?= t('shell.hide') ?></span><kbd>F8</kbd>
+                </button>
+            </form>
+            <?php elseif ($privacyNeedsPin): ?>
+            <button type="button" class="ui-btn shell-hide is-hidden" data-privacy-toggle data-pin-open="privacyPin" aria-haspopup="dialog" aria-keyshortcuts="F8" title="<?= t('shell.show') ?> (F8)">
+                <?= Icon::svg('eye') ?><span class="shell-hide__t"><?= t('shell.show') ?></span><kbd>F8</kbd>
             </button>
+            <?php else: ?>
+            <form method="post" action="/privacy/show" class="shell-hide-form" data-privacy-form>
+                <?= Csrf::field() ?>
+                <input type="hidden" name="redirect" value="<?= View::e($fullPath) ?>">
+                <button type="submit" class="ui-btn shell-hide is-hidden" data-privacy-toggle aria-keyshortcuts="F8" title="<?= t('shell.show') ?> (F8)">
+                    <?= Icon::svg('eye') ?><span class="shell-hide__t"><?= t('shell.show') ?></span><kbd>F8</kbd>
+                </button>
+            </form>
+            <?php endif; ?>
             <form method="post" action="/settings/theme" class="ui-mode" role="group" aria-label="<?= t('theme.switch') ?>">
                 <?= Csrf::field() ?>
                 <input type="hidden" name="redirect" value="<?= View::e($fullPath) ?>">
@@ -218,6 +240,14 @@ $navLink = function (array $s, string $extra = '') use ($active): string {
     // Горячие клавиши каркаса: F2 — «Продать» (если раздел виден).
     'shell' => [
         'sell' => isset($sections['sell']) ? $sections['sell']['href'] : null,
+    ],
+    // Режим скрытности (этап 7.3): показаны ли суммы и через сколько минут простоя спрятать их самим (0 — никогда).
+    'privacy' => [
+        'shown'    => $amountsShown,
+        'autohide' => \App\Core\Privacy::autoHideMinutes(),
+        // Страница с суммами — автоскрытие перезагружает её; на остальных (например, «Продать» с корзиной) только
+        // меняет кнопку в шапке, чтобы не потерять то, что сотрудник набирает.
+        'zone'     => \App\Core\Privacy::isZone(),
     ],
 ]) ?>
 <script src="/assets/js/app.js"></script>

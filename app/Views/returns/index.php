@@ -11,6 +11,8 @@ $totalValue = array_sum(array_column($returns, 'return_value'));
         <p class="topbar-sub"><?= t('returns.subtitle') ?></p>
     </div>
 </div>
+<?php if (\App\Core\Privacy::masked()) { require __DIR__ . '/../partials/privacy_veil.php'; return; } // скрыто (этап 7.3): списков с суммами нет в HTML ?>
+
 
 <?php if ($returns): ?>
 <div class="metric-grid" style="grid-template-columns:repeat(auto-fit, minmax(190px,1fr)); max-width:420px;">

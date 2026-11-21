@@ -19,6 +19,7 @@ class ReturnController
     public function index(): void
     {
         Auth::requirePermission('returns.manage');
+        \App\Core\Privacy::zone();   // режим скрытности (этап 7.3)
         $db = Database::connection();
 
         $rows = $db->prepare(

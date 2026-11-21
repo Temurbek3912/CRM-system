@@ -24,6 +24,7 @@ class CashController
     public function index(): void
     {
         Auth::requireLogin();
+        \App\Core\Privacy::zone();   // режим скрытности (этап 7.3)
         $branchId = (int) Auth::branchId();
         $shifts = new ShiftService(Database::connection());
         $current = $shifts->current($branchId);

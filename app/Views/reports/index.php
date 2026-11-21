@@ -24,6 +24,8 @@ use App\Core\View;
         <a href="/reports/income" class="btn btn-ghost"><?= Icon::svg('chevron-left') ?> <?= t('reports.back_to_short') ?></a>
     </div>
 </div>
+<?php if (\App\Core\Privacy::masked()) { require __DIR__ . '/../partials/privacy_veil.php'; return; } // скрыто (этап 7.3): списков с суммами нет в HTML ?>
+
 
 <?php
 $kindLabels = [

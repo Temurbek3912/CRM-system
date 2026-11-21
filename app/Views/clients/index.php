@@ -43,7 +43,7 @@ use App\Core\View;
                             <?= View::initials($c['full_name']) ?>
                         </div>
                     <?php endif; ?>
-                    <?php if ((float)$c['debt'] > 0): ?>
+                    <?php if ((float)$c['debt'] > 0 && !\App\Core\Privacy::masked()): // скрыто (7.3) — не видно, кто должник ?>
                         <span class="debt-chip"><?= View::money($c['debt']) ?></span>
                     <?php endif; ?>
                 </div>

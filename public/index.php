@@ -102,6 +102,11 @@ $router->get('/session/status', function () {
     exit;
 });
 
+// -- Режим скрытности (этап 7.3): кнопка-глаз в шапке и F8 — показать / скрыть суммы (состояние в сеансе) ----
+$privacy = new \App\Controllers\PrivacyController();
+$router->post('/privacy/show', [$privacy, 'show']);
+$router->post('/privacy/hide', [$privacy, 'hide']);
+
 // -- Главная -------------------------------------------------------------
 $router->get('/', function () {
     header('Location: ' . (Auth::check() ? '/dashboard' : '/login'));
@@ -270,6 +275,7 @@ $router->post('/settings/restore', [$settings, 'restore']);
 $router->post('/settings/restore/rollback', [$settings, 'rollbackRestore']);
 $router->post('/settings/backup-cloud', [$settings, 'saveCloudBackup']);
 $router->post('/settings/shop', [$settings, 'saveShop']);
+$router->post('/settings/privacy', [$settings, 'savePrivacy']);   // «Скрытие сумм» (этап 7.3)
 $router->post('/settings/backup-cloud/run', [$settings, 'runCloudBackupNow']);
 $router->post('/settings/telegram/client', [$settings, 'saveTelegramClient']);
 $router->post('/settings/telegram/client/check', [$settings, 'checkClientBotNow']);

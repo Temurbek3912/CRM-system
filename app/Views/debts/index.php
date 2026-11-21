@@ -28,6 +28,8 @@ $open = in_array($filter, ['active_overdue', 'overdue', 'week'], true);
     </div>
     <?php endif; ?>
 </div>
+<?php if (\App\Core\Privacy::masked()) { require __DIR__ . '/../partials/privacy_veil.php'; return; } // скрыто (этап 7.3): списков с суммами нет в HTML ?>
+
 
 <div class="metric-grid metric-grid-compact">
     <div class="metric-card">

@@ -96,8 +96,11 @@ class Auth
         if (!self::syncWithDatabase()) {
             return;
         }
+        $path = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?? '';
+        // Режим скрытности (этап 7.3): автоскрытие сумм по простою — до отметки активности этого запроса.
+        Privacy::onRequest((string) $path);
         // Опрос «сколько осталось» (/session/status) — не работа сотрудника: сеанс он не продлевает.
-        if ((parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?? '') === '/session/status') {
+        if ($path === '/session/status') {
             return;
         }
         $_SESSION['last_activity'] = time();
@@ -214,6 +217,8 @@ class Auth
         $_SESSION['pw_sig'] = self::passwordSignature((string) $user['password_hash']);
         // Пароль «по умолчанию» (он написан в документации) — до смены показываем заметное напоминание.
         $_SESSION['weak_password'] = in_array($password, ['543210', 'demo1234', '123456'], true);
+        // Главная всегда открывается скрытой (этап 7.3): новый вход — суммы спрятаны, даже если сеанс был старый.
+        Privacy::hide();
 
         Activity::log('login', 'user', (int) $user['id']);
 

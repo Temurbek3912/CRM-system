@@ -22,7 +22,8 @@ use App\Core\View;
     <?php endif; ?>
 </div>
 
-<?php if ($outside['count'] > 0): ?>
+<?php $masked = \App\Core\Privacy::masked(); // режим скрытности (этап 7.3): суммы «• • •», должников-переплат нет в HTML ?>
+<?php if ($outside['count'] > 0 && !$masked): ?>
 <div class="alert alert-warning" role="status"><?= Icon::svg('alert') ?>
     <span><?= t('shift.outside_hint', ['count' => $outside['count'], 'cash' => View::money($outside['cash']), 'card' => View::money($outside['card'])]) ?></span>
 </div>
@@ -140,7 +141,9 @@ use App\Core\View;
 <?php endif; ?>
 <?php endif; ?>
 
-<?php if ($overpaid): ?>
+<?php if ($masked): ?>
+<?php require __DIR__ . '/../partials/privacy_veil.php'; ?>
+<?php elseif ($overpaid): ?>
 <section class="card">
     <div class="card-head"><h2 class="h3"><?= Icon::svg('undo') ?> <?= t('shift.overpaid_title') ?></h2></div>
     <p class="muted"><?= t('shift.overpaid_hint') ?></p>

@@ -42,6 +42,7 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
     <?php if ($isOwner): ?><a href="#" data-tab="staff"><?= t('settings.tab_staff') ?></a><?php endif; ?>
     <a href="#" data-tab="notify"><?= t('settings.tab_notify') ?></a>
     <?php if ($isOwner): ?><a href="#" data-tab="shop"><?= t('settings.tab_shop') ?></a><?php endif; ?>
+    <?php if ($isOwner): ?><a href="#" data-tab="privacy"><?= t('settings.tab_privacy') ?></a><?php endif; ?>
     <?php if ($isOwner): ?><a href="#" data-tab="backup"><?= t('settings.tab_backup') ?></a><?php endif; ?>
     <a href="#" data-tab="system"><?= t('settings.tab_system') ?></a>
 </div>
@@ -467,6 +468,30 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
             <p class="field-hint"><?= t('rating.default_limit_hint') ?></p>
         </div>
         <p class="field-hint"><?= t('rating.explain') ?></p>
+        <button type="submit" class="btn btn-primary"><?= Icon::svg('check') ?> <?= t('common.save') ?></button>
+    </form>
+</div>
+<?php endif; ?>
+
+<?php if ($isOwner): ?>
+<?php // «Скрытие сумм» (этап 7.3). Что главная открывается скрытой — не настройка: выключателя нет (решение владельца). ?>
+<div data-tab-panel="privacy" style="display:none;">
+    <form method="post" action="/settings/privacy" class="card settings-privacy">
+        <?= Csrf::field() ?>
+        <div class="section-title"><?= Icon::svg('eye-off') ?> <?= t('settings.privacy_title') ?></div>
+        <p class="field-hint"><?= t('settings.privacy_hint') ?></p>
+        <fieldset class="field">
+            <legend><?= t('settings.privacy_autohide') ?></legend>
+            <div class="ui-seg" role="radiogroup">
+                <?php foreach (\App\Core\Privacy::AUTOHIDE_CHOICES as $m): ?>
+                    <label class="privacy-choice"><input type="radio" name="autohide" value="<?= $m ?>"<?= $privacyAutoHide === $m ? ' checked' : '' ?>>
+                        <span><?= $m > 0 ? t('settings.privacy_minutes', ['n' => $m]) : t('settings.privacy_never') ?></span></label>
+                <?php endforeach; ?>
+            </div>
+            <p class="field-hint"><?= t('settings.privacy_autohide_hint') ?></p>
+        </fieldset>
+        <label class="privacy-pin-opt"><input type="checkbox" name="require_pin" value="1"<?= $privacyPin ? ' checked' : '' ?>>
+            <span><b><?= t('settings.privacy_pin') ?></b><small><?= t('settings.privacy_pin_hint') ?></small></span></label>
         <button type="submit" class="btn btn-primary"><?= Icon::svg('check') ?> <?= t('common.save') ?></button>
     </form>
 </div>

@@ -12,6 +12,7 @@ class ReportController
     public function index(): void
     {
         Auth::requirePermission('reports.view');
+        \App\Core\Privacy::zone();   // режим скрытности (этап 7.3)
         [$from, $to] = $this->resolveRange();
         $branchId = Auth::branchId();
         $db = Database::connection();
@@ -52,6 +53,12 @@ class ReportController
     public function exportCsv(): void
     {
         Auth::requirePermission('reports.view');
+        // Режим скрытности (этап 7.3): пока суммы скрыты, выгрузки с ними нет — сначала «Показать».
+        if (\App\Core\Privacy::hidden()) {
+            $_SESSION['flash_error'] = t('privacy.export_hidden');
+            header('Location: /reports');
+            exit;
+        }
         [$from, $to] = $this->resolveRange();
         $branchId = Auth::branchId();
         $db = Database::connection();

@@ -249,24 +249,81 @@
         }
     });
 
-    // ---------- Каркас 7.2: F2 — «Продать», «Скрыть» / F8 — заглушка до пункта 7.3 ----------
+    // ---------- Каркас: F2 — «Продать»; F8 / кнопка-глаз — «Скрыть» / «Показать» суммы (этап 7.3) ----------
+    // Состояние скрытия — в сеансе на сервере: кнопка — обычная форма (POST /privacy/show или /privacy/hide), F8 её
+    // нажимает. Нужен пароль владельца — F8 открывает окно с паролем. Автоскрытие: N минут без мыши и клавиатуры —
+    // страница сама шлёт /privacy/hide и перезагружается (суммы на ней были в HTML); сервер страхует по простою запросов.
     (function () {
         var sellHref = APP.shell && APP.shell.sell;
-        var hideBtn = document.querySelector('[data-hide-stub]');
-        function hideStub() {
-            if (hideBtn && window.QP && QP.toast) { QP.toast(hideBtn.getAttribute('data-hide-msg'), 'warning'); }
+        var toggle = document.querySelector('[data-privacy-toggle]');
+        var pinBox = document.getElementById('privacyPin');
+
+        function openPin() {
+            if (!pinBox) { return; }
+            pinBox.style.display = 'flex';
+            if (toggle) { toggle.setAttribute('aria-expanded', 'true'); }
+            var input = pinBox.querySelector('input[name="pin"]');
+            if (input) { setTimeout(function () { input.focus(); }, 30); }
         }
-        if (hideBtn) { hideBtn.addEventListener('click', hideStub); }
+        if (pinBox) {
+            pinBox.addEventListener('click', function (e) {
+                if (e.target === pinBox || (e.target.closest && e.target.closest('.modal-close'))) {
+                    pinBox.style.display = 'none';
+                    if (toggle) { toggle.setAttribute('aria-expanded', 'false'); }
+                }
+            });
+        }
+        document.addEventListener('click', function (e) {
+            var opener = e.target.closest ? e.target.closest('[data-pin-open]') : null;
+            if (opener) { e.preventDefault(); openPin(); }
+        });
+
+        function flip() {
+            if (!toggle) { return; }
+            if (toggle.hasAttribute('data-pin-open')) { openPin(); return; }
+            var form = toggle.form;
+            if (form) { if (form.requestSubmit) { form.requestSubmit(toggle); } else { form.submit(); } }
+        }
+
         document.addEventListener('keydown', function (e) {
             if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) { return; }
             if (e.key === 'F2' && sellHref) {
                 e.preventDefault();
                 if (window.location.pathname !== sellHref) { window.location = sellHref; }
-            } else if (e.key === 'F8' && hideBtn) {
+            } else if (e.key === 'F8' && toggle) {
                 e.preventDefault();
-                hideStub();
+                if (pinBox && pinBox.style.display === 'flex') { return; }
+                flip();
             }
         });
+
+        var priv = APP.privacy || {};
+        if (!priv.shown || !priv.autohide) { return; }
+        var LIMIT = priv.autohide * 60000;
+        var last = Date.now();
+        var done = false;
+        ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart', 'input', 'scroll'].forEach(function (ev) {
+            document.addEventListener(ev, function () { last = Date.now(); }, { passive: true, capture: true });
+        });
+        setInterval(function () {
+            if (done || Date.now() - last < LIMIT) { return; }
+            done = true;
+            fetch('/privacy/hide', {
+                method: 'POST', credentials: 'same-origin', cache: 'no-store',
+                body: new URLSearchParams({ _csrf: csrfToken(), ajax: '1' })
+            }).then(function () {
+                if (priv.zone) { window.location.reload(); return; }
+                // Не «зона» (форма продажи и т. п.): сумм на странице нет — не перезагружаем, только кнопка «Показать».
+                if (toggle && toggle.form) {
+                    toggle.form.action = '/privacy/show';
+                    toggle.classList.add('is-hidden');
+                    var t = toggle.querySelector('.shell-hide__t');
+                    if (t) { t.textContent = toggle.getAttribute('data-show-label') || t.textContent; }
+                    toggle.title = (toggle.getAttribute('data-show-label') || '') + ' (F8)';
+                }
+            })
+              .catch(function () { done = false; });
+        }, 5000);
     })();
 
     // ---------- Тайм-аут сеанса ----------

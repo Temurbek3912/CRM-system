@@ -1768,3 +1768,87 @@ a.staff-row:hover { background: var(--sunk); text-decoration: none; }
   .staff-groups { grid-template-columns: minmax(0, 1fr); }
   .staff-card__foot > .ui-btn { flex: 1 1 auto; }
 }
+
+/* =====================================================================
+   Этап 7.3: главная и режим скрытности (макет docs/mockups/stage7, экраны 1–2). Только токены — обе темы.
+   ===================================================================== */
+.shell-hide-form { display: contents; }
+.shell-hide.is-hidden { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.shell-hide.is-hidden:hover { filter: brightness(1.08); background: var(--ink); }
+
+.home { display: flex; flex-direction: column; gap: var(--gap-lg, 20px); min-width: 0; }
+.home-hello h1 { margin: 0; font: 800 var(--fs-h1)/1.2 var(--f-head); letter-spacing: -.015em; }
+.home-hello p { margin: 2px 0 0; color: var(--muted); }
+.home-acts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.home-acts .ui-act b { overflow-wrap: anywhere; }
+.home-cols { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: var(--gap-md, 16px); align-items: start; }
+.home-side { display: flex; flex-direction: column; gap: var(--gap-md, 16px); min-width: 0; }
+.home-card-h { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.home-card-h h2 { margin: 0 auto 0 0; font: 700 var(--fs-h3)/1.3 var(--f-head); }
+.home-rows { list-style: none; margin: 0; padding: 0; }
+.home-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); min-width: 0; }
+.home-row:first-child { border-top: 0; }
+.home-who { flex: 1; min-width: 0; }
+.home-who b { display: block; font-size: var(--fs-base); overflow-wrap: anywhere; }
+.home-who a { color: var(--ink); }
+.home-who small { color: var(--muted); font-size: var(--fs-sm); }
+.home-who small a { color: inherit; }
+.home-ava { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; flex: none;
+  font: 800 14px var(--f-head); background: var(--clients-soft); color: var(--clients); }
+.home-ava.is-bad { background: var(--bad-soft); color: var(--bad); }
+.home-ava.is-warn { background: var(--warn-soft); color: var(--warn); }
+.home-amt { font: 700 var(--fs-md, 15px)/1.2 var(--f-head); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.home-amt small { display: block; font: 500 12px var(--f-body); color: var(--muted); }
+.home-more { margin: 8px 0 0; }
+.home-due [role="tabpanel"] .empty-state { padding: 24px 8px; }
+
+/* Панель «Суммы и долги скрыты» вместо списков с суммами (главная, касса, отчёты, «Клиенты и долги»). */
+.ui-veil { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px;
+  padding: 48px 20px; border-radius: var(--r-xl); border: 1px dashed var(--line);
+  background: repeating-linear-gradient(135deg, var(--sunk) 0 14px, var(--surface) 14px 28px); }
+.ui-veil__ico { width: 72px; height: 72px; border-radius: 22px; background: var(--surface); color: var(--ink); display: grid; place-items: center; box-shadow: var(--shadow); }
+.ui-veil__ico svg { width: 36px; height: 36px; }
+.ui-veil h2 { margin: 0; font: 800 var(--fs-h2)/1.25 var(--f-head); }
+.ui-veil p { margin: 0; color: var(--muted); max-width: 46ch; }
+.ui-veil form { margin: 0; }
+.ui-veil kbd { margin-left: 4px; background: rgba(255, 255, 255, .16); border-color: transparent; color: inherit; }
+main > .ui-veil { margin-top: var(--gap-md, 16px); }
+
+/* Окно «Пароль владельца» (показ сумм только по PIN владельца). */
+.privacy-pin .modal-box { max-width: 420px; text-align: left; }
+.privacy-pin h2 { display: flex; align-items: center; gap: 8px; margin: 0 40px 6px 0; font: 800 var(--fs-h3)/1.3 var(--f-head); }
+.privacy-pin h2 svg { width: 22px; height: 22px; }
+
+/* Настройки → «Скрытие сумм». */
+.settings-privacy { display: flex; flex-direction: column; gap: 14px; max-width: 640px; }
+.settings-privacy .section-title { display: flex; align-items: center; justify-content: flex-start; gap: 8px; }
+.settings-privacy .section-title svg { width: 20px; height: 20px; flex: none; }
+.settings-privacy > .btn { align-self: flex-start; }
+.settings-privacy fieldset { border: 0; margin: 0; padding: 0; }
+.settings-privacy legend { font-weight: 600; margin-bottom: 6px; }
+.privacy-choice { display: inline-flex; align-items: center; cursor: pointer; }
+.privacy-choice input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.privacy-choice span { display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 9px; color: var(--muted); font-weight: 600; }
+.privacy-choice input:checked + span { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .1); }
+.privacy-choice input:focus-visible + span { outline: 2px solid var(--focus, var(--clients)); outline-offset: 2px; }
+.settings-privacy label.privacy-pin-opt { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; }
+.settings-privacy label.privacy-pin-opt input { margin-top: 4px; width: 18px; height: 18px; }
+.settings-privacy label.privacy-pin-opt b { display: block; }
+.settings-privacy label.privacy-pin-opt small { display: block; color: var(--muted); }
+
+@media (max-width: 1100px) {
+  .home-cols { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 900px) {
+  .home-acts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home-kpis .ui-kpi { padding: 12px; }
+  .home-kpis .ui-kpi > b { font-size: 20px; }
+  .home-kpis .ui-mask { gap: 4px; letter-spacing: .08em; font-size: 15px; }
+  .home-hello h1 { font-size: 24px; }
+  .home-row { flex-wrap: wrap; }
+  .home-row .home-who { flex-basis: calc(100% - 50px); }
+  .home-row .ui-chip { margin-left: 50px; }
+  .home-row .home-amt { margin-left: auto; }
+  .ui-veil { padding: 32px 16px; }
+}

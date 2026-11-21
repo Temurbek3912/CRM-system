@@ -33,6 +33,7 @@ use App\Core\I18n;
 use App\Core\Migrator;
 use App\Core\NotificationQueue;
 use App\Core\Permissions;
+use App\Core\Privacy;
 use App\Core\ReminderService;
 use App\Core\TelegramNotifier;
 use App\Core\View;
@@ -1035,6 +1036,145 @@ check('поле закупки в формах товара — только п�
 check('бот сотрудников берёт права из «Сотрудники»: выдали кассиру отчёты — кнопок 3 ряда',
     count(AdminBotService::keyboard('cashier', 'ru', true)['keyboard']) === 3 && count(AdminBotService::keyboard('manager', 'ru', false)['keyboard']) === 1);
 check('журнал: подпись действия ru и uz', I18n::t('log.permissions_change') !== 'log.permissions_change');
+
+// =====================================================================================================
+echo "\n== Этап 7.3: главная и режим скрытности\n";
+$savedSess = $_SESSION ?? [];
+$ownerSess = ['user_id' => 1, 'role' => 'owner', 'branch_id' => 1, 'full_name' => 'Владелец', 'perm_overrides' => []];
+$cashSess = ['user_id' => 2, 'role' => 'cashier', 'branch_id' => 1, 'full_name' => 'Кассир Один', 'perm_overrides' => []];
+// Пароли и блокировки могли поменять блоки выше (восстановление копии) — задаём известные.
+$db->prepare("UPDATE users SET username = 'owner', password_hash = ?, role = 'owner', is_active = 1, failed_logins = 0, locked_until = NULL WHERE id = 1")
+    ->execute([password_hash('owner-pass-1', PASSWORD_DEFAULT)]);
+$db->prepare("UPDATE users SET password_hash = ? WHERE id = 2")->execute([password_hash('cash-pass-1', PASSWORD_DEFAULT)]);
+$db->exec("UPDATE users SET is_active = 0 WHERE role = 'owner' AND branch_id = 1 AND id <> 1");
+// Должник с просрочкой: первый платёж графика — 10 дней назад.
+$planId = (int) val($db, 'SELECT id FROM installment_plans ORDER BY id LIMIT 1');
+$db->prepare('UPDATE installment_schedule SET due_date = DATE_SUB(CURDATE(), INTERVAL 10 DAY) WHERE plan_id = ? ORDER BY due_date LIMIT 1')->execute([$planId]);
+$clientName = (string) val($db, 'SELECT c.full_name FROM installment_plans ip JOIN clients c ON c.id = ip.client_id WHERE ip.id = ?', [$planId]);
+$lateAmount = (float) val($db, 'SELECT SUM(amount_due - amount_paid) FROM installment_schedule WHERE due_date < CURDATE() AND amount_paid + 0.005 < amount_due');
+$fmt = fn(float $v): string => number_format($v, 0, '.', ' ');
+/** Страница в этом же процессе: сеанс, адрес, вывод контроллера (layout тоже). */
+$page = function (array $sess, string $uri, callable $fn): string {
+    $_SESSION = $sess;
+    $_SERVER['REQUEST_URI'] = $uri;
+    Privacy::resetZone();
+    ob_start();
+    @$fn();
+    $out = (string) ob_get_clean();
+    Privacy::resetZone();
+    return $out;
+};
+$mainOf = function (string $html): string {
+    $a = strpos($html, '<main');
+    $b = strpos($html, '</main>');
+    return $a !== false && $b !== false ? substr($html, $a, $b - $a) : $html;
+};
+$dash = fn(array $s): string => $page($s, '/dashboard', fn() => (new App\Controllers\DashboardController())->home());
+
+$_SESSION = $ownerSess;
+check('по умолчанию суммы скрыты (в сеансе ничего нет)', Privacy::hidden() && !Privacy::shown());
+$hiddenHtml = $dash($ownerSess);
+$hiddenMain = $mainOf($hiddenHtml);
+check('скрыто: в ответе /dashboard нет имени должника', $clientName !== '' && !str_contains($hiddenHtml, $clientName), $clientName);
+check('скрыто: в ответе /dashboard нет сумм (ни одного числа «1 234»), есть «• • •»',
+    !preg_match('/\d{1,3}(?: \d{3})+/u', $hiddenMain) && substr_count($hiddenMain, 'ui-mask') >= 4 && !str_contains($hiddenMain, 'data-pay-plan'),
+    preg_match('/\d{1,3}(?: \d{3})+/u', $hiddenMain, $m) ? $m[0] : '');
+check('скрыто: панель «Суммы и долги скрыты» и кнопка «Показать»', str_contains($hiddenMain, 'ui-veil') && str_contains($hiddenHtml, 'action="/privacy/show"')
+    && str_contains($hiddenHtml, 'data-amounts="hidden"'));
+$shownSess = $ownerSess + ['amounts_shown' => true, 'amounts_seen_at' => time()];
+$shownHtml = $dash($shownSess);
+check('показано: должник одной строкой и его сумма есть (проверка сама себя)', str_contains($shownHtml, $clientName)
+    && str_contains($shownHtml, $fmt($lateAmount)) && substr_count($shownHtml, 'class="home-row"') >= 1 && str_contains($shownHtml, 'action="/privacy/hide"'), $fmt($lateAmount));
+check('показано: вкладки Сегодня / Просрочили / На неделе, открыта «Просрочили»', str_contains($shownHtml, 'id="dueTab-today"')
+    && str_contains($shownHtml, 'id="dueTab-week"') && (bool) preg_match('/id="dueTab-late"[^>]*aria-selected="true"/', $shownHtml));
+
+// Первый /dashboard после входа всегда скрыт — даже если до выхода суммы были показаны.
+$_SESSION = $shownSess;
+$loginOk = @Auth::attempt('owner', 'owner-pass-1');
+check('вход сбрасывает показ: после входа скрыто', ($loginOk[0] ?? false) === true && Privacy::hidden());
+$afterLogin = $dash($_SESSION);
+check('первый /dashboard после входа — скрыт (нет имени и сумм)', !str_contains($afterLogin, $clientName) && !preg_match('/\d{1,3}(?: \d{3})+/u', $mainOf($afterLogin)));
+$db->exec('DELETE FROM activity_log WHERE action = \'login\' AND created_at >= CURDATE()');
+
+// Остальные «зоны»: касса, отчёты, «Клиенты и долги» — имени должника и сумм нет; показано — есть.
+$zones = [
+    '/clients/debts' => fn() => (new App\Controllers\DebtController())->index(),
+    '/reports' => fn() => (new App\Controllers\ReportController())->index(),
+    '/reports/income' => fn() => (new App\Controllers\DashboardController())->overview(),
+    '/reports/sales' => fn() => (new App\Controllers\SaleController())->index(),
+    '/cash' => fn() => (new App\Controllers\CashController())->index(),
+];
+$leaks = [];
+$shownOk = [];
+foreach ($zones as $uri => $fn) {
+    $h = $mainOf($page($ownerSess, $uri, $fn));
+    if (str_contains($h, $clientName) || preg_match('/\d{1,3}(?: \d{3})+/u', $h)) {
+        $leaks[] = $uri;
+    }
+    $s = $mainOf($page($shownSess, $uri, $fn));
+    $shownOk[$uri] = (bool) preg_match('/\d{1,3}(?: \d{3})+/u', $s) || str_contains($s, $clientName);
+}
+check('скрыто: касса, отчёты, чеки, «Долги» — без имён должников и сумм', $leaks === [], $leaks);
+check('показано: на тех же страницах суммы есть (проверка сама себя)', !in_array(false, $shownOk, true), $shownOk);
+$chart = $page($ownerSess, '/dashboard/chart-data', fn() => (new App\Controllers\DashboardController())->chartData());
+check('скрыто: данные графика (/dashboard/chart-data) не отдаются', str_contains($chart, '"hidden":true') && !preg_match('/\d{4,}/', $chart), $chart);
+$_SESSION = $ownerSess;
+Privacy::resetZone();
+check('не «зона» (чек, окно платежа, карточка) — суммы видны и при скрытии', View::money(1500000) === '1 500 000 ' . I18n::t('common.currency'));
+$reportSrc = (string) file_get_contents(dirname(__DIR__) . '/app/Controllers/ReportController.php');
+check('выгрузка CSV при скрытых суммах не отдаётся', (bool) preg_match('/function exportCsv.*?Privacy::hidden\(\).*?Location: \/reports/s', $reportSrc));
+$saleSrc = (string) file_get_contents(dirname(__DIR__) . '/app/Controllers/SaleController.php');
+check('после продажи главная снова скрыта (Privacy::hide в store)', (bool) preg_match('/function store.*?->create\(.*?Privacy::hide\(\);.*?receipt/s', $saleSrc));
+
+// Автоскрытие: сервер прячет, если запросов не было дольше срока (+ запас на /session/ping раз в минуту).
+check('Privacy::isExpired: 2 мин — через 3,5 мин скрыто, через 1 мин нет; «никогда» — нет',
+    Privacy::isExpired(1000, 1000 + 210, 2) && !Privacy::isExpired(1000, 1000 + 60, 2) && !Privacy::isExpired(1000, 1000 + 99999, 0));
+check('Privacy::normalizeAutoHide: только 1/2/5/0, остальное — 2', Privacy::normalizeAutoHide('5') === 5 && Privacy::normalizeAutoHide('0') === 0
+    && Privacy::normalizeAutoHide('3') === 2 && Privacy::normalizeAutoHide(null) === 2 && Privacy::normalizeAutoHide('x') === 2 && Privacy::normalizeAutoHide(-1) === 2);
+$_SESSION = $ownerSess + ['amounts_shown' => true, 'amounts_seen_at' => time() - 600];
+Privacy::onRequest('/dashboard');
+$expired = Privacy::hidden();
+$_SESSION = $ownerSess + ['amounts_shown' => true, 'amounts_seen_at' => time() - 30];
+Privacy::onRequest('/session/ping');
+check('запрос после 10 мин простоя — скрыто; через 30 с — показано и простой отсчитывается заново',
+    $expired && Privacy::shown() && (int) $_SESSION['amounts_seen_at'] >= time() - 1);
+$db->exec("INSERT INTO app_settings (setting_key, setting_value) VALUES ('privacy_autohide_minutes', '0')");
+$_SESSION = $ownerSess + ['amounts_shown' => true, 'amounts_seen_at' => time() - 99999];
+Privacy::onRequest('/dashboard');
+check('«никогда» — не прячется само', Privacy::shown());
+$db->exec("DELETE FROM app_settings WHERE setting_key = 'privacy_autohide_minutes'");
+
+// «Показывать только по PIN владельца» и право hide.show_without_pin (этап 7.8 → 7.3).
+$_SESSION = $cashSess;
+check('настройка выключена (по умолчанию) — кассиру PIN не нужен', !Privacy::pinRequired() && !Privacy::needsPin());
+$db->exec("INSERT INTO app_settings (setting_key, setting_value) VALUES ('privacy_require_pin', '1')");
+check('включена — кассиру без права нужен пароль владельца', Privacy::pinRequired() && Privacy::needsPin());
+$_SESSION = $cashSess + ['perm_overrides' => ['hide.show_without_pin' => true]];
+$_SESSION['perm_overrides'] = ['hide.show_without_pin' => true];
+check('выдали «Видеть суммы без PIN владельца» — пароль не нужен', !Privacy::needsPin());
+$_SESSION = $ownerSess;
+check('владельцу пароль не нужен никогда', !Privacy::needsPin());
+$_SESSION = $cashSess;
+check('пароль кассира не подходит, пароль владельца — подходит', !Privacy::checkOwnerPin('cash-pass-1') && !Privacy::checkOwnerPin('')
+    && Privacy::checkOwnerPin('owner-pass-1'));
+for ($i = 0; $i < 5; $i++) {
+    Privacy::checkOwnerPin('wrong-' . $i);
+}
+check('5 неверных подряд — пауза 5 минут, даже верный пароль не принимается', Privacy::pinLockedFor() > 240 && !Privacy::checkOwnerPin('owner-pass-1'));
+$_SESSION = ['user_id' => 3, 'role' => 'manager', 'branch_id' => 2, 'full_name' => 'Менеджер Два', 'perm_overrides' => ['hide.show_without_pin' => false]];
+check('владелец другого филиала не подтверждает (пароль владельца филиала 1 в филиале 2 не подходит)', !Privacy::checkOwnerPin('owner-pass-1'));
+$db->exec("DELETE FROM app_settings WHERE setting_key = 'privacy_require_pin'");
+$privSrc = (string) file_get_contents(dirname(__DIR__) . '/app/Controllers/PrivacyController.php');
+$indexSrc = (string) file_get_contents(dirname(__DIR__) . '/public/index.php');
+check('/privacy/show и /privacy/hide — только POST, вход и CSRF; PIN проверяется на сервере',
+    str_contains($indexSrc, "\$router->post('/privacy/show'") && str_contains($indexSrc, "\$router->post('/privacy/hide'")
+    && !str_contains($indexSrc, "\$router->get('/privacy/") && substr_count($privSrc, 'Csrf::requireValid()') === 2
+    && (bool) preg_match('/function show.*?needsPin\(\).*?checkOwnerPin.*?Privacy::show\(\)/s', $privSrc));
+check('настройка «Скрытие сумм» — только владелец (settings.manage) и CSRF', (bool) preg_match("/function savePrivacy.*?requirePermission\\('settings\\.manage'\\).*?Csrf::requireValid\\(\\)/s", $settingsSrc)
+    && str_contains($indexSrc, "\$router->post('/settings/privacy'"));
+check('переводы режима скрытности ru и uz', I18n::t('privacy.veil_title') !== 'privacy.veil_title' && I18n::t('shell.show') !== 'shell.show');
+$_SESSION = $savedSess;
+unset($_SERVER['REQUEST_URI']);
 
 // =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {

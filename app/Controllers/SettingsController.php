@@ -92,6 +92,8 @@ class SettingsController
             'creditLimitDefault' => (float) (Settings::get('credit_limit_default') ?? 0),
             'shopInfo'           => \App\Core\ShopInfo::all(),
             'botWorkerAlive'     => TelegramNotifier::workerAlive(),
+            'privacyAutoHide'    => \App\Core\Privacy::autoHideMinutes(),
+            'privacyPin'         => \App\Core\Privacy::pinRequired(),
         ]);
     }
 
@@ -327,6 +329,34 @@ class SettingsController
             $back = '/dashboard';
         }
         header('Location: ' . $back);
+        exit;
+    }
+
+    /**
+     * «Скрытие сумм» (этап 7.3): через сколько минут суммы прячутся сами (1/2/5, 0 — никогда) и «показывать только
+     * по PIN владельца». Что главная открывается скрытой — не настройка (решение владельца). Только владелец.
+     */
+    public function savePrivacy(): void
+    {
+        Auth::requirePermission('settings.manage');
+        Csrf::requireValid();
+
+        $minutes = \App\Core\Privacy::normalizeAutoHide($_POST['autohide'] ?? null);
+        $pin = !empty($_POST['require_pin']) ? '1' : '0';
+        $changed = [];
+        if ($minutes !== \App\Core\Privacy::autoHideMinutes()) {
+            Settings::set('privacy_autohide_minutes', (string) $minutes);
+            $changed[] = 'privacy_autohide_minutes=' . $minutes;
+        }
+        if (($pin === '1') !== \App\Core\Privacy::pinRequired()) {
+            Settings::set('privacy_require_pin', $pin);
+            $changed[] = 'privacy_require_pin=' . $pin;
+        }
+        if ($changed) {
+            Activity::log('update', 'settings', null, implode(',', $changed));
+        }
+        $_SESSION['flash_success'] = t('flash.settings_saved');
+        header('Location: /settings?tab=privacy');
         exit;
     }
 

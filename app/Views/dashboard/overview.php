@@ -21,6 +21,8 @@ use App\Core\View;
         <a href="/reports" class="btn btn-ghost"><?= Icon::svg('chart') ?> <?= t('overview.full_report') ?></a>
     </div>
 </div>
+<?php if (\App\Core\Privacy::masked()) { require __DIR__ . '/../partials/privacy_veil.php'; return; } // скрыто (этап 7.3): списков с суммами нет в HTML ?>
+
 
 <?php if ($backupBanner && Auth::role() === 'owner'): ?>
     <div class="alert alert-<?= $backupBanner['tone'] === 'danger' ? 'danger' : 'warning' ?>" style="display:flex; justify-content:space-between; align-items:center; gap:12px;">

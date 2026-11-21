@@ -345,3 +345,35 @@
         }
     });
 })();
+
+// Вкладки-сегмент (этап 7.3, «Кто должен заплатить» на главной): <div class="ui-seg" role="tablist" data-seg-tabs>
+// <button role="tab" aria-controls="id">…; панели role="tabpanel" с hidden. Стрелки ←/→ переходят по вкладкам.
+(function () {
+    'use strict';
+    function select(list, tab, focus) {
+        Array.prototype.forEach.call(list.querySelectorAll('[role="tab"]'), function (t) {
+            var on = t === tab;
+            t.setAttribute('aria-selected', on ? 'true' : 'false');
+            t.classList.toggle('is-on', on);
+            if (on) { t.removeAttribute('tabindex'); } else { t.setAttribute('tabindex', '-1'); }
+            var panel = document.getElementById(t.getAttribute('aria-controls'));
+            if (panel) { panel.hidden = !on; }
+        });
+        if (focus) { tab.focus(); }
+    }
+    Array.prototype.forEach.call(document.querySelectorAll('[data-seg-tabs]'), function (list) {
+        list.addEventListener('click', function (e) {
+            var tab = e.target.closest ? e.target.closest('[role="tab"]') : null;
+            if (tab && list.contains(tab)) { select(list, tab, false); }
+        });
+        list.addEventListener('keydown', function (e) {
+            if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') { return; }
+            var tabs = Array.prototype.slice.call(list.querySelectorAll('[role="tab"]'));
+            var i = tabs.indexOf(document.activeElement);
+            if (i < 0) { return; }
+            e.preventDefault();
+            var next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+            select(list, next, true);
+        });
+    });
+})();

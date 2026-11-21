@@ -10,6 +10,8 @@ use App\Core\View;
     </div>
     <?php if (\App\Core\Auth::can('sales.create')): ?><a href="/sales/create" class="btn btn-primary"><?= Icon::svg('cart') ?> <?= t('nav.new_sale') ?></a><?php endif; ?>
 </div>
+<?php if (\App\Core\Privacy::masked()) { require __DIR__ . '/../partials/privacy_veil.php'; return; } // скрыто (этап 7.3): списков с суммами нет в HTML ?>
+
 
 <div class="card">
     <?php if (!$sales): ?>

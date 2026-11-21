@@ -31,6 +31,7 @@ class DebtController
     public function index(): void
     {
         Auth::requireLogin();
+        \App\Core\Privacy::zone();   // режим скрытности (этап 7.3)
         DebtMaintenance::refreshOverdueStatuses();
         $db = Database::connection();
 

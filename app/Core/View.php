@@ -94,6 +94,10 @@ class View
     /** Форматирование денежной суммы: 1234567 -> "1 234 567 сум" (или "so'm" на узбекском) */
     public static function money($value): string
     {
+        // Режим скрытности (этап 7.3): на страницах-«зонах» сумма не попадает в HTML.
+        if (Privacy::masked()) {
+            return Privacy::maskHtml();
+        }
         return number_format((float) $value, 0, '.', ' ') . ' ' . t('common.currency');
     }
 

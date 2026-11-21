@@ -66,6 +66,46 @@ try {
   const iconResp = await page.request.get(BASE + icon);
   ok(`favicon магазина отдаётся (${icon})`, iconResp.ok() && /^image\//.test(iconResp.headers()['content-type'] || ''));
 
+  console.log('== Главная и режим скрытности (7.3): всегда скрыта после входа, F8, вкладки, автоскрытие');
+  const amounts = (p = page) => p.evaluate(() => document.body.getAttribute('data-amounts'));
+  const f8 = async (p = page) => { await Promise.all([p.waitForEvent('load'), p.keyboard.press('F8')]); await p.waitForLoadState('networkidle'); };
+  await page.goto(`${BASE}/dashboard`);
+  ok('после входа главная скрыта: «Суммы и долги скрыты», должников нет, суммы «• • •»', (await amounts()) === 'hidden'
+    && await page.locator('main .ui-veil').isVisible() && (await page.locator('.home-row').count()) === 0
+    && (await page.locator('.ui-kpi .ui-mask').count()) >= 3);
+  ok('рабочие кнопки на месте: «Продать» и ещё 4 плитки', (await page.locator('.home-acts .ui-act').count()) === 5);
+  await f8();
+  ok('F8 → суммы показаны, «Кто должен заплатить» со строками', (await amounts()) === 'shown'
+    && (await page.locator('.home-due .home-row').count()) > 0 && (await page.locator('.ui-kpi .ui-mask').count()) === 0);
+  await page.click('#dueTab-week');
+  ok('вкладка «На неделе» переключает список', await page.locator('#duePanel-week').isVisible() && !(await page.locator('#duePanel-late').isVisible())
+    && (await page.locator('#dueTab-week').getAttribute('aria-selected')) === 'true');
+  await page.reload();
+  ok('перезагрузка не меняет состояние (оно в сеансе)', (await amounts()) === 'shown');
+  const tab2 = await context.newPage();
+  await tab2.goto(`${BASE}/clients/debts`);
+  ok('другая вкладка: «Долги» тоже показаны', (await amounts(tab2)) === 'shown' && (await tab2.locator('main .ui-veil').count()) === 0);
+  await Promise.all([page.waitForEvent('load'), page.click('.shell-top [data-privacy-toggle]')]);
+  ok('кнопка-глаз «Скрыть» в шапке → снова скрыто', (await amounts()) === 'hidden' && await page.locator('main .ui-veil').isVisible());
+  await tab2.reload();
+  ok('другая вкладка после перезагрузки тоже скрыта', (await amounts(tab2)) === 'hidden' && await tab2.locator('main .ui-veil').isVisible());
+  await tab2.close();
+  // Автоскрытие: часы новой вкладки ускоряем — 2 минуты без мыши и клавиатуры (по умолчанию) → суммы прячутся сами.
+  await f8();
+  const idle = await context.newPage();
+  await idle.clock.install();
+  await idle.goto(`${BASE}/dashboard`);
+  ok('перед простоем суммы показаны', (await amounts(idle)) === 'shown');
+  const reloaded = idle.waitForEvent('load', { timeout: 15000 }).then(() => true).catch(() => false);
+  await idle.clock.fastForward('02:10');
+  const autoHidden = await reloaded;
+  await idle.waitForLoadState('networkidle').catch(() => {});
+  ok('2 минуты простоя → страница спрятала суммы сама', autoHidden && (await amounts(idle)) === 'hidden' && (await idle.locator('main .ui-veil').count()) === 1);
+  await idle.close();
+  await page.reload();
+  ok('после автоскрытия главная скрыта и в основной вкладке', (await amounts()) === 'hidden');
+  await f8();   // дальше — страницы с суммами (график «Доходов» и др.)
+
   console.log('== Страницы без ошибок JavaScript и CSP');
   for (const p of ['/dashboard', '/reports/income', '/clients', '/clients/1', '/products', '/products/categories', '/reports/sales',
                    '/sales/create', '/clients/debts', '/barcodes', '/cash', '/reports', '/reports/returns', '/settings', '/sales/1/receipt']) {
@@ -270,6 +310,11 @@ try {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(`${BASE}/dashboard`);
   ok('страница не шире экрана телефона', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  if ((await amounts()) === 'hidden') { await Promise.all([page.waitForEvent('load'), page.click('.shell-top [data-privacy-toggle]')]); }
+  ok('телефон: главная с суммами и должниками не шире экрана', (await amounts()) === 'shown'
+    && await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await Promise.all([page.waitForEvent('load'), page.click('.shell-top [data-privacy-toggle]')]);
+  ok('телефон: кнопка-глаз прячет суммы', (await amounts()) === 'hidden');
   ok('боковое меню спрятано, внизу 5 кнопок', !(await page.locator('.sidebar').isVisible())
     && (await page.locator('.phone-bar .phone-bar__btn').count()) === 5 && await page.locator('.phone-bar').isVisible());
   await Promise.all([page.waitForURL(/\/sales\/create$/), page.click('.phone-bar__btn--sell')]);
