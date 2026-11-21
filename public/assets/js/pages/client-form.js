@@ -3,6 +3,19 @@
     if (window.initWebcamCapture && document.getElementById('webcamBtn')) {
         initWebcamCapture('photo', 'webcamBtn', 'webcamPreview');
     }
+    // Выбранный файл сразу видно в квадрате фото (снимок камерой показывает webcam-capture.js).
+    var photoInput = document.getElementById('photo');
+    var photoBox = document.getElementById('webcamPreview');
+    if (photoInput && photoBox) {
+        photoInput.addEventListener('change', function () {
+            if (!photoInput.files || !photoInput.files[0]) { return; }
+            var img = document.createElement('img');
+            img.alt = '';
+            img.src = URL.createObjectURL(photoInput.files[0]);
+            photoBox.innerHTML = '';
+            photoBox.appendChild(img);
+        });
+    }
 
     var dataEl = document.getElementById('client-form-data');
     var nameInput = document.getElementById('full_name');

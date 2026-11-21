@@ -951,9 +951,9 @@ check('у кассира в «Товарах» нет вкладки «Кате�
 check('«Склад» подсвечен по ?loc=warehouse, «Категории» — на /products/categories',
     $tabsAs('owner', '/products', ['loc' => 'warehouse']) === ['/products', '/products?loc=warehouse*', '/products/categories']
     && $tabsAs('owner', '/products/categories') === ['/products', '/products?loc=warehouse', '/products/categories*']);
-check('карточка клиента — вкладка «Клиенты», долги — «Долги»',
-    $tabsAs('owner', '/clients/5') === ['/clients*', '/clients/debts'] && $tabsAs('owner', '/clients/debts') === ['/clients', '/clients/debts*']
-    && $tabsAs('owner', '/debts/mass') === ['/clients', '/clients/debts*']);
+check('«Клиенты и долги» — один экран (7.5): полосы вкладок раздела нет ни на списке, ни в карточке, ни на «Напомнить всем»',
+    $tabsAs('owner', '/clients/5') === [] && $tabsAs('owner', '/clients/debts') === [] && $tabsAs('owner', '/debts/mass') === []
+    && $hrefAs('cashier', 'clients') === '/clients');
 check('раздел по адресу: /sales/create — «Продать», чек — «Отчёты», /dashboard — «Главная»',
     Nav::activeSection('/sales/create') === 'sell' && Nav::activeSection('/sales/12/receipt') === 'reports'
     && Nav::activeSection('/dashboard') === 'home' && Nav::activeSection('/dashboard/overview') === 'reports' && Nav::activeSection('/settings/activity') === 'settings');
@@ -1098,6 +1098,7 @@ $db->exec('DELETE FROM activity_log WHERE action = \'login\' AND created_at >= C
 
 // Остальные «зоны»: касса, отчёты, «Клиенты и долги» — имени должника и сумм нет; показано — есть.
 $zones = [
+    '/clients' => fn() => (new App\Controllers\ClientController())->index(),
     '/clients/debts' => fn() => (new App\Controllers\DebtController())->index(),
     '/reports' => fn() => (new App\Controllers\ReportController())->index(),
     '/reports/income' => fn() => (new App\Controllers\DashboardController())->overview(),
@@ -1114,7 +1115,7 @@ foreach ($zones as $uri => $fn) {
     $s = $mainOf($page($shownSess, $uri, $fn));
     $shownOk[$uri] = (bool) preg_match('/\d{1,3}(?: \d{3})+/u', $s) || str_contains($s, $clientName);
 }
-check('скрыто: касса, отчёты, чеки, «Долги» — без имён должников и сумм', $leaks === [], $leaks);
+check('скрыто: касса, отчёты, чеки, «Клиенты и долги» — без имён должников и сумм', $leaks === [], $leaks);
 check('показано: на тех же страницах суммы есть (проверка сама себя)', !in_array(false, $shownOk, true), $shownOk);
 $chart = $page($ownerSess, '/dashboard/chart-data', fn() => (new App\Controllers\DashboardController())->chartData());
 check('скрыто: данные графика (/dashboard/chart-data) не отдаются', str_contains($chart, '"hidden":true') && !preg_match('/\d{4,}/', $chart), $chart);
@@ -1173,6 +1174,75 @@ check('/privacy/show и /privacy/hide — только POST, вход и CSRF; P
 check('настройка «Скрытие сумм» — только владелец (settings.manage) и CSRF', (bool) preg_match("/function savePrivacy.*?requirePermission\\('settings\\.manage'\\).*?Csrf::requireValid\\(\\)/s", $settingsSrc)
     && str_contains($indexSrc, "\$router->post('/settings/privacy'"));
 check('переводы режима скрытности ru и uz', I18n::t('privacy.veil_title') !== 'privacy.veil_title' && I18n::t('shell.show') !== 'shell.show');
+// =====================================================================================================
+echo "\n== Этап 7.5: «Клиенты и долги» — один раздел, строка на клиента\n";
+use App\Services\ClientDebts;
+$cdRows = (new ClientDebts($db))->rows(1);
+$oldDebts = $db->query(
+    "SELECT COALESCE(SUM(GREATEST(ip.total_amount - COALESCE(paid.total_paid,0), 0)), 0) AS r, COALESCE(SUM(COALESCE(od.overdue_amount, 0)), 0) AS o
+     FROM installment_plans ip JOIN clients c ON c.id = ip.client_id JOIN sales s ON s.id = ip.sale_id
+     LEFT JOIN (SELECT plan_id, SUM(amount) AS total_paid FROM installment_payments GROUP BY plan_id) paid ON paid.plan_id = ip.id
+     " . App\Services\DebtService::SCHEDULE_JOIN . " WHERE s.branch_id = 1 AND ip.status IN ('active','overdue')"
+)->fetch();
+$newDebt = round(array_sum(array_column($cdRows, 'debt')), 2);
+$newLate = round(array_sum(array_column($cdRows, 'overdue')), 2);
+check('сверка с прежними «Долгами»: долг и просрочка по клиентам = суммам по планам (тот же запрос, что был)',
+    $newDebt > 0 && abs($newDebt - (float) $oldDebts['r']) < 0.01 && abs($newLate - (float) $oldDebts['o']) < 0.01,
+    "new {$newDebt}/{$newLate}, old {$oldDebts['r']}/{$oldDebts['o']}");
+check('одна строка на клиента (без повторов)', count($cdRows) === count(array_unique(array_column($cdRows, 'id')))
+    && count($cdRows) === (int) val($db, 'SELECT COUNT(*) FROM clients WHERE branch_id = 1'));
+$dueCnt = $db->query(
+    "SELECT COUNT(DISTINCT CASE WHEN sch.due_date = CURDATE() THEN c.id END) AS today,
+            COUNT(DISTINCT CASE WHEN sch.due_date < CURDATE() THEN c.id END) AS late,
+            COUNT(DISTINCT CASE WHEN sch.due_date > CURDATE() AND sch.due_date <= DATE_ADD(CURDATE(), INTERVAL 7 DAY) THEN c.id END) AS week
+     FROM installment_schedule sch JOIN installment_plans ip ON ip.id = sch.plan_id JOIN sales s ON s.id = ip.sale_id JOIN clients c ON c.id = ip.client_id
+     WHERE s.branch_id = 1 AND ip.status IN ('active','overdue') AND sch.amount_paid + 0.005 < sch.amount_due"
+)->fetch();
+$tabCnt = fn(string $t): int => count(array_filter($cdRows, fn($r) => ClientDebts::inTab($r, $t)));
+check('вкладки Просрочили / Платят сегодня / На неделе считают клиентов так же, как «Кто должен заплатить» на главной',
+    $tabCnt('overdue') === (int) $dueCnt['late'] && $tabCnt('today') === (int) $dueCnt['today'] && $tabCnt('week') === (int) $dueCnt['week'] && $tabCnt('overdue') >= 1,
+    [$tabCnt('overdue'), $tabCnt('today'), $tabCnt('week'), $dueCnt]);
+$lateRow = array_values(array_filter($cdRows, fn($r) => $r['overdue'] > 0))[0] ?? null;
+$lateClientPlans = $lateRow ? ((new ClientDebts($db))->openPlans(1, [(int) $lateRow['id']])[(int) $lateRow['id']] ?? []) : [];
+check('открытые планы клиента: остаток в сумме = долгу строки, «по графику» = просрочке, плитки графика',
+    $lateRow && abs(array_sum(array_column($lateClientPlans, 'remaining')) - $lateRow['debt']) < 0.01
+    && abs(array_sum(array_column($lateClientPlans, 'due')) - $lateRow['overdue']) < 0.01
+    && in_array('late', array_column($lateClientPlans[0]['tiles'] ?? [], 'state'), true));
+
+$clientsPage = fn(array $s, string $uri = '/clients') => $page($s, $uri, fn() => (new App\Controllers\ClientController())->index());
+$cl = $mainOf($clientsPage($shownSess));
+$ids = [];
+preg_match_all('/<tr data-client="(\d+)"/', $cl, $ids);
+check('показано: таблица по клиентам, в строке «Принять» с планами клиента, панель справа и данные панели',
+    count($ids[1]) === count($cdRows) && count($ids[1]) === count(array_unique($ids[1])) && str_contains($cl, 'data-pay-plans=')
+    && str_contains($cl, 'id="clientPanel"') && str_contains($cl, 'id="clients-data"') && str_contains($cl, $fmt($newDebt)), count($ids[1]));
+$clOver = $mainOf($page($shownSess, '/clients?tab=overdue', function () { $_GET = ['tab' => 'overdue']; (new App\Controllers\ClientController())->index(); $_GET = []; }));
+check('вкладка «Просрочили»: только клиенты с просрочкой, вкладка отмечена',
+    substr_count($clOver, '<tr data-client=') === $tabCnt('overdue') && (bool) preg_match('/data-tab="overdue" aria-current="page"/', $clOver));
+$clDebts = $mainOf($page($shownSess, '/clients/debts', fn() => (new App\Controllers\DebtController())->index()));
+check('/clients/debts (было /debts) — тот же экран на «Должниках»; старое ?status=overdue понимается',
+    (bool) preg_match('/data-tab="debtors" aria-current="page"/', $clDebts) && substr_count($clDebts, '<tr data-client=') === $tabCnt('debtors')
+    && (bool) preg_match('/data-tab="overdue" aria-current="page"/', $mainOf($page($shownSess, '/clients/debts?status=overdue',
+        function () { $_GET = ['status' => 'overdue']; (new App\Controllers\DebtController())->index(); $_GET = []; }))));
+$clHidden = $mainOf($clientsPage($ownerSess));
+check('скрыто: на /clients нет ни таблицы, ни панели, ни имён, ни сумм — панель «Суммы и долги скрыты»',
+    str_contains($clHidden, 'ui-veil') && !str_contains($clHidden, 'data-client') && !str_contains($clHidden, 'clients-data') && !str_contains($clHidden, $clientName)
+    && !preg_match('/\d{1,3}(?: \d{3})+/u', $clHidden));
+$noPaySess = $cashSess + ['amounts_shown' => true, 'amounts_seen_at' => time()];
+$noPaySess['perm_overrides'] = ['sales.create' => false, 'clients.create' => false];
+$clCash = $mainOf($clientsPage($noPaySess));
+check('кнопки по правам: без «Продавать» нет «Принять» и «Продать», без «Добавлять клиентов» — «Новый клиент» и «Сменить фото»',
+    !str_contains($clCash, 'data-pay-plans=') && !str_contains($clCash, 'data-panel-pay') && !str_contains($clCash, 'data-panel-sell')
+    && !str_contains($clCash, 'href="/clients/create"') && !str_contains($clCash, 'data-photo-open') && str_contains($clCash, '<tr data-client='));
+$clientSrc = (string) file_get_contents(dirname(__DIR__) . '/app/Controllers/ClientController.php');
+check('«Сменить фото»: только POST /clients/{id}/photo, право clients.create, CSRF, свой филиал',
+    str_contains($indexSrc, "\$router->post('/clients/{id}/photo'") && !str_contains($indexSrc, "\$router->get('/clients/{id}/photo'")
+    && (bool) preg_match("/function updatePhoto.*?requirePermission\\('clients\\.create'\\).*?Csrf::requireValid\\(\\).*?branch_id = :b.*?Upload::image/s", $clientSrc));
+$_SESSION = $ownerSess;
+check('меню: «Клиенты и долги» — один раздел без полосы вкладок, ведёт на /clients',
+    (Nav::sections()['clients']['href'] ?? '') === '/clients' && Nav::tabs('/clients') === [] && Nav::tabs('/clients/debts') === []
+    && Nav::activeSection('/clients/debts') === 'clients' && Nav::activeSection('/debts/mass') === 'clients');
+check('переводы 7.5 ru и uz', I18n::t('cl.tab_week') !== 'cl.tab_week' && I18n::t('cl.photo_change') !== 'cl.photo_change');
 $_SESSION = $savedSess;
 unset($_SERVER['REQUEST_URI']);
 

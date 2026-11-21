@@ -18,6 +18,8 @@
 // в конце она убирается tests/purge_test_traces.php (вместе с возвратом), записи журнала о правах — тоже.
 // Этап 7.4 «Продать»: через экран проводятся 4 продажи — наличные и карта без клиента (чек без имени, в «Чеках» —
 // «Без клиента»), рассрочка с клиентом из окна выбора (без клиента «Оформить» не уходит) и смешанная; убираются в конце.
+// Этап 7.5 «Клиенты и долги»: вкладки и сортировка, панель клиента, платёж 1 000 из панели и из карточки (оба убираются
+// в конце), окно «Сменить фото», на телефоне панель поверх списка.
 import { chromium } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +40,8 @@ const sql = (q) => execFileSync('docker', ['compose', 'exec', '-T', 'db', 'maria
 let testSaleId = null;
 const uiSales = [];   // продажи этапа 7.4 через экран «Продать» — убираются в конце
 let logFrom = null;
+const testPayments = [];   // платежи этапа 7.5 (из панели и из карточки) — убираются в конце
+let payLogFrom = null;
 
 let passed = 0;
 let failed = 0;
@@ -285,6 +289,75 @@ try {
     await page.setViewportSize({ width: 1366, height: 840 });
   }
 
+  console.log('== «Клиенты и долги» (7.5): вкладки, фильтр, панель клиента, платёж из панели и из карточки');
+  {
+    payLogFrom = Number(sql('SELECT COALESCE(MAX(id), 0) FROM activity_log'));
+    const payFrom = Number(sql('SELECT COALESCE(MAX(id), 0) FROM installment_payments'));
+    await page.goto(`${BASE}/clients`);
+    if ((await amounts()) === 'hidden') { await f8(); }
+    const rowsAll = await page.locator('tr[data-client]').count();
+    ok(`«Все клиенты»: ${rowsAll} строк, по одной на клиента`, rowsAll === Number(sql('SELECT COUNT(*) FROM clients WHERE branch_id = 1')));
+    ok('на широком экране панель справа сразу показывает первого клиента', await page.locator('#clientPanel').isVisible()
+      && (await page.locator('#cpName').textContent()) === (await page.locator('tr[data-client] [data-client-open] b').first().textContent()));
+    await Promise.all([page.waitForURL(/tab=overdue/), page.click('.cl-tabs a[data-tab=overdue]')]);
+    const lateRows = await page.locator('tr[data-client]').count();
+    ok(`вкладка «Просрочили»: ${lateRows} клиентов, счётчик совпадает`, lateRows > 0
+      && Number(await page.locator('.cl-tabs a[data-tab=overdue] i').textContent()) === lateRows);
+    await page.click('details[data-drop=sort] > summary');
+    await Promise.all([page.waitForURL(/sort=name/), page.click('details[data-drop=sort] .ui-drop__menu a[href*="sort=name"]')]);
+    const names = await page.locator('tr[data-client] [data-client-open] b').allTextContents();
+    ok('сортировка «по имени» из выпадающего списка', names.length === lateRows && names.join('|') === [...names].sort((a, b) => a.localeCompare(b)).join('|'));
+    await page.goto(`${BASE}/clients?tab=overdue`);
+
+    // Платёж из панели: строка → панель → «Принять платёж» → окно → 1 000.
+    const row = page.locator('tr[data-client]').nth(1);
+    const cid = await row.getAttribute('data-client');
+    const cname = await row.locator('[data-client-open] b').textContent();
+    await row.locator('[data-client-open]').click();
+    ok('щелчок по имени → панель этого клиента, адрес ?c=', (await page.locator('#cpName').textContent()) === cname && page.url().includes(`c=${cid}`)
+      && (await page.locator('#clientPanel .cl-sched li').count()) > 0 && await page.locator('#clientPanel [data-panel-pay]').isVisible());
+    await page.click('#clientPanel [data-panel-pay]');
+    await page.locator('#payModal').waitFor({ state: 'visible', timeout: 3000 });
+    ok('«Принять платёж» в панели открывает окно платежа для этого клиента', (await page.locator('#payModalClient').textContent()) === cname);
+    await page.fill('#payAmount', '1000');
+    await Promise.all([page.waitForNavigation(), page.click('#payForm button[type=submit]')]);
+    const p1 = sql(`SELECT CONCAT(p.id, '|', ip.client_id, '|', ROUND(p.amount)) FROM installment_payments p JOIN installment_plans ip ON ip.id = p.plan_id WHERE p.id > ${payFrom} ORDER BY p.id LIMIT 1`);
+    if (p1) { testPayments.push(Number(p1.split('|')[0])); }
+    ok('платёж из панели записан: 1 000 по плану этого клиента', p1.endsWith(`|${cid}|1000`), p1);
+    await page.waitForLoadState('load');
+    ok('после платежа — тот же список, панель на том же клиенте', page.url().includes('tab=overdue') && page.url().includes(`c=${cid}`)
+      && (await page.locator('#cpName').textContent()) === cname);
+
+    // Платёж из карточки клиента.
+    await page.click('#clientPanel [data-panel-history]');
+    await page.waitForURL(new RegExp(`/clients/${cid}$`));
+    ok('«Вся история клиента» → карточка с фото/инициалами и «Сменить фото»', await page.locator('.cl-card-head .cl-panel__photo').isVisible()
+      && await page.locator('.cl-card-head [data-photo-open]').isVisible());
+    await page.click('.cl-card-acts [data-pay-plans]');
+    await page.locator('#payModal').waitFor({ state: 'visible', timeout: 3000 });
+    await page.fill('#payAmount', '1000');
+    await Promise.all([page.waitForNavigation(), page.click('#payForm button[type=submit]')]);
+    const p2 = sql(`SELECT CONCAT(p.id, '|', ip.client_id, '|', ROUND(p.amount)) FROM installment_payments p JOIN installment_plans ip ON ip.id = p.plan_id WHERE p.id > ${testPayments[0] || payFrom} ORDER BY p.id LIMIT 1`);
+    if (p2) { testPayments.push(Number(p2.split('|')[0])); }
+    ok('платёж из карточки записан и вернул в карточку', p2.endsWith(`|${cid}|1000`) && new URL(page.url()).pathname === `/clients/${cid}`, p2);
+    await page.click('.cl-card-head [data-photo-open]');
+    ok('«Сменить фото»: окно с файлом и камерой', await page.locator('#photoModal').isVisible() && await page.locator('#photoCam').isVisible()
+      && (await page.locator('#photoForm').getAttribute('action')) === `/clients/${cid}/photo`);
+    await page.keyboard.press('Escape');
+
+    // Телефон: панель поверх списка, «×» закрывает.
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(`${BASE}/clients?tab=overdue`);
+    ok('телефон: панель не видна, пока не выбрали клиента; страница не шире экрана', !(await page.locator('#clientPanel').isVisible())
+      && await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await page.locator('tr[data-client] [data-client-open]').first().click();
+    ok('телефон: панель на весь экран', await page.locator('#clientPanel.is-open').isVisible()
+      && Math.round((await page.locator('#clientPanel').boundingBox()).width) === 375);
+    await page.click('#clientPanel [data-panel-close]');
+    ok('телефон: «×» закрывает панель', !(await page.locator('#clientPanel').isVisible()));
+    await page.setViewportSize({ width: 1366, height: 840 });
+  }
+
   console.log('== «Доходы»: переключение периода графика');
   await page.goto(`${BASE}/reports/income`);
   const chartResp = page.waitForResponse((r) => r.url().includes('/dashboard/chart-data?period=year'));
@@ -455,6 +528,14 @@ try {
       const out = execFileSync('docker', ['compose', 'exec', '-T', 'app', 'php', 'tests/purge_test_traces.php', `--sales=${toPurge.join(',')}`, '--apply'],
         { cwd: ROOT, encoding: 'utf8' });
       ok(`уборка: продажи №${toPurge.join(', ')} удалены, база сходится`, /Удалено/.test(out), out);
+    }
+    if (testPayments.length) {
+      const out = execFileSync('docker', ['compose', 'exec', '-T', 'app', 'php', 'tests/purge_test_traces.php', `--payments=${testPayments.join(',')}`, '--apply'],
+        { cwd: ROOT, encoding: 'utf8' });
+      ok(`уборка: платежи №${testPayments.join(', ')} удалены, база сходится`, /Удалено/.test(out), out);
+    }
+    if (payLogFrom !== null) {
+      sql(`DELETE FROM activity_log WHERE id > ${payLogFrom} AND action = 'payment'`);
     }
     if (logFrom !== null) {
       sql(`DELETE FROM user_permissions WHERE user_id = (SELECT id FROM users WHERE username = '${CASH_LOGIN}')`);

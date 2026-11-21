@@ -8,21 +8,14 @@ use App\Core\View;
 ?>
 <div class="topbar"><h1><?= t('clients.edit_title') ?></h1></div>
 
-<div class="card" style="max-width:520px;">
+<div class="ui-card cl-form">
     <?php foreach ($errors as $err): ?>
         <div class="alert alert-danger"><?= Icon::svg('alert') ?> <?= View::e($err) ?></div>
     <?php endforeach; ?>
 
-    <?php if (!empty($client['photo'])): ?>
-        <img src="<?= View::e($client['photo']) ?>" alt="" style="width:88px;height:88px;border-radius:50%;object-fit:cover;margin-bottom:1rem; box-shadow:var(--shadow-sm);">
-    <?php else: ?>
-        <div style="width:88px;height:88px;border-radius:50%;background:<?= View::avatarGradient($client['full_name']) ?>;color:#fff;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:800;font-family:var(--font-display);margin-bottom:1rem;">
-            <?= View::initials($client['full_name']) ?>
-        </div>
-    <?php endif; ?>
-
     <form method="post" action="/clients/<?= (int)$client['id'] ?>/update" enctype="multipart/form-data">
         <?= Csrf::field() ?>
+        <?php $photoUrl = $client['photo'] ?? null; $photoName = (string) $client['full_name']; require __DIR__ . '/../partials/client_photo_field.php'; ?>
 
         <div class="field">
             <label for="full_name"><?= t('clients.full_name') ?></label>
@@ -56,14 +49,6 @@ use App\Core\View;
             </div>
         </div>
 
-        <div class="field">
-            <label for="photo"><?= t('clients.photo_replace') ?></label>
-            <input type="file" id="photo" name="photo" accept="image/jpeg,image/png,image/webp">
-            <button type="button" id="webcamBtn" class="btn btn-ghost" style="margin-top:8px;">
-                <?= Icon::svg('camera') ?> <?= t('common.take_photo') ?>
-            </button>
-            <div id="webcamPreview"></div>
-        </div>
 
         <div class="field">
             <label for="language"><?= t('clients.language_label') ?></label>

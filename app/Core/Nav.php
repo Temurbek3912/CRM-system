@@ -30,11 +30,8 @@ final class Nav
     private const SECTIONS = [
         'home' => ['label' => 'nav.home', 'icon' => 'home', 'color' => 'home', 'href' => '/dashboard', 'match' => ['=/dashboard', '=/']],
         'sell' => ['label' => 'ui.sell', 'icon' => 'cart', 'color' => 'sell', 'href' => '/sales/create', 'match' => ['/sales/create'], 'ability' => 'sales.create'],
-        'clients' => ['label' => 'ui.clients_debts', 'icon' => 'users', 'color' => 'clients', 'match' => ['/clients', '/debts', '/broadcast'],
-            'tabs' => [
-                ['label' => 'nav.clients', 'icon' => 'users', 'href' => '/clients', 'match' => ['/clients', '/broadcast'], 'not' => ['/clients/debts']],
-                ['label' => 'nav.debts', 'icon' => 'wallet', 'href' => '/clients/debts', 'match' => ['/clients/debts', '/debts']],
-            ]],
+        // «Клиенты и долги» — один экран (этап 7.5): вкладки Все / Должники / … внутри страницы, полосы вкладок раздела нет.
+        'clients' => ['label' => 'ui.clients_debts', 'icon' => 'users', 'color' => 'clients', 'href' => '/clients', 'match' => ['/clients', '/debts', '/broadcast']],
         'goods' => ['label' => 'nav.products', 'icon' => 'box', 'color' => 'goods', 'match' => ['/products', '/categories'],
             'tabs' => [
                 ['label' => 'nav.products', 'icon' => 'box', 'href' => '/products', 'match' => ['/products'], 'not' => ['/products/categories'], 'query' => ['loc' => ['', 'shop']]],

@@ -20,74 +20,13 @@ use App\Services\PaymentService;
 
 class DebtController
 {
-    /** Вкладки списка долгов: ключ → условие на план (ip) и ближайший платёж (nx). */
-    private const FILTERS = [
-        'active_overdue' => "ip.status IN ('active','overdue')",
-        'overdue'        => "ip.status = 'overdue'",
-        'week'           => "ip.status IN ('active','overdue') AND nx.next_due_date <= DATE_ADD(CURDATE(), INTERVAL 7 DAY)",
-        'paid'           => "ip.status = 'paid'",
-    ];
-
+    /**
+     * /clients/debts (было /debts) — с этапа 7.5 это тот же экран «Клиенты и долги», открытый на «Должниках»
+     * (одна строка на клиента, суммы — по тем же формулам; сверка — tests/security_test.php, блок 7.5).
+     */
     public function index(): void
     {
-        Auth::requireLogin();
-        \App\Core\Privacy::zone();   // режим скрытности (этап 7.3)
-        DebtMaintenance::refreshOverdueStatuses();
-        $db = Database::connection();
-
-        $filter = (string) ($_GET['status'] ?? 'active_overdue');
-        if (!isset(self::FILTERS[$filter])) {
-            $filter = 'active_overdue';
-        }
-        $q = trim((string) ($_GET['q'] ?? ''));
-
-        $from = "FROM installment_plans ip
-             JOIN clients c ON c.id = ip.client_id
-             JOIN sales s ON s.id = ip.sale_id
-             LEFT JOIN (
-                 SELECT plan_id, SUM(amount) AS total_paid FROM installment_payments GROUP BY plan_id
-             ) paid ON paid.plan_id = ip.id
-             " . DebtService::SCHEDULE_JOIN;
-        $search = '';
-        $params = ['b' => Auth::branchId()];
-        if ($q !== '') {
-            $search = ' AND (c.full_name LIKE :q1 OR c.phone1 LIKE :q2 OR c.phone2 LIKE :q3)';
-            $like = '%' . addcslashes($q, '%_\\') . '%';
-            $params += ['q1' => $like, 'q2' => $like, 'q3' => $like];
-        }
-
-        // Счётчики вкладок и итоги — одним запросом (поиск учитывается, чтобы числа совпадали со списком).
-        $parts = [];
-        foreach (self::FILTERS as $key => $cond) {
-            $parts[] = "SUM(CASE WHEN {$cond} THEN 1 ELSE 0 END) AS cnt_{$key}";
-        }
-        $stats = $db->prepare(
-            'SELECT ' . implode(', ', $parts) . ",
-                    SUM(CASE WHEN ip.status IN ('active','overdue') THEN GREATEST(ip.total_amount - COALESCE(paid.total_paid,0), 0) ELSE 0 END) AS sum_remaining,
-                    SUM(CASE WHEN ip.status IN ('active','overdue') THEN COALESCE(od.overdue_amount, 0) ELSE 0 END) AS sum_overdue,
-                    SUM(CASE WHEN ip.status IN ('active','overdue') AND nx.next_due_date <= DATE_ADD(CURDATE(), INTERVAL 7 DAY)
-                             THEN nx.next_due_amount ELSE 0 END) AS sum_week
-             {$from}
-             WHERE s.branch_id = :b{$search}"
-        );
-        $stats->execute($params);
-        $totals = $stats->fetch() ?: [];
-
-        $stmt = $db->prepare(
-            "SELECT ip.*, c.id AS client_id, c.full_name, c.phone1, c.telegram_chat_id,
-                    GREATEST(ip.total_amount - COALESCE(paid.total_paid,0), 0) AS remaining,
-                    COALESCE(od.overdue_count, 0) AS overdue_count, od.overdue_amount,
-                    DATEDIFF(CURDATE(), od.overdue_since) AS days_overdue,
-                    nx.next_due_date, nx.next_due_amount
-             {$from}
-             WHERE s.branch_id = :b AND " . self::FILTERS[$filter] . "{$search}
-             ORDER BY (ip.status = 'overdue') DESC, days_overdue DESC, nx.next_due_date, remaining DESC"
-        );
-        $stmt->execute($params);
-
-        $plans = $stmt->fetchAll();
-        $ratings = (new \App\Services\ClientRisk($db))->ratings(array_column($plans, 'client_id'));
-        View::render('debts/index', ['plans' => $plans, 'filter' => $filter, 'q' => $q, 'totals' => $totals, 'ratings' => $ratings]);
+        (new ClientController())->index('debtors');
     }
 
     /**

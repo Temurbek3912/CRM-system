@@ -129,7 +129,7 @@ try {
     $items   = $col('SELECT id FROM sale_items WHERE sale_id IN (' . in($sales) . ')');
     $returns = $col('SELECT id FROM returns WHERE sale_item_id IN (' . in($items) . ')');
     $planPayments = $col('SELECT id FROM installment_payments WHERE plan_id IN (' . in($plans) . ')');
-    $payments = $col('SELECT id FROM installment_payments WHERE id IN (' . in($payments) . ') AND plan_id NOT IN (' . in($plans) . ')');
+    $payments = $col('SELECT id FROM installment_payments WHERE id IN (' . in($payments) . ') AND plan_id NOT IN (' . in($plans ?: [0]) . ')');   // NOT IN (NULL) не нашёл бы ничего
     $touchedPlans = $col('SELECT DISTINCT plan_id FROM installment_payments WHERE id IN (' . in($payments) . ')');
     $shifts  = $col('SELECT id FROM cash_shifts WHERE id IN (' . in($shifts) . ')');
 

@@ -1964,3 +1964,153 @@ main > .ui-veil { margin-top: var(--gap-md, 16px); }
   .sell-given { grid-template-columns: repeat(2, 1fr); }
   .sell-total b { font-size: 28px; }
 }
+
+/* =====================================================================
+   «Клиенты и долги» (этап 7.5, макет docs/mockups/stage7 — экран 4): вкладки, фильтры, таблица по клиентам,
+   справа панель клиента (на телефоне — поверх списка). Карточка клиента — те же плитки графика и тройка цифр.
+   ===================================================================== */
+.cl-ph { margin-bottom: 14px; }
+.cl-tabs { margin-bottom: 12px; }
+.cl-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
+.cl-search { flex: 1 1 260px; min-width: 0; display: flex; align-items: center; gap: 8px; height: var(--h-md); padding: 0 12px;
+  border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); color: var(--muted); margin: 0; }
+.cl-search:focus-within { border-color: var(--clients); box-shadow: 0 0 0 3px var(--clients-soft); }
+.cl-search svg { width: 19px; height: 19px; flex: none; }
+.cl-search input, .cl-search input[type=search] { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--ink); font-size: var(--fs-base); }
+.cl-search input:focus { outline: none; box-shadow: none; border: 0; }
+.cl-sum { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 12px; color: var(--muted); font-size: var(--fs-sm); }
+.cl-sum b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.cl-sum .is-bad b { color: var(--bad); }
+
+.cl-layout { display: grid; grid-template-columns: minmax(0, 1fr) 350px; gap: 16px; align-items: start; }
+.cl-list { padding: 6px 14px; }
+.cl-table { width: 100%; border-collapse: collapse; }
+.cl-table th { white-space: nowrap; padding: 10px 6px; color: var(--muted); font: 600 var(--fs-xs)/1.3 var(--f-head); text-align: left; text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--line); }
+.cl-table td { padding: 10px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.cl-table tbody tr:last-child td { border-bottom: 0; }
+.cl-table tbody tr { cursor: pointer; }
+.cl-table tbody tr:hover td { background: var(--sunk); }
+.cl-table tbody tr.is-sel td { background: var(--clients-soft); }
+.cl-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cl-table td.cl-act { width: 1%; white-space: nowrap; text-align: right; }
+.cl-bad { color: var(--bad); }
+.cl-who { display: flex; align-items: center; gap: 10px; min-width: 200px; }
+.cl-who__t { flex: 1; min-width: 0; }
+.cl-who__t a { color: var(--ink); }
+.cl-who__t b { display: block; font-size: var(--fs-base); overflow-wrap: anywhere; }
+.cl-who__t small { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
+.cl-ava { width: 38px; height: 38px; flex: none; border-radius: 11px; display: grid; place-items: center; object-fit: cover;
+  background: var(--clients-soft); color: var(--clients); font: 800 14px var(--f-head); }
+.cl-ava.is-bad { background: var(--bad-soft); color: var(--bad); }
+.cl-more { margin: 10px 8px; color: var(--muted); font-size: var(--fs-sm); }
+.cl-list .empty-state { padding: 36px 12px; }
+
+.cl-panel { position: sticky; top: 84px; max-height: calc(100vh - 100px); overflow-y: auto; overscroll-behavior: contain; }
+.cl-panel:focus { outline: none; }
+.cl-panel > * { flex-shrink: 0; }
+.cl-panel__close { display: none; }
+.cl-panel__head { display: flex; gap: 12px; align-items: center; }
+.cl-panel__photo { width: 64px; height: 64px; flex: none; border-radius: 18px; overflow: hidden; display: grid; place-items: center;
+  background: var(--clients-soft); color: var(--clients); font: 800 22px var(--f-head); }
+.cl-panel__photo > * { grid-area: 1 / 1; }
+.cl-panel__photo img { width: 100%; height: 100%; object-fit: cover; }
+.cl-panel__photo img[hidden] { display: none; }
+.cl-panel__t { min-width: 0; }
+.cl-panel__t h2 { margin: 0; font: 800 var(--fs-h3)/1.25 var(--f-head); overflow-wrap: anywhere; }
+.cl-panel__t small { color: var(--muted); font-size: var(--fs-sm); }
+.cl-link { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; padding: 0; border: 0; background: none; color: var(--clients); font: 600 var(--fs-sm)/1.3 var(--f-body); cursor: pointer; }
+.cl-link:hover { text-decoration: underline; }
+.cl-link svg { width: 16px; height: 16px; }
+.cl-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.cl-trio > div { min-width: 0; padding: 10px; border-radius: 12px; background: var(--sunk); }
+.cl-trio span { display: block; color: var(--muted); font: 600 12px/1.3 var(--f-head); }
+.cl-trio b { display: block; font: 800 15px/1.3 var(--f-head); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.cl-trio small { display: block; font-size: 12px; }
+.cl-trio .is-bad, .cl-trio .is-bad span { color: var(--bad); }
+.cl-trio .is-bad { background: var(--bad-soft); }
+.cl-btns { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); grid-auto-flow: column; gap: 8px; }
+.cl-btns > form { margin: 0; display: contents; }
+.cl-btns .ui-btn { flex-direction: column; height: auto; min-height: 62px; padding: 8px 4px; gap: 4px; font-size: 13px; text-align: center; white-space: normal; }
+.cl-btns [hidden] { display: none; }
+.cl-hint { margin: -4px 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.cl-plan { display: flex; flex-direction: column; gap: 8px; }
+.cl-plan + .cl-plan { margin-top: 12px; }
+.cl-plan__t { color: var(--muted); font: 600 var(--fs-sm)/1.3 var(--f-head); }
+.cl-sched { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.cl-s { padding: 8px 4px; border-radius: 10px; background: var(--sunk); color: var(--muted); text-align: center; font: 600 11.5px/1.3 var(--f-body); }
+.cl-s b { display: block; font: 700 12.5px/1.3 var(--f-head); }
+.cl-s--paid { background: var(--ok-soft); color: var(--ok); }
+.cl-s--late { background: var(--bad-soft); color: var(--bad); }
+.cl-s--today { background: var(--warn-soft); color: var(--warn); }
+.cl-s--next { background: var(--clients-soft); color: var(--clients); }
+.cl-history { align-self: flex-start; }
+
+/* Окно «Фото клиента» */
+.cl-photo-pick { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.cl-file { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.cl-photo-pick label:has(+ .cl-file:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.cl-photo-preview img { width: 96px; height: 96px; border-radius: 16px; object-fit: cover; margin: 0 0 8px; }
+
+/* Форма «Новый клиент» / правка: фото квадратом сверху */
+.cl-form { max-width: 560px; }
+.cl-new-photo { display: flex; align-items: center; gap: 14px; }
+.cl-new-photo .cl-panel__photo { width: 88px; height: 88px; border-radius: 24px; font-size: 28px; }
+.cl-new-photo .cl-panel__photo svg { width: 32px; height: 32px; }
+.cl-new-photo .cl-panel__photo img { width: 100% !important; height: 100% !important; margin: 0 !important; border-radius: 0 !important; }
+.cl-new-photo__t { display: block; margin-bottom: 6px; font-weight: 600; }
+.cl-new-photo .cl-photo-pick { margin: 0; }
+
+/* Карточка клиента в том же стиле */
+.cl-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-bottom: 16px; }
+.cl-card-head .cl-panel__photo { width: 88px; height: 88px; border-radius: 24px; font-size: 30px; }
+.cl-card-head .cl-panel__t h1 { margin: 0; font: 800 var(--fs-h1)/1.2 var(--f-head); overflow-wrap: anywhere; }
+.cl-card-head .cl-panel__t { flex: 1 1 260px; }
+.cl-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 4px; color: var(--muted); }
+.cl-card-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cl-card-acts form { margin: 0; }
+.cl-card-trio { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 16px; }
+.cl-card-trio > div { background: var(--surface); border: 1px solid var(--line); padding: 12px 14px; }
+.cl-card-trio > div.is-bad { border-color: transparent; }
+.cl-card-trio b { font-size: 19px; }
+
+/* Уже 1180 px панель не помещается рядом со списком — выезжает справа поверх (так же решает clients-index.js). */
+@media (max-width: 1180px) {
+  .cl-layout { grid-template-columns: minmax(0, 1fr); }
+  .cl-panel, .cl-panel:not([hidden]) { display: none; }
+  .cl-panel.is-open { display: flex; position: fixed; top: 0; right: 0; bottom: 0; z-index: 56; width: min(420px, 100%); max-height: none;
+    border-radius: var(--r-xl) 0 0 var(--r-xl); border: 0; padding: 18px 16px 24px; box-shadow: var(--shadow-pop); }
+  .cl-panel__close { display: grid; position: absolute; top: 12px; right: 12px; width: 44px; height: 44px; background: var(--sunk); color: var(--ink); }
+  .cl-panel__head { padding-right: 52px; }
+  body.cl-panel-open { overflow: hidden; }
+  body.cl-panel-open::after { content: ''; position: fixed; inset: 0; z-index: 55; background: var(--scrim); }
+}
+@media (max-width: 900px) {
+  .cl-list { padding: 2px 10px; }
+  .cl-hide-sm { display: none; }
+  .cl-table th { padding: 8px 4px; }
+  .cl-table td { padding: 10px 4px; }
+  .cl-table .ui-chip { white-space: nowrap; }
+  .cl-card-trio { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) { .cl-panel.is-open { width: 100%; border-radius: 0; } }
+@media (max-width: 560px) {
+  .cl-table thead { display: none; }
+  .cl-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .cl-table tbody tr:last-child { border-bottom: 0; }
+  .cl-table td { display: block; padding: 0; border: 0; }
+  .cl-table td:nth-child(1) { grid-column: 1 / -1; }
+  .cl-table td:nth-child(2) { text-align: left; padding-left: 48px; align-self: center; }
+  .cl-table td:nth-child(4) { grid-column: 1; padding-left: 48px; }
+  .cl-table td.cl-act { grid-column: 2; grid-row: 2 / span 2; align-self: center; }
+  .cl-table tbody tr:hover td, .cl-table tbody tr.is-sel td { background: none; }
+  .cl-table tbody tr.is-sel { background: var(--clients-soft); border-radius: 12px; }
+  .cl-table td.cl-hide-sm { display: none; }
+  .cl-filters { gap: 8px; }
+  .cl-filters .cl-search { flex-basis: 100%; }
+  .cl-filters .ui-drop > summary { padding: 0 10px; gap: 6px; }
+  .cl-drop-l { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .cl-ph { gap: 8px; }
+  .cl-ph h1 { flex-basis: 100%; font-size: 26px; }
+  .cl-ph .ui-btn { height: 40px; padding: 0 12px; gap: 6px; font-size: var(--fs-sm); }
+  .cl-ph .ui-btn svg { width: 17px; height: 17px; }
+}

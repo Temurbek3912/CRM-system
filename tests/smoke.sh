@@ -133,7 +133,8 @@ for row in "sales.create|GET|/sales/create" "returns.manage|GET|/reports/returns
            "products.manage|GET|/products/create" "labels.print|GET|/barcodes" "clients.create|GET|/clients/create" \
            "reports.view|GET|/reports" "debts.mass_remind|GET|/debts/mass" "clients.broadcast|GET|/broadcast" \
            "clients.delete|POST|/clients/999999/delete" "stock.move|POST|/products/999999/move" "cash.shift|POST|/cash/move" \
-           "cash.pay_out|POST|/cash/payout/999999" "clients.create|POST|/clients/quick"; do
+           "cash.pay_out|POST|/cash/payout/999999" "clients.create|POST|/clients/quick" \
+           "clients.create|POST|/clients/999999/photo"; do
   ab="${row%%|*}"; rest="${row#*|}"; method="${rest%%|*}"; path="${rest#*|}"
   others=""; for d in $DEFAULT_PERMS; do [ "$d" != "$ab" ] && others="$others $d"; done
   # shellcheck disable=SC2086
@@ -580,6 +581,65 @@ if [ -n "$QC_ID" ]; then
   left="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT COUNT(*) FROM clients WHERE id=$QC_ID OR phone1='$QPHONE'" 2>/dev/null | tr -d '\r')"
   [ "$left" = "0" ] && ok "тестовый клиент убран" || bad "тестовый клиент остался"
 fi
+
+echo "== «Клиенты и долги» (7.5): вкладки, фильтры, сверка сумм, «Сменить фото»"
+show_amounts "$JAR"
+page="$(curl -s -b "$JAR" "$BASE/clients")"
+n="$(grep -o '<tr data-client=' <<<"$page" | wc -l | tr -d ' ')"
+want="$(qsql0 "SELECT COUNT(*) FROM clients WHERE branch_id=1")"
+[ "$n" = "$want" ] && grep -q 'id="clientPanel"' <<<"$page" && grep -q 'id="clients-data"' <<<"$page" \
+  && ok "«Все клиенты»: $n строк (по одной на клиента), панель справа" || bad "«Все клиенты»: строк $n, в базе $want"
+page="$(curl -s -b "$JAR" "$BASE/clients/debts")"
+grep -q 'data-tab="debtors" aria-current="page"' <<<"$page" && ok "/clients/debts открывает «Должников»" || bad "/clients/debts не на «Должниках»"
+# Сверка с прежними «Долгами»: итог «Долг» и «Просрочено» на экране = сумма по планам прежним запросом.
+shown="$(grep -o 'data-sum="debt">[^<]*' <<<"$page" | sed 's/.*>//; s/[^0-9]//g')"
+want="$(qsql0 "SELECT ROUND(SUM(GREATEST(ip.total_amount - COALESCE((SELECT SUM(p.amount) FROM installment_payments p WHERE p.plan_id = ip.id), 0), 0))) FROM installment_plans ip JOIN sales s ON s.id = ip.sale_id WHERE s.branch_id = 1 AND ip.status IN ('active','overdue')")"
+[ -n "$shown" ] && [ "$shown" = "$want" ] && ok "долг на экране $shown = прежним «Долгам» (SQL $want)" || bad "долг на экране «$shown», SQL $want"
+shown="$(grep -o 'data-sum="overdue">[^<]*' <<<"$page" | sed 's/.*>//; s/[^0-9]//g')"
+want="$(qsql0 "SELECT ROUND(SUM(sch.amount_due - sch.amount_paid)) FROM installment_schedule sch JOIN installment_plans ip ON ip.id = sch.plan_id JOIN sales s ON s.id = ip.sale_id WHERE s.branch_id = 1 AND ip.status IN ('active','overdue') AND sch.due_date < CURDATE() AND sch.amount_paid + 0.005 < sch.amount_due")"
+[ -n "$shown" ] && [ "$shown" = "$want" ] && ok "просрочено на экране $shown = SQL $want" || bad "просрочено на экране «$shown», SQL $want"
+page="$(curl -s -b "$JAR" "$BASE/clients?tab=overdue")"
+n="$(grep -o '<tr data-client=' <<<"$page" | wc -l | tr -d ' ')"
+want="$(qsql0 "SELECT COUNT(DISTINCT ip.client_id) FROM installment_schedule sch JOIN installment_plans ip ON ip.id = sch.plan_id JOIN sales s ON s.id = ip.sale_id WHERE s.branch_id = 1 AND ip.status IN ('active','overdue') AND sch.due_date < CURDATE() AND sch.amount_paid + 0.005 < sch.amount_due")"
+[ "$n" = "$want" ] && [ "$(grep -o 'data-pay-plans=' <<<"$page" | wc -l | tr -d ' ')" = "$n" ] \
+  && ok "«Просрочили»: $n клиентов, у каждого «Принять»" || bad "«Просрочили»: строк $n, в базе $want"
+for qs in "tab=today" "tab=week" "grade=D" "grade=A&tab=debtors" "debt=big" "debt=small&sort=name" "sort=late&tab=overdue" "q=a" "tab=nope&grade=Z&debt=x&sort=y"; do
+  code=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/clients?$qs")
+  [ "$code" = "200" ] && ok "/clients?$qs → 200" || bad "/clients?$qs → $code"
+done
+# «Сменить фото»: файл → POST /clients/{id}/photo (без CSRF — 419), фото сохраняется вне public/ и отдаётся по входу.
+PPHONE="+998 00 000 75 75"
+T="$(csrf /clients)"
+r="$(curl -s -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$T" --data-urlencode "full_name=Smoke Photo 75" --data-urlencode "phone1=$PPHONE" "$BASE/clients/quick")"
+PC_ID="$(grep -o '"client":{"id":[0-9]*' <<<"$r" | grep -o '[0-9]*$')"
+IMG="smoke_photo_$$.jpg"   # в папке проекта: curl для Windows не видит /tmp из Git Bash
+docker compose exec -T app php -r '$i = imagecreatetruecolor(400, 300); imagefill($i, 0, 0, imagecolorallocate($i, 200, 90, 120)); imagejpeg($i);' > "$IMG"
+if [ -n "$PC_ID" ]; then
+  code=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -F "photo=@$IMG;type=image/jpeg" "$BASE/clients/$PC_ID/photo")
+  [ "$code" = "419" ] && ok "фото без CSRF — 419" || bad "фото без CSRF: $code"
+  T="$(csrf "/clients/$PC_ID")"
+  grep -q 'data-photo-open' <<<"$(curl -s -b "$JAR" "$BASE/clients/$PC_ID")" && ok "в карточке есть «Сменить фото»" || bad "в карточке нет «Сменить фото»"
+  loc=$(MSYS2_ARG_CONV_EXCL="redirect=" curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" -F "_csrf=$T" -F "redirect=/clients?c=$PC_ID" \
+    -F "photo=@$IMG;type=image/jpeg" "$BASE/clients/$PC_ID/photo")
+  PHOTO="$(qsql0 "SELECT photo FROM clients WHERE id=$PC_ID")"
+  case "$loc" in *"/clients?c=$PC_ID") ;; *) bad "после фото: $loc";; esac
+  if [ -n "$PHOTO" ] && [ "$PHOTO" != "NULL" ]; then
+    ctype=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' -b "$JAR" "$BASE$PHOTO")
+    [ -f "storage/uploads/clients/$(basename "$PHOTO")" ] && [ "${ctype%% *}" = "200" ] \
+      && ok "фото сохранено ($PHOTO, $ctype), вернулись на /clients?c=$PC_ID" || bad "фото: $ctype"
+    code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE$PHOTO")
+    [ "$code" = "403" ] && ok "фото без входа — 403" || bad "фото без входа: $code"
+    OLD="$PHOTO"
+    T="$(csrf "/clients/$PC_ID")"
+    curl -s -o /dev/null -b "$JAR" -c "$JAR" -F "_csrf=$T" -F "photo=@$IMG;type=image/jpeg" "$BASE/clients/$PC_ID/photo"
+    PHOTO="$(qsql0 "SELECT photo FROM clients WHERE id=$PC_ID")"
+    [ "$PHOTO" != "$OLD" ] && [ ! -e "storage/uploads/clients/$(basename "$OLD")" ] && ok "замена фото: старый файл удалён" || bad "замена фото: старый файл остался"
+    rm -f "storage/uploads/clients/$(basename "$PHOTO")"
+  else bad "фото не сохранено (photo=$PHOTO)"; fi
+  docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -e "DELETE FROM activity_log WHERE entity_type='client' AND entity_id=$PC_ID; DELETE FROM clients WHERE id=$PC_ID" 2>/dev/null
+  [ "$(qsql0 "SELECT COUNT(*) FROM clients WHERE id=$PC_ID OR phone1='$PPHONE'")" = "0" ] && ok "тестовый клиент с фото убран" || bad "тестовый клиент с фото остался"
+else bad "не создан клиент для проверки фото: $r"; fi
+rm -f "$IMG"
 
 echo "== Уборка: тестовая продажа и смена не остаются в базе"
 # Иначе каждый прогон оставлял в демо-базе чек, возврат и закрытую смену (этап 5.6). QARZ_SMOKE_KEEP=1 — оставить.

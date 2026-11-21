@@ -179,6 +179,9 @@ $router->get('/clients/{id}/edit', function (string $id) use ($clients) {
 $router->post('/clients/{id}/update', function (string $id) use ($clients) {
     $clients->update((int) $id);
 });
+$router->post('/clients/{id}/photo', function (string $id) use ($clients) {   // «Сменить фото» (этап 7.5)
+    $clients->updatePhoto((int) $id);
+});
 $router->post('/clients/{id}/delete', function (string $id) use ($clients) {
     $clients->delete((int) $id);
 });

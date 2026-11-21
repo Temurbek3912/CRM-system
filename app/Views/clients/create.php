@@ -12,13 +12,14 @@ use App\Core\View;
     </div>
 </div>
 
-<div class="card" style="max-width:520px;">
+<div class="ui-card cl-form">
     <?php foreach ($errors as $err): ?>
         <div class="alert alert-danger"><?= Icon::svg('alert') ?> <?= View::e($err) ?></div>
     <?php endforeach; ?>
 
     <form method="post" action="/clients" enctype="multipart/form-data">
         <?= Csrf::field() ?>
+        <?php $photoUrl = null; $photoName = ''; require __DIR__ . '/../partials/client_photo_field.php'; ?>
 
         <div class="field">
             <label for="full_name"><?= t('clients.full_name') ?></label>
@@ -54,14 +55,6 @@ use App\Core\View;
             </div>
         </div>
 
-        <div class="field">
-            <label for="photo"><?= t('clients.photo_optional') ?></label>
-            <input type="file" id="photo" name="photo" accept="image/jpeg,image/png,image/webp">
-            <button type="button" id="webcamBtn" class="btn btn-ghost" style="margin-top:8px;">
-                <?= Icon::svg('camera') ?> <?= t('common.take_photo') ?>
-            </button>
-            <div id="webcamPreview"></div>
-        </div>
 
         <div class="field">
             <label for="language"><?= t('clients.language_label') ?></label>

@@ -29,46 +29,52 @@ $today = date('Y-m-d');
 
 $hasTelegram = $telegramReady && !empty($client['telegram_chat_id']);
 ?>
-<div class="client-head">
-    <?php if ($client['photo']): ?>
-        <img class="client-avatar" src="<?= View::e($client['photo']) ?>" alt="">
-    <?php else: ?>
-        <div class="client-avatar" style="background:<?= View::avatarGradient($client['full_name']) ?>;" aria-hidden="true"><?= View::initials($client['full_name']) ?></div>
-    <?php endif; ?>
-    <div class="client-head-main">
+<div class="cl-card-head">
+    <span class="cl-panel__photo">
+        <?php if ($client['photo']): ?>
+            <img src="<?= View::e($client['photo']) ?>" alt="">
+        <?php else: ?>
+            <span aria-hidden="true"><?= View::e(View::initials($client['full_name'], 2)) ?></span>
+        <?php endif; ?>
+    </span>
+    <div class="cl-panel__t">
         <h1><?= View::e($client['full_name']) ?></h1>
-        <div class="client-head-meta">
+        <div class="cl-card-meta">
             <?php if ($phone !== ''): ?><a href="tel:<?= View::e($tel) ?>" class="tel-link"><?= Icon::svg('phone') ?> <?= View::e($phone) ?></a><?php endif; ?>
             <?php if ($client['phone2']): ?><a href="tel:<?= View::e(preg_replace('/[^\d+]/', '', $client['phone2'])) ?>" class="tel-link"><?= View::e($client['phone2']) ?></a><?php endif; ?>
-            <span class="muted">#<?= $cid ?></span>
-            <?php if ($summary['overdue'] > 0): ?><span class="badge danger"><?= t('status.overdue') ?></span><?php endif; ?>
+            <span><?= t('cl.since', ['year' => date('Y', strtotime((string) $client['created_at']))]) ?> · #<?= $cid ?></span>
             <?= View::gradeBadge($rating) ?>
             <?php if ($hasTelegram): ?><span class="badge plum">Telegram</span><?php endif; ?>
         </div>
+        <?php if (Auth::can('clients.create')): ?>
+            <button type="button" class="cl-link" data-photo-open data-photo-client="<?= $cid ?>" data-photo-name="<?= View::e($client['full_name']) ?>"
+                    data-photo-redirect="/clients/<?= $cid ?>"><?= Icon::svg('camera') ?> <?= t('cl.photo_change') ?></button>
+        <?php endif; ?>
     </div>
-    <div class="topbar-actions client-head-actions">
+    <div class="cl-card-acts">
         <?php if ($openPlans && Auth::can('sales.create')): ?>
-            <a class="btn btn-accent" href="#plans"
+            <a class="ui-btn ui-btn--accent c-clients ui-btn--lg" href="#plans"
                data-pay-plans="<?= View::e(json_encode($openPlans, JSON_UNESCAPED_UNICODE)) ?>"
                data-pay-client="<?= View::e($client['full_name']) ?>"
-               data-pay-redirect="/clients/<?= $cid ?>"><?= Icon::svg('wallet') ?> <?= t('clients.accept_payment') ?></a>
-        <?php endif; ?>
-        <?php if (Auth::can('sales.create')): ?>
-            <a class="btn btn-primary" href="/sales/create?client=<?= $cid ?>"><?= Icon::svg('cart') ?> <?= t('nav.new_sale') ?></a>
+               data-pay-redirect="/clients/<?= $cid ?>"><?= Icon::svg('cash') ?> <?= t('clients.accept_payment') ?></a>
         <?php endif; ?>
         <?php if ($tel !== ''): ?>
-            <a class="btn btn-ghost" href="tel:<?= View::e($tel) ?>"><?= Icon::svg('phone') ?> <?= t('debts.call') ?></a>
+            <a class="ui-btn" href="tel:<?= View::e($tel) ?>"><?= Icon::svg('phone') ?> <?= t('debts.call') ?></a>
         <?php endif; ?>
+        <?php if ($hasTelegram && $summary['remaining'] > 0): ?>
+            <form method="post" action="/clients/<?= $cid ?>/remind" class="inline-form">
+                <?= Csrf::field() ?>
+                <button type="submit" class="ui-btn"><?= Icon::svg('bell') ?> <?= t('cl.remind') ?></button>
+            </form>
+        <?php endif; ?>
+        <?php if (Auth::can('sales.create')): ?>
+            <a class="ui-btn" href="/sales/create?client=<?= $cid ?>"><?= Icon::svg('cart') ?> <?= t('ui.sell') ?></a>
+        <?php endif; ?>
+        <?php if (Auth::can('clients.create') || Auth::can('clients.delete')): ?>
         <details class="action-menu">
             <summary aria-label="<?= t('common.actions') ?>"><?= Icon::svg('more') ?></summary>
             <div class="menu">
                 <?php if (Auth::can('clients.create')): ?><a href="/clients/<?= $cid ?>/edit"><?= Icon::svg('edit') ?> <?= t('common.edit') ?></a><?php endif; ?>
-                <?php if ($hasTelegram): ?>
-                    <form method="post" action="/clients/<?= $cid ?>/remind">
-                        <?= Csrf::field() ?>
-                        <button type="submit"><?= Icon::svg('bell') ?> <?= t('clients.remind_debt') ?></button>
-                    </form>
-                <?php endif; ?>
                 <?php if (Auth::can('clients.delete')): ?>
                     <hr>
                     <form method="post" action="/clients/<?= $cid ?>/delete"
@@ -79,35 +85,34 @@ $hasTelegram = $telegramReady && !empty($client['telegram_chat_id']);
                 <?php endif; ?>
             </div>
         </details>
+        <?php endif; ?>
     </div>
 </div>
 
-<div class="metric-grid metric-grid-compact">
-    <div class="metric-card">
-        <div class="label"><?= Icon::svg('wallet') ?> <?= t('clients.sum_remaining') ?></div>
-        <div class="value"><?= View::money($summary['remaining']) ?></div>
-        <?php if ($creditLimit !== null): ?>
-            <div class="metric-sub<?= $summary['remaining'] > $creditLimit ? ' danger' : '' ?>"><?= t('rating.limit_of', ['limit' => View::money($creditLimit)]) ?></div>
-        <?php endif; ?>
+<div class="cl-trio cl-card-trio">
+    <div>
+        <span><?= t('cl.card_debt') ?></span>
+        <b><?= View::money($summary['remaining']) ?></b>
+        <?php if ($creditLimit !== null): ?><small class="<?= $summary['remaining'] > $creditLimit ? 'cl-bad' : 'muted' ?>"><?= t('rating.limit_of', ['limit' => View::money($creditLimit)]) ?></small><?php endif; ?>
     </div>
-    <div class="metric-card">
-        <div class="label"><?= Icon::svg('alert') ?> <?= t('debts.metric_overdue') ?></div>
-        <div class="value<?= $summary['overdue'] > 0 ? ' danger' : '' ?>"><?= View::money($summary['overdue']) ?></div>
-        <?php if ($summary['overdue'] > 0): ?><div class="metric-sub danger"><?= t('debts.days', ['days' => $summary['overdue_days']]) ?></div><?php endif; ?>
+    <div<?= $summary['overdue'] > 0 ? ' class="is-bad"' : '' ?>>
+        <span><?= t('cl.col_overdue') ?></span>
+        <b><?= View::money($summary['overdue']) ?></b>
+        <?php if ($summary['overdue'] > 0): ?><small><?= t('debts.days', ['days' => $summary['overdue_days']]) ?></small><?php endif; ?>
     </div>
-    <div class="metric-card">
-        <div class="label"><?= Icon::svg('calendar') ?> <?= t('debts.next_payment') ?></div>
+    <div>
+        <span><?= t('cl.card_next') ?></span>
         <?php if ($summary['next_date']): ?>
-            <div class="value accent"><?= View::money($summary['next_amount']) ?></div>
-            <div class="metric-sub<?= $summary['next_date'] < $today ? ' danger' : '' ?>"><?= View::e(date('d.m.Y', strtotime($summary['next_date']))) ?></div>
+            <b><?= View::money($summary['next_amount']) ?></b>
+            <small class="<?= $summary['next_date'] < $today ? 'cl-bad' : 'muted' ?>"><?= View::e(date('d.m.Y', strtotime($summary['next_date']))) ?></small>
         <?php else: ?>
-            <div class="value muted">—</div>
+            <b class="muted">—</b>
         <?php endif; ?>
     </div>
-    <div class="metric-card">
-        <div class="label"><?= Icon::svg('receipt') ?> <?= t('clients.sum_bought') ?></div>
-        <div class="value"><?= View::money($summary['bought']) ?></div>
-        <div class="metric-sub"><?= t('clients.purchases_count', ['count' => $summary['purchases']]) ?></div>
+    <div>
+        <span><?= t('cl.card_bought') ?></span>
+        <b><?= View::money($summary['bought']) ?></b>
+        <small class="muted"><?= t('clients.purchases_count', ['count' => $summary['purchases']]) ?></small>
     </div>
 </div>
 
@@ -267,6 +272,10 @@ $hasTelegram = $telegramReady && !empty($client['telegram_chat_id']);
 
 <?php require __DIR__ . '/../partials/pay_modal.php'; ?>
 <script src="/assets/js/pay-modal.js"></script>
+<?php if (Auth::can('clients.create')): // «Сменить фото» — файл или камера (этап 7.5) ?>
+<?php require __DIR__ . '/../partials/photo_modal.php'; ?>
+<script src="/assets/js/webcam-capture.js"></script>
+<?php endif; ?>
 
 <?php if (!empty($_GET['paid_plan']) && ctype_digit((string) $_GET['paid_plan'])): ?>
 <?php /* Тихо, в фоне — страница уже показана, ждать ответ от Telegram не нужно. */ ?>

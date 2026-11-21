@@ -14,53 +14,84 @@ use App\Core\ReminderService;
 use App\Core\TelegramNotifier;
 use App\Core\Upload;
 use App\Core\View;
+use App\Services\ClientDebts;
 use App\Services\ClientRisk;
 use App\Services\DebtService;
 
 class ClientController
 {
-    public function index(): void
+    /**
+     * «Клиенты и долги» (этап 7.5, макет docs/mockups/stage7 — экран 4): один раздел вместо «Клиентов» и «Долгов».
+     * Вкладки Все / Должники / Просрочили / Платят сегодня / На неделе со счётчиками, поиск, выпадающие фильтры
+     * (надёжность, сумма долга, сортировка), таблица — одна строка на клиента, справа панель клиента.
+     * «Зона» режима скрытности (7.3): скрыто — списка, сумм и должников нет в HTML (их даже не запрашиваем).
+     * /clients/debts (было /debts) — тот же экран, по умолчанию на «Должниках»; старое ?status= понимается.
+     */
+    public function index(string $defaultTab = 'all'): void
     {
         Auth::requireLogin();
         \App\Core\Privacy::zone();   // режим скрытности (этап 7.3)
-        $db = Database::connection();
-        $q = trim($_GET['q'] ?? '');
+        $tab = (string) ($_GET['tab'] ?? '');
+        if ($tab === '' && isset($_GET['status'])) {
+            $tab = ['overdue' => 'overdue', 'week' => 'week', 'active_overdue' => 'debtors', 'paid' => 'all'][(string) $_GET['status']] ?? '';
+        }
+        if (!in_array($tab, ClientDebts::TABS, true)) {
+            $tab = $defaultTab;
+        }
+        $q = trim((string) ($_GET['q'] ?? ''));
+        $grade = strtoupper((string) ($_GET['grade'] ?? ''));
+        $grade = in_array($grade, ClientDebts::GRADES, true) ? $grade : '';
+        $debt = isset(ClientDebts::DEBT_BUCKETS[$_GET['debt'] ?? '']) ? (string) $_GET['debt'] : '';
+        $sort = in_array($_GET['sort'] ?? '', ClientDebts::SORTS, true) ? (string) $_GET['sort'] : '';
+        $state = ['tab' => $tab, 'q' => $q, 'grade' => $grade, 'debt' => $debt, 'sort' => $sort];
 
-        // Долг считаем сразу в списке — явно попросили видеть фото, имя,
-        // телефон и сумму долга вместе на одном экране.
-        $debtExpr = "COALESCE(SUM(GREATEST(ip.total_amount - COALESCE(paid.total_paid,0), 0)), 0)";
-
-        if ($q !== '') {
-            $stmt = $db->prepare(
-                "SELECT c.*, {$debtExpr} AS debt
-                 FROM clients c
-                 LEFT JOIN installment_plans ip ON ip.client_id = c.id AND ip.status IN ('active','overdue')
-                 LEFT JOIN (
-                     SELECT plan_id, SUM(amount) AS total_paid FROM installment_payments GROUP BY plan_id
-                 ) paid ON paid.plan_id = ip.id
-                 WHERE c.branch_id = :b AND (c.full_name LIKE :q OR c.phone1 LIKE :q2)
-                 GROUP BY c.id
-                 ORDER BY c.full_name LIMIT 200"
-            );
-            // Имена параметров не повторяются: при настоящих подготовленных запросах (EMULATE_PREPARES = false)
-            // повтор :q даёт HY093 и ошибку 500 — см. docs/dev-tools/check_sql_params.py.
-            $stmt->execute(['b' => Auth::branchId(), 'q' => '%' . $q . '%', 'q2' => '%' . $q . '%']);
-        } else {
-            $stmt = $db->prepare(
-                "SELECT c.*, {$debtExpr} AS debt
-                 FROM clients c
-                 LEFT JOIN installment_plans ip ON ip.client_id = c.id AND ip.status IN ('active','overdue')
-                 LEFT JOIN (
-                     SELECT plan_id, SUM(amount) AS total_paid FROM installment_payments GROUP BY plan_id
-                 ) paid ON paid.plan_id = ip.id
-                 WHERE c.branch_id = :b
-                 GROUP BY c.id
-                 ORDER BY c.created_at DESC LIMIT 200"
-            );
-            $stmt->execute(['b' => Auth::branchId()]);
+        if (\App\Core\Privacy::masked()) {
+            View::render('clients/index', ['masked' => true, 'state' => $state, 'defaultTab' => $defaultTab]);
+            return;
         }
 
-        View::render('clients/index', ['clients' => $stmt->fetchAll(), 'q' => $q]);
+        DebtMaintenance::refreshOverdueStatuses();
+        $db = Database::connection();
+        $b = (int) Auth::branchId();
+        $service = new ClientDebts($db);
+        $all = $service->rows($b, $q);
+        $ratings = (new ClientRisk($db))->ratings(array_map('intval', array_column($all, 'id')));
+        $all = array_values(array_filter($all, static function (array $r) use ($grade, $debt, $ratings): bool {
+            return ($grade === '' || ($ratings[(int) $r['id']]['grade'] ?? null) === $grade) && ClientDebts::inDebtBucket($r, $debt);
+        }));
+
+        // Счётчики вкладок — с теми же поиском и фильтрами, чтобы числа совпадали со списком.
+        $counts = array_fill_keys(ClientDebts::TABS, 0);
+        $totals = ['debt' => 0.0, 'overdue' => 0.0];
+        foreach ($all as $r) {
+            foreach (ClientDebts::TABS as $t) {
+                $counts[$t] += ClientDebts::inTab($r, $t) ? 1 : 0;
+            }
+        }
+        $rows = array_values(array_filter($all, static fn (array $r): bool => ClientDebts::inTab($r, $tab)));
+        foreach ($rows as $r) {
+            $totals['debt'] += $r['debt'];
+            $totals['overdue'] += $r['overdue'];
+        }
+        ClientDebts::sort($rows, $sort !== '' ? $sort : ClientDebts::DEFAULT_SORT[$tab]);
+        $limit = 300;
+        $more = max(0, count($rows) - $limit);
+        $rows = array_slice($rows, 0, $limit);
+        $plans = $service->openPlans($b, array_map(static fn ($r) => (int) $r['id'], array_filter($rows, static fn ($r) => $r['debt'] > 0)));
+
+        View::render('clients/index', [
+            'masked'     => false,
+            'state'      => $state,
+            'defaultTab' => $defaultTab,
+            'rows'       => $rows,
+            'more'       => $more,
+            'counts'     => $counts,
+            'totals'     => $totals,
+            'ratings'    => $ratings,
+            'plans'      => $plans,
+            'selected'   => (int) ($_GET['c'] ?? 0),
+            'telegramReady' => TelegramNotifier::isConfigured(TelegramNotifier::CLIENT),
+        ]);
     }
 
     public function create(): void
@@ -486,6 +517,47 @@ class ClientController
             ? t('flash.msg_sent')
             : t('flash.msg_failed');
 
+        header('Location: ' . $back);
+        exit;
+    }
+
+    /**
+     * POST /clients/{id}/photo — «Сменить фото» (этап 7.5): файл или снимок камерой из панели клиента и карточки.
+     * Право clients.create (как правка клиента), CSRF, клиент своего филиала; сжатие и проверка типа — Upload::image.
+     * Старый файл фото удаляется, если он лежал в storage/uploads/clients и больше ни у кого не стоит.
+     */
+    public function updatePhoto(int $id): void
+    {
+        Auth::requirePermission('clients.create');
+        Csrf::requireValid();
+        $db = Database::connection();
+        $stmt = $db->prepare('SELECT id, photo FROM clients WHERE id = :id AND branch_id = :b');
+        $stmt->execute(['id' => $id, 'b' => Auth::branchId()]);
+        $client = $stmt->fetch();
+        if (!$client) {
+            http_response_code(404);
+            View::render('errors/404', [], withLayout: false);
+            return;
+        }
+        $back = DebtController::safeRedirect($_POST['redirect'] ?? '', '/clients/' . $id);
+        [$ok, $pathOrError] = Upload::image($_FILES['photo'] ?? [], 'clients');
+        if (!$ok || $pathOrError === '') {
+            $_SESSION['flash_error'] = $ok ? t('cl.photo_none') : $pathOrError;
+            header('Location: ' . $back);
+            exit;
+        }
+        $db->prepare('UPDATE clients SET photo = :p WHERE id = :id')->execute(['p' => $pathOrError, 'id' => $id]);
+        $old = (string) ($client['photo'] ?? '');
+        if ($old !== '' && $old !== $pathOrError && str_starts_with($old, '/uploads/clients/')) {
+            $still = $db->prepare('SELECT COUNT(*) FROM clients WHERE photo = :p');
+            $still->execute(['p' => $old]);
+            $file = Upload::safeName(basename($old)) !== null ? Upload::clientPhotoPath(basename($old)) : null;
+            if ((int) $still->fetchColumn() === 0 && $file !== null && is_file($file)) {
+                @unlink($file);
+            }
+        }
+        Activity::log('client.photo', 'client', $id);
+        $_SESSION['flash_success'] = t('cl.photo_saved');
         header('Location: ' . $back);
         exit;
     }
