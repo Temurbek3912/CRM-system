@@ -165,6 +165,7 @@ $router->get('/clients/search', [$clients, 'search']);
 $router->get('/clients/check-duplicate', [$clients, 'checkDuplicate']);
 $router->get('/clients/create', [$clients, 'create']);
 $router->post('/clients', [$clients, 'store']);
+$router->post('/clients/quick', [$clients, 'quickStore']);   // новый клиент из окна «Продать» (этап 7.4), JSON
 // Фото клиентов — только через проверку входа и филиала (файлы в storage/uploads/clients, не в public/).
 $router->get('/uploads/clients/{file}', function (string $file) use ($clients) {
     $clients->photo($file);

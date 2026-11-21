@@ -51,7 +51,22 @@ class SaleController
             $stmt->execute(['id' => $cid, 'b' => Auth::branchId()]);
             $initialClient = ClientController::withRisk(array_filter([$stmt->fetch(\PDO::FETCH_ASSOC)]))[0] ?? null;
         }
-        View::render('sales/create', ['errors' => [], 'initialClient' => $initialClient]);
+        self::renderForm([], $initialClient);
+    }
+
+    /**
+     * Экран «Продать» (этап 7.4). Быстрые категории — те, где сейчас есть товар в магазине (больше товаров — левее),
+     * не больше 8: иначе плитки займут весь экран кассы.
+     */
+    private static function renderForm(array $errors, ?array $initialClient = null): void
+    {
+        $stmt = Database::connection()->prepare(
+            "SELECT c.id, c.name, COUNT(*) AS n FROM categories c
+             JOIN products p ON p.category_id = c.id AND p.branch_id = :b AND p.is_active = 1 AND p.location = 'shop' AND p.qty_in_stock > 0
+             GROUP BY c.id, c.name ORDER BY n DESC, c.name LIMIT 8"
+        );
+        $stmt->execute(['b' => Auth::branchId()]);
+        View::render('sales/create', ['errors' => $errors, 'initialClient' => $initialClient, 'categories' => $stmt->fetchAll(\PDO::FETCH_ASSOC)]);
     }
 
     public function store(): void
@@ -88,11 +103,11 @@ class SaleController
                 'default_credit_limit' => self::defaultCreditLimit(),
             ]);
         } catch (FinanceException $e) {
-            View::render('sales/create', ['errors' => [$e->message()]]);
+            self::renderForm([$e->message()]);
             return;
         } catch (\Throwable $e) {
             AppLog::write('Sale create failed: ' . $e->getMessage());
-            View::render('sales/create', ['errors' => [t('err.sale_failed')]]);
+            self::renderForm([t('err.sale_failed')]);
             return;
         }
 

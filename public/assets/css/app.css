@@ -1852,3 +1852,115 @@ main > .ui-veil { margin-top: var(--gap-md, 16px); }
   .home-row .home-amt { margin-left: auto; }
   .ui-veil { padding: 32px 16px; }
 }
+
+/* =====================================================================
+   «Продать» (этап 7.4, макет docs/mockups/stage7 — экран 3). Слева товары, справа оплата.
+   ===================================================================== */
+.sell { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 16px; align-items: start; }
+.sell-left { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.sell-scan { position: relative; display: flex; align-items: center; }
+.sell-scan__ico { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); color: var(--sell); pointer-events: none; display: flex; }
+.sell-scan__ico svg { width: 28px; height: 28px; }
+.sell-scan input { height: var(--h-lg); padding: 0 96px 0 56px; font-size: 17px; border: 2px solid var(--sell); border-radius: var(--r-lg); background: var(--surface); }
+.sell-scan > kbd { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); }
+.sell-scan__cam { position: absolute; right: 52px; top: 50%; transform: translateY(-50%); }
+.sell-scan__cam[hidden] { display: none; }
+.sell-scan .search-dropdown { max-height: min(60vh, 460px); overflow-y: auto; }
+.sell-pitem { display: flex; gap: 10px; align-items: center; }
+.sell-thumb { width: 36px; height: 36px; flex: none; border-radius: var(--r-sm); object-fit: cover; display: inline-grid; place-items: center;
+  background: var(--sell-soft); color: var(--sell); font: 700 13px/1 var(--f-head); }
+.sell-cats { display: flex; gap: 8px; flex-wrap: wrap; }
+.sell-cat { min-height: 40px; padding: 0 16px; border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  font: 600 var(--fs-sm)/1 var(--f-head); cursor: pointer; }
+.sell-cat:hover { background: var(--sunk); }
+.sell-cat.on { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.sell-cart { padding: 6px 14px 12px; }
+.sell-cart .cart-table { margin-top: 0; }
+.sell-cart .cart-table th, .sell-cart .cart-table td { padding-left: 6px; padding-right: 6px; }
+.sell-cart .cart-table .priceInput { width: 100px; }
+.sell-cart .cart-table th:first-child, .sell-cart .cart-table td:first-child { min-width: 160px; }
+.sell-name { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.sell-name strong { display: block; overflow-wrap: anywhere; }
+/* Колонка «В долг» — только в режиме «Рассрочка» (галочкой часть товаров можно оставить за наличные — смешанная). */
+.sell:not(.sell--credit) table.data th.sell-col-credit, .sell:not(.sell--credit) table.data td.sell-col-credit { display: none; }
+
+.sell-panel { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 16px; min-width: 0;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); padding: 18px; }
+.sell-block { display: flex; flex-direction: column; gap: 8px; }
+.sell-block[hidden], .sell-split[hidden], .sell-mini[hidden] { display: none; }
+.sell-lbl { display: flex; align-items: center; gap: 8px; font: 700 var(--fs-xs)/1.3 var(--f-head); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.sell-lbl kbd { margin-left: auto; text-transform: none; letter-spacing: 0; }
+
+.sell-client { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 14px; background: var(--clients-soft); }
+.sell-client--none { background: var(--sunk); border: 1px dashed var(--line-strong); }
+.sell-client--need { background: var(--warn-soft); border-color: var(--warn); }
+.sell-client--need .sell-ava { color: var(--warn); }
+.sell-client__t { flex: 1; min-width: 0; }
+.sell-client__t b { display: block; overflow-wrap: anywhere; }
+.sell-client__t small { display: block; color: var(--muted); font-size: var(--fs-sm); }
+.sell-client__acts { display: flex; flex-direction: column; gap: 4px; }
+.sell-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.sell-ava { width: 40px; height: 40px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--surface); color: var(--clients);
+  font: 800 15px/1 var(--f-head); }
+.sell-ava svg { width: 20px; height: 20px; }
+
+.sell-pay3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.sell-pay3 button, .sell-seg2 button, .sell-terms button, .sell-given button {
+  border: 2px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; font-family: var(--f-head); }
+.sell-pay3 button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 12px 6px; border-radius: 14px; font-weight: 700; font-size: 14px; min-height: 76px; }
+.sell-pay3 svg { width: 26px; height: 26px; }
+.sell-pay3 button.on, .sell-seg2 button.on, .sell-terms button.on, .sell-given button.on { border-color: var(--sell); background: var(--sell-soft); color: var(--sell); }
+.sell-pay3 button:hover:not(.on), .sell-seg2 button:hover:not(.on), .sell-terms button:hover:not(.on), .sell-given button:hover:not(.on) { background: var(--sunk); }
+.sell-seg2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.sell-seg2 button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--h-sm); border-radius: var(--r-sm); font-weight: 600; font-size: var(--fs-sm); }
+.sell-seg2 svg { width: 18px; height: 18px; }
+.sell-terms { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.sell-terms button { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 8px 0; border-radius: var(--r-md); min-height: 56px; }
+.sell-terms b { font-size: 20px; line-height: 1.1; }
+.sell-terms small { font-size: var(--fs-xs); color: inherit; }
+.sell-down { margin: 0; }
+.sell-given { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.sell-given:empty { display: none; }
+.sell-given button { padding: 10px 0; min-height: var(--h-sm); border-width: 1px; border-radius: var(--r-sm); font-weight: 700; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.sell-given button.on { border-width: 2px; }
+.sell-given-other { margin: 0; }
+.sell-kv { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-variant-numeric: tabular-nums; }
+.sell-kv > span { color: var(--muted); font-weight: 600; }
+.sell-change b { color: var(--sell); font-size: 20px; }
+.sell-change[hidden] { display: none; }
+.sell-split { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: var(--r-md); background: var(--sunk); }
+.sell-total { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding-top: 12px; border-top: 1px dashed var(--line-strong); }
+.sell-total > span { color: var(--muted); font-weight: 600; }
+.sell-total small { font-weight: 500; }
+.sell-total b { font: 800 var(--fs-total)/1.1 var(--f-head); letter-spacing: -.02em; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+.sell-panel .pos-limit-warn { margin: 0; background: var(--warn-soft); color: var(--warn); }
+
+/* Окно выбора клиента и камера-сканер */
+.sell-cmodal { max-width: 480px; }
+.sell-csearch { margin-bottom: 10px; }
+.sell-clist { display: flex; flex-direction: column; gap: 6px; max-height: min(50vh, 380px); overflow-y: auto; margin-bottom: 12px; }
+.sell-citem { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 10px; border-radius: var(--r-md);
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; font: inherit; }
+.sell-citem:hover, .sell-citem:focus-visible { background: var(--clients-soft); border-color: var(--clients); }
+.sell-qc-actions { display: flex; gap: 8px; justify-content: space-between; flex-wrap: wrap; }
+#qcError .ui-btn { margin-top: 6px; }
+.sell-camera { max-width: 440px; }
+.sell-camera video { width: 100%; border-radius: var(--r-md); background: #000; aspect-ratio: 4 / 3; object-fit: cover; }
+
+@media (max-width: 1100px) {
+  .sell { grid-template-columns: minmax(0, 1fr); }
+  .sell-panel { position: static; }
+}
+@media (max-width: 600px) {
+  .sell-scan input { padding-right: 52px; font-size: 16px; }
+  .sell-scan > kbd { display: none; }
+  .sell-scan__cam { right: 6px; }
+  .sell-cats { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+  .sell-cat { flex: none; }
+  .sell-panel { padding: 14px; }
+  .sell-client { flex-wrap: wrap; }
+  .sell-client__t { flex-basis: calc(100% - 52px); }
+  .sell-client__acts { flex-direction: row; margin-left: 52px; }
+  .sell-given { grid-template-columns: repeat(2, 1fr); }
+  .sell-total b { font-size: 28px; }
+}

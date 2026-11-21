@@ -4,7 +4,7 @@
 //   node tests/e2e/browser_test.mjs [адрес]     по умолчанию http://localhost:8080 (Docker с демо-данными)
 //
 // Использует установленный Microsoft Edge (или Chrome: QARZ_E2E_CHANNEL=chrome). Только читает и щёлкает:
-// продажа не проводится, база не меняется — убирать за прогоном нечего.
+// тестовые продажи и права убираются в конце прогона (см. ниже).
 // Проверяет: вход (название магазина в заголовке и шапке, свой favicon), что на основных страницах нет ошибок JS
 // и нарушений CSP, глобальный поиск Ctrl+K, корзину POS (поиск товара → строка в корзине → итог), переключение
 // периода на графике «Доходов», вкладки настроек, мобильное меню и выход.
@@ -16,6 +16,8 @@
 // Этап 7.8: владелец выдаёт кассиру «Возвраты» на экране «Сотрудники» → кассир (уже в программе) делает возврат;
 // владелец сбрасывает права к набору → у кассира нет кнопки, адрес — 403. Для этого создаётся одна тестовая продажа,
 // в конце она убирается tests/purge_test_traces.php (вместе с возвратом), записи журнала о правах — тоже.
+// Этап 7.4 «Продать»: через экран проводятся 4 продажи — наличные и карта без клиента (чек без имени, в «Чеках» —
+// «Без клиента»), рассрочка с клиентом из окна выбора (без клиента «Оформить» не уходит) и смешанная; убираются в конце.
 import { chromium } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -34,6 +36,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const sql = (q) => execFileSync('docker', ['compose', 'exec', '-T', 'db', 'mariadb', '-uqarz', '-pqarz', 'qarz_pro', '-N', '-e', q],
   { cwd: ROOT, encoding: 'utf8' }).trim();
 let testSaleId = null;
+const uiSales = [];   // продажи этапа 7.4 через экран «Продать» — убираются в конце
 let logFrom = null;
 
 let passed = 0;
@@ -173,6 +176,113 @@ try {
     ok(`товар добавлен, итог посчитан: ${total}`, Number(total) > 0);
   } else {
     ok('поиск товара в кассе показывает результаты', false);
+  }
+
+  console.log('== «Продать» (7.4): нал и карта без клиента, рассрочка с клиентом из окна, смешанная');
+  {
+    const codeA = sql('SELECT barcode FROM products WHERE id = 4');
+    const codeB = sql('SELECT barcode FROM products WHERE id = 1');
+    const clientName = sql('SELECT full_name FROM clients WHERE id = 1');
+    const saleIdFrom = (url) => (url.match(/sales\/(\d+)\/receipt/) || [])[1] || null;
+    // waitForFunction здесь не годится: строгий CSP (без eval) его блокирует — опрашиваем сами.
+    const pieces = () => page.evaluate(() => Array.from(document.querySelectorAll('#cartBody .qtyInput')).reduce((s, i) => s + Number(i.value), 0));
+    const scan = async (code) => {
+      const before = await pieces();
+      await page.fill('#productSearch', code);
+      await page.press('#productSearch', 'Enter');
+      for (let t = 0; t < 50 && (await pieces()) <= before; t++) { await page.waitForTimeout(100); }
+    };
+    const submit = async () => {
+      await Promise.all([page.waitForURL(/\/sales\/\d+\/receipt/, { timeout: 10000 }), page.keyboard.press('F9')]);
+      const id = saleIdFrom(page.url());
+      if (id) { uiSales.push(id); }
+      return id;
+    };
+    const receiptText = async () => (await page.locator('body').innerText()).replace(/\s+/g, ' ');
+
+    // Наличные без клиента: «Без клиента» по умолчанию, быстрая сумма «Покупатель дал» и сдача.
+    await page.goto(`${BASE}/sales/create`);
+    ok('продажа открывается «Без клиента», «Наличные» нажата', (await page.locator('#clientBox .sell-client--none').count()) === 1
+      && (await page.locator('.sell-pay3 [data-pay=cash]').getAttribute('aria-pressed')) === 'true' && (await page.inputValue('#clientIdInput')) === '');
+    await scan(codeA);
+    await scan(codeA);
+    ok('скан дважды — одна строка, 2 шт.', (await page.locator('#cartBody .qtyInput').count()) === 1 && (await page.inputValue('#cartBody .qtyInput')) === '2');
+    const quick = page.locator('#givenQuick button');
+    ok('«Покупатель дал»: 4 быстрые суммы', (await quick.count()) === 4);
+    await quick.nth(1).click();
+    const total = Number(((await page.textContent('#totalPreview')) || '').replace(/\D/g, ''));
+    const given = Number(((await quick.nth(1).getAttribute('data-given')) || '0'));
+    const change = Number(((await page.textContent('#changePreview')) || '').replace(/\D/g, ''));
+    ok(`сдача: ${given} − ${total} = ${change}`, given > total && change === given - total && await page.locator('#changeBox').isVisible());
+    const cashId = await submit();
+    let rt = await receiptText();
+    ok(`наличные без клиента → чек №${cashId} без имени, «Наличными»`, !!cashId && !rt.includes('Клиент:') && rt.includes('Наличными'));
+
+    // Карта без клиента: «Покупатель дал» не нужен.
+    await page.goto(`${BASE}/sales/create`);
+    await scan(codeB);
+    await page.click('.sell-pay3 [data-pay=card]');
+    ok('«Карта»: «Покупатель дал» спрятан, окно клиента не открылось', !(await page.locator('#givenBox').isVisible())
+      && !(await page.locator('#clientModal').isVisible()));
+    const cardId = await submit();
+    rt = await receiptText();
+    ok(`карта без клиента → чек №${cardId} без имени, «Картой»`, !!cardId && !rt.includes('Клиент:') && rt.includes('Картой')
+      && sql(`SELECT CONCAT(IFNULL(client_id,'null'),'|',sale_type,'|',cash_payment_method) FROM sales WHERE id = ${cardId}`) === 'null|cash|card');
+
+    // Рассрочка без клиента: сразу окно выбора; закрыли — F9 не оформляет, а снова просит клиента.
+    await page.goto(`${BASE}/sales/create`);
+    await scan(codeB);
+    await page.click('.sell-pay3 [data-pay=credit]');
+    await page.locator('#clientModal').waitFor({ state: 'visible', timeout: 3000 }).catch(() => {});
+    ok('«Рассрочка» без клиента → окно «Кто покупает в рассрочку?»', await page.locator('#clientModal').isVisible());
+    await page.keyboard.press('Escape');
+    await page.locator('#clientModal').waitFor({ state: 'hidden', timeout: 3000 }).catch(() => {});
+    ok('без клиента — жёлтая подсказка «выберите клиента»', (await page.locator('#clientBox .sell-client--need').count()) === 1);
+    await page.click('#saleSubmit');
+    await page.locator('#clientModal').waitFor({ state: 'visible', timeout: 3000 }).catch(() => {});
+    ok('«Оформить» без клиента не уходит, а открывает окно клиента', page.url().endsWith('/sales/create') && await page.locator('#clientModal').isVisible());
+    await page.fill('#clientSearch', clientName.split(' ')[0]);
+    const citem = page.locator('#clientResults .sell-citem', { hasText: clientName }).first();
+    await citem.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+    ok('в окне у клиента видны долг/надёжность', (await citem.locator('.ui-chip').count()) > 0);
+    await citem.click();
+    ok('клиент выбран, окно закрыто', (await page.inputValue('#clientIdInput')) === '1' && !(await page.locator('#clientModal').isVisible()));
+    await page.click('.sell-terms [data-months="6"]');
+    ok('срок 6 мес., «Каждый месяц» посчитан', (await page.inputValue('#months')) === '6' && /\d/.test((await page.textContent('#monthlyPreview')) || ''));
+    const creditId = await submit();
+    rt = await receiptText();
+    ok(`рассрочка → чек №${creditId} с клиентом, 6 мес.`, !!creditId && rt.includes(clientName) && /6 мес/.test(rt)
+      && sql(`SELECT CONCAT(client_id,'|',sale_type) FROM sales WHERE id = ${creditId}`) === '1|installment');
+
+    // Смешанная: два товара, у одного сняли «В долг»; взнос — картой.
+    await page.goto(`${BASE}/sales/create?client=1`);
+    ok('/sales/create?client=1 — клиент уже выбран', (await page.inputValue('#clientIdInput')) === '1');
+    await scan(codeA);
+    await scan(codeB);
+    await page.click('.sell-pay3 [data-pay=credit]');
+    ok('«Рассрочка» с выбранным клиентом — окно не открывается, колонка «В долг» видна',
+      !(await page.locator('#clientModal').isVisible()) && await page.locator('#cartBody .creditCheck').first().isVisible());
+    await page.locator('#cartBody .creditCheck').nth(1).uncheck();
+    await page.fill('#down_payment', '10000');
+    await page.click('.sell-seg2 [data-now=card]');
+    ok('«Сейчас» и «В долг» посчитаны', await page.locator('#splitPreview').isVisible() && (await page.inputValue('#cashMethodInput')) === 'card');
+    const mixedId = await submit();
+    ok(`смешанная → чек №${mixedId}: mixed, картой`, !!mixedId
+      && sql(`SELECT CONCAT(sale_type,'|',cash_payment_method) FROM sales WHERE id = ${mixedId}`) === 'mixed|card');
+
+    // В отчёте «Чеки» продажа без клиента — «Без клиента».
+    await page.goto(`${BASE}/reports/sales`);
+    if ((await amounts()) === 'hidden') { await f8(); }
+    const row = page.locator('tr', { hasText: `MM-${String(cashId).padStart(5, '0')}` }).first();
+    ok('в «Чеках» продажа без клиента — «Без клиента»', ((await row.innerText().catch(() => '')) || '').includes('Без клиента'));
+    // Суммы оставляем показанными, как до блока: дальше «Доходы» ждут график.
+
+    // Телефон: экран «Продать» не шире 375 px.
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(`${BASE}/sales/create`);
+    await scan(codeA);
+    ok('телефон: «Продать» с товаром не шире экрана', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await page.setViewportSize({ width: 1366, height: 840 });
   }
 
   console.log('== «Доходы»: переключение периода графика');
@@ -340,10 +450,11 @@ try {
 } finally {
   // Уборка 7.8: тестовая продажа с возвратом, права кассира — к набору, записи журнала о правах.
   try {
-    if (testSaleId) {
-      const out = execFileSync('docker', ['compose', 'exec', '-T', 'app', 'php', 'tests/purge_test_traces.php', `--sales=${testSaleId}`, '--apply'],
+    const toPurge = [testSaleId, ...uiSales].filter(Boolean);
+    if (toPurge.length) {
+      const out = execFileSync('docker', ['compose', 'exec', '-T', 'app', 'php', 'tests/purge_test_traces.php', `--sales=${toPurge.join(',')}`, '--apply'],
         { cwd: ROOT, encoding: 'utf8' });
-      ok(`уборка: продажа №${testSaleId} удалена, база сходится`, /Удалено/.test(out), out);
+      ok(`уборка: продажи №${toPurge.join(', ')} удалены, база сходится`, /Удалено/.test(out), out);
     }
     if (logFrom !== null) {
       sql(`DELETE FROM user_permissions WHERE user_id = (SELECT id FROM users WHERE username = '${CASH_LOGIN}')`);

@@ -166,6 +166,60 @@ class ClientController
     }
 
     /**
+     * POST /clients/quick — новый клиент прямо из окна «Продать» (этап 7.4): только имя и телефон, ответ — JSON
+     * в том же виде, что /clients/search (долг, надёжность, лимит), чтобы касса сразу выбрала его для рассрочки.
+     * Тот же телефон уже у клиента этого филиала — 409 и этот клиент: кассир выбирает его, второго не создаём.
+     */
+    public function quickStore(): void
+    {
+        Auth::requirePermission('clients.create');
+        Csrf::requireValid();
+        header('Content-Type: application/json; charset=utf-8');
+
+        $fullName = trim((string) ($_POST['full_name'] ?? ''));
+        $phone1   = trim((string) ($_POST['phone1'] ?? ''));
+        $errors = [];
+        if ($fullName === '') {
+            $errors[] = t('err.client_name_required');
+        }
+        if ($phone1 === '') {
+            $errors[] = t('err.client_phone_required');
+        }
+        if ($errors) {
+            http_response_code(422);
+            echo json_encode(['errors' => $errors], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+
+        $db = Database::connection();
+        $row = static function (int $id) use ($db): ?array {
+            $stmt = $db->prepare('SELECT c.id, c.full_name, c.phone1, ' . self::DEBT_COLUMNS . ' FROM clients c WHERE c.id = :id');
+            $stmt->execute(['id' => $id]);
+            return self::withRisk(array_filter([$stmt->fetch(\PDO::FETCH_ASSOC)]))[0] ?? null;
+        };
+
+        $dup = $db->prepare('SELECT id FROM clients WHERE branch_id = :b AND (phone1 = :p OR phone2 = :p2) ORDER BY id LIMIT 1');
+        $dup->execute(['b' => Auth::branchId(), 'p' => $phone1, 'p2' => $phone1]);
+        $dupId = (int) $dup->fetchColumn();
+        if ($dupId > 0) {
+            http_response_code(409);
+            echo json_encode(['existing' => $row($dupId)], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+
+        $db->prepare(
+            "INSERT INTO clients (branch_id, full_name, phone1, phone2, passport_series, passport_number, address, note, photo, language, created_by, created_at)
+             VALUES (:b, :name, :phone, '', '', '', '', '', NULL, :lang, :by, NOW())"
+        )->execute([
+            'b' => Auth::branchId(), 'name' => $fullName, 'phone' => $phone1, 'lang' => I18n::lang(), 'by' => Auth::userId(),
+        ]);
+        $clientId = (int) $db->lastInsertId();
+        Activity::log('create', 'client', $clientId, "full_name={$fullName}, from=sale");
+
+        echo json_encode(['client' => $row($clientId)], JSON_UNESCAPED_UNICODE);
+    }
+
+    /**
      * GET /uploads/clients/{file} — фото клиента (бывают снимки паспорта). Отдаётся только вошедшему сотруднику
      * филиала этого клиента — по тому же правилу, что и карточка (show). Файлы лежат вне public/.
      */

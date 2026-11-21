@@ -133,7 +133,7 @@ for row in "sales.create|GET|/sales/create" "returns.manage|GET|/reports/returns
            "products.manage|GET|/products/create" "labels.print|GET|/barcodes" "clients.create|GET|/clients/create" \
            "reports.view|GET|/reports" "debts.mass_remind|GET|/debts/mass" "clients.broadcast|GET|/broadcast" \
            "clients.delete|POST|/clients/999999/delete" "stock.move|POST|/products/999999/move" "cash.shift|POST|/cash/move" \
-           "cash.pay_out|POST|/cash/payout/999999"; do
+           "cash.pay_out|POST|/cash/payout/999999" "clients.create|POST|/clients/quick"; do
   ab="${row%%|*}"; rest="${row#*|}"; method="${rest%%|*}"; path="${rest#*|}"
   others=""; for d in $DEFAULT_PERMS; do [ "$d" != "$ab" ] && others="$others $d"; done
   # shellcheck disable=SC2086
@@ -541,6 +541,45 @@ grep -q 'theme-light' <<<"$page" && grep -q 'theme-dark' <<<"$page" && grep -q '
   && ok "/dev/ui (APP_DEBUG): обе темы, степпер, панель справа" || bad "/dev/ui: нет образца компонентов"
 code=$(docker compose exec -T -e APP_DEBUG=0 app php -r 'require "app/autoload.php"; echo App\Core\Config::debug() ? "on" : "off";')
 [ "$code" = "off" ] && ok "APP_DEBUG=0 выключает режим разработки" || bad "APP_DEBUG=0: $code"
+
+echo "== «Продать» (этап 7.4)"
+page="$(curl -s -b "$JAR" "$BASE/sales/create")"
+grep -q 'data-pay="cash"' <<<"$page" && grep -q 'data-pay="card"' <<<"$page" && grep -q 'data-pay="credit"' <<<"$page" \
+  && ok "три кнопки оплаты: Наличные / Карта / Рассрочка" || bad "нет кнопок оплаты на «Продать»"
+grep -q 'id="clientModal"' <<<"$page" && grep -q 'id="newClientBtn"' <<<"$page" \
+  && ok "окно выбора клиента с «Новый клиент» (владелец)" || bad "нет окна выбора/создания клиента"
+grep -q 'name="client_id" id="clientIdInput">' <<<"$page" && ok "продажа открывается без клиента (client_id пустой)" || bad "client_id не пустой по умолчанию"
+CAT="$(grep -o 'data-cat="[0-9][0-9]*"' <<<"$page" | head -1 | grep -o '[0-9][0-9]*')"
+if [ -n "$CAT" ]; then
+  got="$(curl -s -b "$JAR" "$BASE/products/search?q=&cat=$CAT" | grep -o '"id":[0-9]*' | wc -l | tr -d ' ')"
+  want="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT LEAST(COUNT(*),24) FROM products WHERE category_id=$CAT AND is_active=1 AND location='shop' AND branch_id=1" 2>/dev/null | tr -d '\r')"
+  [ "$got" = "$want" ] && [ "$got" != "0" ] && ok "быстрая категория №$CAT: $got товаров" || bad "категория №$CAT: в поиске $got, в базе $want"
+else bad "на «Продать» нет быстрых категорий"; fi
+# Рассрочка без клиента отклоняется сервером, чек не создаётся.
+before="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT COUNT(*) FROM sales" 2>/dev/null | tr -d '\r')"
+T="$(csrf /sales/create)"
+body="$(curl -s -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$T" --data-urlencode "client_id=" --data-urlencode "months=3" --data-urlencode "down_payment=0" \
+  --data-urlencode "cart_json=[{\"product_id\":1,\"quantity\":1,\"payment_method\":\"installment\"}]" "$BASE/sales")"
+after="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT COUNT(*) FROM sales" 2>/dev/null | tr -d '\r')"
+grep -q 'обязательно нужно выбрать клиента' <<<"$body" && [ "$before" = "$after" ] \
+  && ok "рассрочка без клиента — отказ сервера, чека нет" || bad "рассрочка без клиента: чеков было $before, стало $after"
+# Новый клиент из окна продажи: создаётся, тот же телефон — 409 с этим клиентом, без имени — 422.
+QPHONE="+998 00 000 74 74"
+T="$(csrf /sales/create)"
+r="$(curl -s -w ' %{http_code}' -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$T" --data-urlencode "full_name=Smoke Quick 74" --data-urlencode "phone1=$QPHONE" "$BASE/clients/quick")"
+QC_ID="$(grep -o '"client":{"id":[0-9]*' <<<"$r" | grep -o '[0-9]*$')"
+[ -n "$QC_ID" ] && [ "${r##* }" = "200" ] && grep -q '"grade"' <<<"$r" && ok "POST /clients/quick: клиент №$QC_ID создан, с надёжностью и лимитом" || bad "POST /clients/quick: $r"
+r="$(curl -s -w ' %{http_code}' -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$T" --data-urlencode "full_name=Другой" --data-urlencode "phone1=$QPHONE" "$BASE/clients/quick")"
+[ "${r##* }" = "409" ] && grep -q "\"existing\":{\"id\":${QC_ID:-x}," <<<"$r" && ok "тот же телефон — 409 и этот же клиент" || bad "повтор телефона: $r"
+r="$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$T" --data-urlencode "full_name=" --data-urlencode "phone1=1" "$BASE/clients/quick")"
+[ "$r" = "422" ] && ok "без имени — 422" || bad "без имени: $r"
+r="$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" --data-urlencode "full_name=X" --data-urlencode "phone1=1" "$BASE/clients/quick")"
+[ "$r" = "419" ] && ok "без CSRF — 419" || bad "без CSRF: $r"
+if [ -n "$QC_ID" ]; then
+  docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -e "DELETE FROM activity_log WHERE entity_type='client' AND entity_id=$QC_ID; DELETE FROM clients WHERE id=$QC_ID" 2>/dev/null
+  left="$(docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -N -e "SELECT COUNT(*) FROM clients WHERE id=$QC_ID OR phone1='$QPHONE'" 2>/dev/null | tr -d '\r')"
+  [ "$left" = "0" ] && ok "тестовый клиент убран" || bad "тестовый клиент остался"
+fi
 
 echo "== Уборка: тестовая продажа и смена не остаются в базе"
 # Иначе каждый прогон оставлял в демо-базе чек, возврат и закрытую смену (этап 5.6). QARZ_SMOKE_KEEP=1 — оставить.

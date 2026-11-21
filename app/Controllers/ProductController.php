@@ -219,29 +219,26 @@ class ProductController
     {
         Auth::requireLogin();
         $q = trim($_GET['q'] ?? '');
+        // Плитка категории на «Продать» (этап 7.4): ?cat=ID — только товары этой категории, их больше в списке.
+        $cat = (int) ($_GET['cat'] ?? 0);
         header('Content-Type: application/json; charset=utf-8');
 
-        $db = Database::connection();
-
-        if ($q === '') {
-            // Пустой запрос — список по алфавиту, чтобы можно было открыть
-            // выпадающий список и выбрать товар, даже ничего не печатая.
-            $stmt = $db->prepare(
-                "SELECT id, model, barcode, sale_price, qty_in_stock, photo FROM products
-                 WHERE branch_id = :b AND is_active = 1 AND location = 'shop'
-                 ORDER BY model LIMIT 8"
-            );
-            $stmt->execute(['b' => Auth::branchId()]);
-            echo json_encode($stmt->fetchAll(), JSON_UNESCAPED_UNICODE);
-            return;
+        $where = "branch_id = :b AND is_active = 1 AND location = 'shop'";
+        $params = ['b' => Auth::branchId()];
+        if ($cat > 0) {
+            $where .= ' AND category_id = :cat';
+            $params['cat'] = $cat;
         }
-
-        $stmt = $db->prepare(
-            "SELECT id, model, barcode, sale_price, qty_in_stock, photo FROM products
-             WHERE branch_id = :b AND is_active = 1 AND location = 'shop' AND (model LIKE :q OR barcode LIKE :q2)
-             ORDER BY model LIMIT 8"
+        if ($q !== '') {
+            $where .= ' AND (model LIKE :q OR barcode LIKE :q2)';
+            $params['q'] = '%' . $q . '%';
+            $params['q2'] = $q . '%';
+        }
+        // Пустой запрос — список по алфавиту, чтобы можно было открыть выпадающий список и выбрать товар, ничего не печатая.
+        $stmt = Database::connection()->prepare(
+            "SELECT id, model, barcode, sale_price, qty_in_stock, photo FROM products WHERE {$where} ORDER BY model LIMIT " . ($cat > 0 ? 24 : 8)
         );
-        $stmt->execute(['b' => Auth::branchId(), 'q' => '%' . $q . '%', 'q2' => $q . '%']);
+        $stmt->execute($params);
         echo json_encode($stmt->fetchAll(), JSON_UNESCAPED_UNICODE);
     }
 
