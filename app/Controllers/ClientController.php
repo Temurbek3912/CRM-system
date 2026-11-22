@@ -297,8 +297,10 @@ class ClientController
         if ($name === null) {
             return [404, null, null];
         }
+        // Маленькая копия «имя_t.расш» (этап 7.6) отдаётся по тем же правилам, что и само фото «имя.расш».
+        $owner = (string) preg_replace('/_t\.(jpg|jpeg|png|webp)$/', '.$1', $name);
         $stmt = Database::connection()->prepare('SELECT id FROM clients WHERE photo = :photo AND branch_id = :b LIMIT 1');
-        $stmt->execute(['photo' => '/uploads/clients/' . $name, 'b' => Auth::branchId()]);
+        $stmt->execute(['photo' => '/uploads/clients/' . $owner, 'b' => Auth::branchId()]);
         if (!$stmt->fetch()) {
             return [404, null, null];
         }
@@ -551,9 +553,8 @@ class ClientController
         if ($old !== '' && $old !== $pathOrError && str_starts_with($old, '/uploads/clients/')) {
             $still = $db->prepare('SELECT COUNT(*) FROM clients WHERE photo = :p');
             $still->execute(['p' => $old]);
-            $file = Upload::safeName(basename($old)) !== null ? Upload::clientPhotoPath(basename($old)) : null;
-            if ((int) $still->fetchColumn() === 0 && $file !== null && is_file($file)) {
-                @unlink($file);
+            if ((int) $still->fetchColumn() === 0) {
+                Upload::deleteByUrl($old); // вместе с маленькой копией (этап 7.6)
             }
         }
         Activity::log('client.photo', 'client', $id);

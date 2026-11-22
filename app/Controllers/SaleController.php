@@ -55,15 +55,16 @@ class SaleController
     }
 
     /**
-     * Экран «Продать» (этап 7.4). Быстрые категории — те, где сейчас есть товар в магазине (больше товаров — левее),
-     * не больше 8: иначе плитки займут весь экран кассы.
+     * Экран «Продать» (этап 7.4). Быстрые категории — с галочкой «быстрая кнопка в Продать» (этап 7.6), где сейчас
+     * есть товар в магазине (больше товаров — левее), не больше 8: иначе плитки займут весь экран кассы.
      */
     private static function renderForm(array $errors, ?array $initialClient = null): void
     {
         $stmt = Database::connection()->prepare(
-            "SELECT c.id, c.name, COUNT(*) AS n FROM categories c
+            "SELECT c.id, c.name, c.color, c.icon, COUNT(*) AS n FROM categories c
              JOIN products p ON p.category_id = c.id AND p.branch_id = :b AND p.is_active = 1 AND p.location = 'shop' AND p.qty_in_stock > 0
-             GROUP BY c.id, c.name ORDER BY n DESC, c.name LIMIT 8"
+             WHERE c.quick = 1
+             GROUP BY c.id, c.name, c.color, c.icon ORDER BY n DESC, c.name LIMIT 8"
         );
         $stmt->execute(['b' => Auth::branchId()]);
         View::render('sales/create', ['errors' => $errors, 'initialClient' => $initialClient, 'categories' => $stmt->fetchAll(\PDO::FETCH_ASSOC)]);

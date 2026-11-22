@@ -31,7 +31,7 @@ show_amounts "$JAR"
 
 echo "== Страницы"
 for p in /dashboard /reports/income "/dashboard/chart-data?period=month" /clients /clients/1 /clients/create /clients/1/edit \
-         /products /products/create /products/1/edit /products/1/receive /products/1/barcode "/products/search?q=a" \
+         /products "/products?new=1" "/products?view=grid&sort=price&stock=low&cat=1" /products/1/edit /products/receive "/products/receive?add=1" "/products/receive/search?q=a" /products/1/barcode "/products/search?q=a" \
          /products/categories "/products?loc=warehouse" /barcodes "/barcodes?q=a" /reports/sales /sales/create /sales/1/receipt /sales/1/return /reports/returns \
          /clients/debts "/clients/debts?status=overdue" "/clients/debts?status=paid" /reports "/reports/export.csv" /settings "/clients/search?q=a" /settings/activity \
          "/settings/activity?action=login&page=2" "/settings?tab=backup" /cash "/settings?tab=shop" /debts/mass "/debts/mass?group=week" /broadcast /dev/ui; do
@@ -47,7 +47,7 @@ done
 
 echo "== Старые адреса ведут в новые места (этап 7.2)"
 for pair in "/debts?status=overdue|/clients/debts?status=overdue" "/dashboard/overview|/reports/income" "/sales|/reports/sales" \
-            "/returns|/reports/returns" "/categories|/products/categories"; do
+            "/returns|/reports/returns" "/categories|/products/categories" "/products/create|/products?new=1" "/products/1/receive|/products/receive?add=1"; do
   from="${pair%%|*}"; to="${pair#*|}"
   res=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" "$BASE$from")
   [ "$res" = "302 $BASE$to" ] && ok "$from → $to" || bad "$from → $res (ожидалось 302 $to)"
@@ -129,8 +129,10 @@ grep -q "action=\"/settings/users/$CASH_ID/permissions\"" <<<"$page" && [ "$(gre
   && ok "экран «Сотрудники»: «Что может …», 19 переключателей" || bad "нет формы прав кассира на /settings?tab=staff"
 grep -q 'staff-ownonly' <<<"$page" && ok "подпись «Только владелец, нельзя выдать»" || bad "нет подписи «только владелец»"
 # право | метод | адрес. С правом — не 403 (страница 200, у POST — 302/404 без изменений), без права — 403.
-for row in "sales.create|GET|/sales/create" "returns.manage|GET|/reports/returns" "products.receive|GET|/products/1/receive" \
-           "products.manage|GET|/products/create" "labels.print|GET|/barcodes" "clients.create|GET|/clients/create" \
+for row in "sales.create|GET|/sales/create" "returns.manage|GET|/reports/returns" "products.receive|GET|/products/receive" \
+           "products.manage|GET|/products/categories" "labels.print|GET|/barcodes" "clients.create|GET|/clients/create" \
+           "products.receive|GET|/products/receive/search?q=a" "products.receive|POST|/products/receive" "products.manage|POST|/categories/quick" \
+           "products.manage|POST|/categories/999999/update" "products.manage|POST|/products" \
            "reports.view|GET|/reports" "debts.mass_remind|GET|/debts/mass" "clients.broadcast|GET|/broadcast" \
            "clients.delete|POST|/clients/999999/delete" "stock.move|POST|/products/999999/move" "cash.shift|POST|/cash/move" \
            "cash.pay_out|POST|/cash/payout/999999" "clients.create|POST|/clients/quick" \
@@ -147,11 +149,12 @@ done
 # Права внутри страниц: закупка, цена, лимит, история смен, продажа сверх лимита.
 # shellcheck disable=SC2086
 setperms $DEFAULT_PERMS products.receive >/dev/null
-page="$(curl -s -b "$CJAR" "$BASE/products/1/receive")"
-grep -q 'name="purchase_price"' <<<"$page" && bad "закупка видна без products.view_cost" || ok "без «Видеть закупку» поля и цены закупки нет в HTML"
+page="$(curl -s -b "$CJAR" "$BASE/products/receive?add=1")$(curl -s -b "$CJAR" "$BASE/products/receive/search?q=200")"
+grep -q 'data-cost-col\|"cost":\|name="purchase_price"' <<<"$page" && bad "закупка видна без products.view_cost" || ok "без «Видеть закупку» поля и цены закупки нет в HTML и поиске прихода"
 # shellcheck disable=SC2086
 setperms $DEFAULT_PERMS products.receive products.view_cost sales.change_price clients.credit_limit cash.history sales.exceed_limit >/dev/null
-grep -q 'name="purchase_price"' <<<"$(curl -s -b "$CJAR" "$BASE/products/1/receive")" && ok "выдали «Видеть закупку» — поле есть" || bad "нет поля закупки при products.view_cost"
+grep -q 'data-cost-col' <<<"$(curl -s -b "$CJAR" "$BASE/products/receive?add=1")" && grep -q '"cost":' <<<"$(curl -s -b "$CJAR" "$BASE/products/receive/search?q=200")" \
+  && ok "выдали «Видеть закупку» — колонка закупки в приходе есть" || bad "нет закупки в приходе при products.view_cost"
 page="$(curl -s -b "$CJAR" "$BASE/sales/create")"
 grep -q '"canChangePrice":true' <<<"$page" && ok "выдали «Менять цену» — canChangePrice true" || bad "canChangePrice не true при sales.change_price"
 grep -q 'over_limit_cashier\|только менеджер или владелец' <<<"$page" && bad "при sales.exceed_limit подсказка как кассиру" || ok "выдали «Сверх лимита» — подсказка менеджера"
@@ -640,6 +643,135 @@ if [ -n "$PC_ID" ]; then
   [ "$(qsql0 "SELECT COUNT(*) FROM clients WHERE id=$PC_ID OR phone1='$PPHONE'")" = "0" ] && ok "тестовый клиент с фото убран" || bad "тестовый клиент с фото остался"
 else bad "не создан клиент для проверки фото: $r"; fi
 rm -f "$IMG"
+
+echo "== Этап 7.6: товары, категории, приход, сжатие фото"
+SM_LOG0="$(qsql0 "SELECT COALESCE(MAX(id),0) FROM activity_log")"
+P_AI0="$(qsql0 "SELECT COALESCE(MAX(id),0) FROM products")"
+C_AI0="$(qsql0 "SELECT COALESCE(MAX(id),0) FROM categories")"
+R_AI0="$(qsql0 "SELECT COALESCE(MAX(id),0) FROM stock_receipts")"
+STOCK0="$(qsql0 "SELECT GROUP_CONCAT(id, ':', qty_in_stock, ':', purchase_price ORDER BY id) FROM products")"
+BIG="smoke_big_$$.jpg"   # в папке проекта: curl для Windows не видит /tmp из Git Bash
+docker compose exec -T app php tests/make_test_photo.php > "$BIG"
+bsize=$(wc -c < "$BIG" | tr -d ' ')
+[ "$bsize" -gt 1000000 ] && ok "тестовый снимок 4000×3000 с EXIF ($bsize байт)" || bad "тестовый снимок: $bsize байт"
+page="$(curl -s -b "$JAR" "$BASE/products?new=1")"
+grep -q 'id="productDrawer"[^>]*data-open-now' <<<"$page" && grep -q 'name="size_qty\[\]"' <<<"$page" && grep -q 'name="barcode_mode"' <<<"$page" \
+  && grep -q 'name="purchase_price"' <<<"$page" && ok "/products?new=1: панель «Новый товар» открыта — размеры, штрихкод, закупка" || bad "нет панели «Новый товар»"
+code=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -F "model=Smoke 7.6" -F "sale_price=1000" "$BASE/products")
+[ "$code" = "419" ] && ok "новый товар без CSRF — 419" || bad "новый товар без CSRF: $code"
+T="$(csrf /products)"
+loc=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" -F "_csrf=$T" -F "model=Smoke 7.6 dress" -F "sale_price=350 000" -F "purchase_price=220 000" \
+  -F "size_name[]=S" -F "size_qty[]=2" -F "size_name[]=M" -F "size_qty[]=3" -F "size_name[]=L" -F "size_qty[]=0" -F "qty_in_stock=99" \
+  -F "barcode_mode=auto" -F "photo=@$BIG;type=image/jpeg" "$BASE/products")
+SP1="$(qsql0 "SELECT id FROM products WHERE model='Smoke 7.6 dress' ORDER BY id DESC LIMIT 1")"
+row="$(qsql0 "SELECT CONCAT_WS('|', qty_in_stock, sizes, purchase_price, sale_price, barcode) FROM products WHERE id='${SP1:-0}'")"
+CODE1="$(docker compose exec -T app php -r 'require "app/autoload.php"; echo App\Core\Barcode::generateForProduct((int) $argv[1]);' "${SP1:-0}" 2>/dev/null)"
+[ -n "$SP1" ] && [ "$row" = "5|S, M|220000.00|350000.00|$CODE1" ] \
+  && case "$loc" in *"/products") true;; *) false;; esac \
+  && ok "товар с размерами S·2, M·3 — один товар: остаток 5, размеры «S, M», свой код ($row)" || bad "товар с размерами: $row, переход $loc"
+SPHOTO="$(qsql0 "SELECT photo FROM products WHERE id='${SP1:-0}'")"
+chk="$(docker compose exec -T app php -r '
+require "app/autoload.php";
+$f = "public/" . $argv[1]; $i = @getimagesize($f); $b = (string) @file_get_contents($f);
+$t = App\Core\Upload::thumbPath($f); $j = @getimagesize($t);
+echo max($i[0] ?? 0, $i[1] ?? 0), "|", strlen($b), "|", max($j[0] ?? 0, $j[1] ?? 0), "|", $b === "" || App\Core\Upload::hasMetadata($b, $i[2] ?? 0) || str_contains($b, "QARZ-GPS") ? "exif" : "clean";' "${SPHOTO#/}" 2>/dev/null)"   # без «/» в начале: Git Bash иначе делает из него путь Windows
+side="${chk%%|*}"; rest="${chk#*|}"; psize="${rest%%|*}"; rest="${rest#*|}"; tside="${rest%%|*}"; meta="${rest#*|}"
+[ "$side" = "1600" ] && [ "${psize:-999999}" -le 409600 ] && ok "фото 4000×3000 сохранено: длинная сторона $side px, $psize байт (≤ 400 КБ)" || bad "фото товара: $chk"
+[ "$tside" = "320" ] && ok "маленькая копия 320 px для списков" || bad "копия 320: $chk"
+[ "$meta" = "clean" ] && ok "в сохранённом фото нет EXIF и «координат»" || bad "в фото остались метаданные: $chk"
+grep -q "$(basename "${SPHOTO%.*}")_t\." <<<"$(curl -s -b "$JAR" "$BASE/products?q=Smoke+7.6")" && ok "список товаров берёт маленькую копию" || bad "в списке не маленькая копия"
+# Имена латиницей: кириллица в аргументах curl/docker из Git Bash на Windows приходит испорченной.
+# Код с бирки: свой (сканером), занятый и «200…» — отказ.
+TAG="SMK76-$$"
+T="$(csrf /products)"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" -F "_csrf=$T" -F "model=Smoke 7.6 tag" -F "sale_price=120000" -F "qty_in_stock=4" -F "barcode_mode=tag" -F "barcode=$TAG" "$BASE/products"
+SP2="$(qsql0 "SELECT id FROM products WHERE barcode='$TAG'")"
+[ -n "$SP2" ] && [ "$(qsql0 "SELECT qty_in_stock FROM products WHERE id=$SP2")" = "4" ] && ok "код с бирки сохранён как есть ($TAG), остаток 4" || bad "код с бирки не сохранён"
+for bc in "$TAG" "2000000000017" "a b"; do
+  T="$(csrf /products)"
+  curl -s -o /dev/null -b "$JAR" -c "$JAR" -F "_csrf=$T" -F "model=Smoke 7.6 dup" -F "sale_price=1000" -F "barcode_mode=tag" -F "barcode=$bc" "$BASE/products"
+  [ "$(qsql0 "SELECT COUNT(*) FROM products WHERE model='Smoke 7.6 dup'")" = "0" ] \
+    && grep -q 'alert-danger' <<<"$(curl -s -b "$JAR" -c "$JAR" "$BASE/products?new=1")" && ok "код «$bc» отклонён, панель открыта с ошибкой" || bad "код «$bc» принят"
+done
+# Категории: окно (цвет, фото, «быстрая»), «+ новая» из панели (JSON), удалить только пустую.
+T="$(csrf /products/categories)"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" -F "_csrf=$T" -F "name=Smoke 7.6 category" -F "color=bad" -F "look=photo" -F "icon=gem" -F "quick=1" -F "photo=@$BIG;type=image/jpeg" "$BASE/categories"
+SC1="$(qsql0 "SELECT id FROM categories WHERE name='Smoke 7.6 category'")"
+crow="$(qsql0 "SELECT CONCAT_WS('|', color, icon, quick, photo) FROM categories WHERE id='${SC1:-0}'")"
+CPHOTO="${crow##*|}"
+cside="$(docker compose exec -T app php -r '$i = @getimagesize("public/" . $argv[1]); echo max($i[0] ?? 0, $i[1] ?? 0);' "${CPHOTO#/}" 2>/dev/null)"
+[ -n "$SC1" ] && case "$crow" in "bad|gem|1|/uploads/categories/"*) true;; *) false;; esac && [ "$cside" = "1000" ] \
+  && ok "категория с фото: цвет, значок, «в Продать», фото 1000 px ($crow)" || bad "категория с фото: $crow, сторона $cside"
+r="$(curl -s -b "$JAR" -H 'Accept: application/json' --data-urlencode "_csrf=$(csrf /products)" --data-urlencode "name=Smoke 7.6 quick" "$BASE/categories/quick")"
+SC2="$(grep -o '"id":[0-9]*' <<<"$r" | head -1 | grep -o '[0-9]*')"
+[ -n "$SC2" ] && [ "$(qsql0 "SELECT name FROM categories WHERE id=$SC2")" = "Smoke 7.6 quick" ] && ok "«+ новая категория» из панели — JSON ($r)" || bad "/categories/quick: $r"
+code=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" --data-urlencode "_csrf=$(csrf /products)" --data-urlencode "name=Smoke 7.6 quick" "$BASE/categories/quick")
+[ "$code" = "409" ] && ok "та же категория ещё раз — 409 (выбирается она же)" || bad "повтор категории: $code"
+code=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" --data-urlencode "name=Smoke x" "$BASE/categories/quick")
+[ "$code" = "419" ] && ok "/categories/quick без CSRF — 419" || bad "/categories/quick без CSRF: $code"
+docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -e "UPDATE products SET category_id=$SC1 WHERE id=$SP1" 2>/dev/null
+curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$(csrf /products/categories)" "$BASE/categories/$SC1/delete"
+[ "$(qsql0 "SELECT COUNT(*) FROM categories WHERE id=$SC1")" = "1" ] && ok "категорию с товаром удалить нельзя" || bad "удалилась непустая категория"
+page="$(curl -s -b "$JAR" "$BASE/products/categories")"
+grep -q "data-cat-id=\"$SC1\"" <<<"$page" && grep -q 'id="catModal"' <<<"$page" && ok "«Категории»: плитки и окно категории" || bad "нет плиток категорий"
+grep -q "Smoke 7.6 category" <<<"$(curl -s -b "$JAR" "$BASE/products?cat=$SC1")" || grep -q "Smoke 7.6 dress" <<<"$(curl -s -b "$JAR" "$BASE/products?cat=$SC1")" \
+  && ok "«Открыть →» категории — список с её товарами" || bad "фильтр по категории"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$(csrf /products/categories)" "$BASE/categories/$SC2/delete"
+[ "$(qsql0 "SELECT COUNT(*) FROM categories WHERE id=$SC2")" = "0" ] && ok "пустая категория удаляется" || bad "пустая категория не удалилась"
+grep -q "data-cat=\"$SC1\"" <<<"$(curl -s -b "$JAR" "$BASE/sales/create")" && ok "категория «в Продать» с товаром — быстрая кнопка на «Продать»" || bad "нет быстрой кнопки категории"
+docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -e "UPDATE categories SET quick=0 WHERE id=$SC1" 2>/dev/null
+grep -q "data-cat=\"$SC1\"" <<<"$(curl -s -b "$JAR" "$BASE/sales/create")" && bad "категория без галочки — всё равно кнопка" || ok "без галочки «в Продать» — кнопки нет"
+# Приход: два товара, «было / пришло / станет», закупка за штуку, поставщик; остатки сходятся с журналом.
+page="$(curl -s -b "$JAR" -c "$JAR" "$BASE/products/receive?add=$SP1")"
+ONCE="$(grep -o 'name="_once" value="[^"]*"' <<<"$page" | sed 's/.*value="//;s/"$//')"
+T="$(grep -o 'name="_csrf" value="[^"]*"' <<<"$page" | head -1 | sed 's/.*value="//;s/"$//')"
+grep -q "\"id\":$SP1," <<<"$page" && grep -q 'data-cost-col' <<<"$page" && ok "/products/receive?add=ID: товар уже в приходе, колонка закупки у владельца" || bad "экран прихода без товара"
+srch="$(curl -s -b "$JAR" "$BASE/products/receive/search?q=$TAG")"
+grep -q "\"id\":$SP2," <<<"$srch" && grep -q '"cost":' <<<"$srch" && ok "поиск для прихода по коду с бирки, закупка видна владельцу" || bad "поиск прихода: $srch"
+Q1="$(qsql0 "SELECT qty_in_stock FROM products WHERE id=$SP1")"; Q2="$(qsql0 "SELECT qty_in_stock FROM products WHERE id=$SP2")"
+rcv() {
+  curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$T" --data-urlencode "_once=$ONCE" \
+    --data-urlencode "items[0][id]=$SP1" --data-urlencode "items[0][qty]=3" --data-urlencode "items[0][cost]=210 000" \
+    --data-urlencode "items[1][id]=$SP2" --data-urlencode "items[1][qty]=4" --data-urlencode "items[1][cost]=" \
+    --data-urlencode "items[2][id]=$SP1" --data-urlencode "items[2][qty]=1" --data-urlencode "supplier=Smoke supplier" "$BASE/products/receive"
+}
+res="$(rcv)"
+RC="$(qsql0 "SELECT MAX(id) FROM stock_receipts WHERE supplier='Smoke supplier'")"
+[ "$res" = "302 $BASE/products/receive?done=$RC" ] && ok "приход проведён → итог на экране ($res)" || bad "приход: $res"
+N1="$(qsql0 "SELECT qty_in_stock FROM products WHERE id=$SP1")"; N2="$(qsql0 "SELECT qty_in_stock FROM products WHERE id=$SP2")"
+[ "$N1" = "$((Q1 + 4))" ] && [ "$N2" = "$((Q2 + 4))" ] && ok "остатки: $Q1 → $N1 (3 + 1 в одной строке), $Q2 → $N2" || bad "остатки после прихода: $Q1→$N1, $Q2→$N2"
+jr="$(qsql0 "SELECT CONCAT_WS('|', r.total_qty, r.total_cost, GROUP_CONCAT(CONCAT(i.product_id, ':', i.qty_before, '+', i.qty, '@', i.unit_cost) ORDER BY i.product_id)) FROM stock_receipts r JOIN stock_receipt_items i ON i.receipt_id = r.id WHERE r.id=$RC GROUP BY r.id")"
+[ "$jr" = "8|840000.00|$SP1:$Q1+4@210000.00,$SP2:$Q2+4@0.00" ] && ok "журнал прихода: было → пришло, закупка за шт., итог ($jr)" || bad "журнал прихода: $jr"
+[ "$(qsql0 "SELECT purchase_price FROM products WHERE id=$SP1")" = "210000.00" ] && ok "новая закупка записана в товар" || bad "закупка не обновилась"
+sumok="$(qsql0 "SELECT COUNT(*) FROM products p WHERE p.id IN ($SP1,$SP2) AND p.qty_in_stock <> (SELECT i.qty_before + i.qty FROM stock_receipt_items i WHERE i.receipt_id=$RC AND i.product_id=p.id)")"
+[ "$sumok" = "0" ] && ok "остатки после прихода сходятся с журналом (было + пришло = стало)" || bad "остатки не сходятся с журналом"
+res="$(rcv)"
+[ "$(qsql0 "SELECT qty_in_stock FROM products WHERE id=$SP1")" = "$N1" ] && [ "$(qsql0 "SELECT COUNT(*) FROM stock_receipts WHERE supplier='Smoke supplier'")" = "1" ] \
+  && ok "повтор той же формы (двойной клик) прихода не повторяет ($res)" || bad "приход провёлся дважды"
+code=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" --data-urlencode "items[0][id]=$SP1" --data-urlencode "items[0][qty]=5" "$BASE/products/receive")
+[ "$code" = "419" ] && [ "$(qsql0 "SELECT qty_in_stock FROM products WHERE id=$SP1")" = "$N1" ] && ok "приход без CSRF — 419, остаток прежний" || bad "приход без CSRF: $code"
+page="$(curl -s -b "$JAR" -c "$JAR" "$BASE/products/receive")"
+T="$(grep -o 'name="_csrf" value="[^"]*"' <<<"$page" | head -1 | sed 's/.*value="//;s/"$//')"
+ONCE="$(grep -o 'name="_once" value="[^"]*"' <<<"$page" | sed 's/.*value="//;s/"$//')"
+res=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$T" --data-urlencode "_once=$ONCE" \
+  --data-urlencode "items[0][id]=$SP1" --data-urlencode "items[0][qty]=2" --data-urlencode "items[1][id]=999999" --data-urlencode "items[1][qty]=1" "$BASE/products/receive")
+[ "$(qsql0 "SELECT qty_in_stock FROM products WHERE id=$SP1")" = "$N1" ] && [ "$(qsql0 "SELECT COUNT(*) FROM stock_receipts WHERE id > $RC")" = "0" ] \
+  && ok "приход с чужим/несуществующим товаром не проводится целиком (откат)" || bad "приход с чужим товаром частично проведён"
+grep -q "Smoke supplier" <<<"$page" && grep -q "/products/receive/$RC/labels" <<<"$page" && ok "«Последние приходы»: поставщик и наклейки на приход" || bad "нет последних приходов"
+lbl="$(curl -s -b "$JAR" "$BASE/products/receive/$RC/labels")"
+grep -q "$TAG" <<<"$lbl" && grep -q '"copies":4' <<<"$lbl" && ok "наклейки на приход: на каждый товар — сколько пришло" || bad "наклейки на приход"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/products/receive/999999/labels")" = "404" ] && ok "наклейки чужого/нет прихода — 404" || bad "наклейки несуществующего прихода"
+# Уборка: тестовые товары, категории, приход, файлы фото, журнал; счётчики номеров — как были.
+for f in "$SPHOTO" "$CPHOTO"; do
+  [ -n "$f" ] && [ "$f" != "NULL" ] && rm -f "public$f" "public$(sed -E 's/\.(jpg|jpeg|png|webp)$/_t.\1/' <<<"$f")"
+done
+docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -e "DELETE FROM stock_receipts WHERE id > $R_AI0; DELETE FROM products WHERE id > $P_AI0;
+  DELETE FROM categories WHERE id > $C_AI0; DELETE FROM activity_log WHERE id > $SM_LOG0 AND entity_type IN ('product','category','stock_receipt');
+  ALTER TABLE products AUTO_INCREMENT = 1; ALTER TABLE categories AUTO_INCREMENT = 1; ALTER TABLE stock_receipts AUTO_INCREMENT = 1; ALTER TABLE stock_receipt_items AUTO_INCREMENT = 1" 2>/dev/null
+rm -f "$BIG"
+[ "$(qsql0 "SELECT GROUP_CONCAT(id, ':', qty_in_stock, ':', purchase_price ORDER BY id) FROM products")" = "$STOCK0" ] \
+  && [ "$(qsql0 "SELECT COUNT(*) FROM categories WHERE id > $C_AI0")" = "0" ] && [ ! -e "public$SPHOTO" ] \
+  && ok "тестовые товары, категории, приход и фото убраны; остатки демо как были" || bad "после 7.6 остались следы"
 
 echo "== Уборка: тестовая продажа и смена не остаются в базе"
 # Иначе каждый прогон оставлял в демо-базе чек, возврат и закрытую смену (этап 5.6). QARZ_SMOKE_KEEP=1 — оставить.

@@ -20,10 +20,14 @@
 // «Без клиента»), рассрочка с клиентом из окна выбора (без клиента «Оформить» не уходит) и смешанная; убираются в конце.
 // Этап 7.5 «Клиенты и долги»: вкладки и сортировка, панель клиента, платёж 1 000 из панели и из карточки (оба убираются
 // в конце), окно «Сменить фото», на телефоне панель поверх списка.
+// Этап 7.6 «Товары»: новый товар в панели справа — фото (тестовый снимок 4000×3000), «+ новая категория» из списка,
+// размеры S·2, M·3 (один товар, остаток 5); категория с фото; приход сканером (было / пришло / станет, закупка, поставщик);
+// на телефоне страницы не шире экрана. Всё созданное (и файлы фото) убирается в конце.
 import { chromium } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { writeFileSync, unlinkSync, existsSync } from 'node:fs';
 
 const BASE = process.argv[2] || process.env.QARZ_E2E_BASE || 'http://localhost:8080';
 const LOGIN = process.env.QARZ_SMOKE_USER || 'nishonova';
@@ -42,6 +46,7 @@ const uiSales = [];   // продажи этапа 7.4 через экран «�
 let logFrom = null;
 const testPayments = [];   // платежи этапа 7.5 (из панели и из карточки) — убираются в конце
 let payLogFrom = null;
+let goods76 = null;   // этап 7.6: тестовые товар, категории, приход и файлы фото — убираются в конце
 
 let passed = 0;
 let failed = 0;
@@ -358,6 +363,108 @@ try {
     await page.setViewportSize({ width: 1366, height: 840 });
   }
 
+  console.log('== «Товары» (7.6): новый товар с фото и размерами, категория с фото, приход');
+  goods76 = { p: Number(sql('SELECT COALESCE(MAX(id), 0) FROM products')), c: Number(sql('SELECT COALESCE(MAX(id), 0) FROM categories')),
+    r: Number(sql('SELECT COALESCE(MAX(id), 0) FROM stock_receipts')), log: Number(sql('SELECT COALESCE(MAX(id), 0) FROM activity_log')), files: [] };
+  const photoPath = path.join(ROOT, 'tests', 'e2e', `photo76_${process.pid}.jpg`);
+  writeFileSync(photoPath, execFileSync('docker', ['compose', 'exec', '-T', 'app', 'php', 'tests/make_test_photo.php'], { cwd: ROOT, maxBuffer: 64 * 1024 * 1024 }));
+  goods76.tmp = photoPath;
+  const waitFor = async (fn, ms = 5000) => {   // без page.waitForFunction: CSP без eval
+    const end = Date.now() + ms;
+    while (Date.now() < end) { if (await fn()) { return true; } await page.waitForTimeout(100); }
+    return false;
+  };
+  const before76 = jsErrors.length;
+  await page.goto(`${BASE}/products`);
+  ok('«Товары»: вкладки Товары / Приход / Склад / Категории', (await page.locator('.ui-tabs a').allTextContents()).map((s) => s.trim()).join('|')
+    === 'Товары|Приход|Склад|Категории');
+  await page.click('.gd-ph [data-drawer-open="productDrawer"]');
+  await page.locator('#productDrawer').waitFor({ state: 'visible', timeout: 3000 }).catch(() => {});
+  ok('«Новый товар» — панель справа, список виден за ней', await page.locator('#productDrawer').isVisible() && await page.locator('.gd-table').isVisible());
+  await page.setInputFiles('#productPhoto', photoPath);
+  ok('фото выбрано — превью в панели', await waitFor(() => page.locator('#productPhotoPreview img').count().then((n) => n === 1)));
+  await page.fill('#productForm input[name=model]', 'E2E 7.6 платье');
+  await page.click('#productForm [data-new-cat]');
+  await page.fill('#newCatName', 'E2E 7.6 категория');
+  await page.click('#newCatAdd');
+  ok('«+ новая категория» прямо из списка — создана и выбрана', await waitFor(async () => (await page.inputValue('#productCat')) !== ''
+    && /E2E 7.6 категория/.test(await page.locator('#productCat option:checked').textContent())));
+  await page.fill('#productForm input[name=sale_price]', '350000');
+  await page.fill('#productForm input[name=purchase_price]', '220000');
+  const size = (s) => page.locator('#sizesPick [data-size]', { has: page.locator(`button:text-is("${s}")`) });
+  await size('S').locator('button').click();
+  await size('S').locator('input[type=number]').fill('2');
+  await size('M').locator('button').click();
+  await size('M').locator('input[type=number]').fill('3');
+  ok('размеры S·2, M·3 → «Всего: 5», поле «Сколько пришло» спрятано, «напечатать 5 наклеек»',
+    /5/.test(await page.locator('#sizesHint').textContent()) && !(await page.locator('#qtyField').isVisible())
+    && /5/.test(await page.locator('#printLabel').textContent()));
+  await page.click('#productForm label.ui-switch:has(input[name=print_labels])');
+  ok('«Сразу напечатать» выключено щелчком по переключателю', !(await page.isChecked('#productForm input[name=print_labels]')));
+  await Promise.all([page.waitForURL(/\/products$/), page.click('#productForm button[type=submit]')]);
+  const p76 = sql("SELECT CONCAT_WS('|', p.id, p.qty_in_stock, p.sizes, ROUND(p.purchase_price), c.name, p.photo, p.barcode) FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE p.model = 'E2E 7.6 платье'").split('|');
+  ok('товар создан: остаток 5, размеры «S, M», закупка, новая категория, фото', p76[1] === '5' && p76[2] === 'S, M' && p76[3] === '220000'
+    && p76[4] === 'E2E 7.6 категория' && /^\/uploads\/products\/\w+\.(webp|jpg)$/.test(p76[5] || ''), p76.join('|'));
+  if (p76[5]) { goods76.files.push(p76[5]); }
+  const thumb76 = (p76[5] || '').replace(/\.(\w+)$/, '_t.$1');
+  const tr = await page.request.get(BASE + thumb76);
+  const full = await page.request.get(BASE + (p76[5] || '/x'));
+  ok('фото ≤ 400 КБ, маленькая копия отдаётся и стоит в списке', full.ok() && (await full.body()).length <= 400 * 1024 && tr.ok()
+    && (await page.locator(`tr[data-product="${p76[0]}"] img.gd-thumb`).getAttribute('src')) === thumb76);
+  ok('в строке: метка категории и размеры, «Изменить» и «Наклейки»', await page.locator(`tr[data-product="${p76[0]}"] .gd-tag`).isVisible()
+    && /S, M/.test(await page.locator(`tr[data-product="${p76[0]}"] .gd-sizes`).textContent())
+    && (await page.locator(`tr[data-product="${p76[0]}"] a[href="/products/${p76[0]}/edit"]`).count()) === 1
+    && (await page.locator(`tr[data-product="${p76[0]}"] a[href="/products/${p76[0]}/barcode"]`).count()) === 1);
+  await page.goto(`${BASE}/products?view=grid`);
+  ok('вид «плитка»', (await page.locator('.gd-card').count()) > 0);
+  await page.goto(`${BASE}/products?view=table`);
+
+  // Категория с фото.
+  await page.goto(`${BASE}/products/categories`);
+  await page.click('[data-cat-new]');
+  await page.fill('#catName', 'E2E 7.6 фото');
+  // Щёлкаем по видимым подписям, как человек (само поле — невидимое, 1 px).
+  await page.click('#catForm .gd-swatch.c-clients');
+  await page.click('#catForm .gd-opt2 label:has(input[value=photo])');
+  ok('окно «Новая категория»: «Фото» → выбор файла, значки спрятаны', await page.locator('#catForm [data-look-pane=photo]').isVisible()
+    && !(await page.locator('#catForm [data-look-pane=icon]').isVisible()));
+  await page.setInputFiles('#catPhoto', photoPath);
+  ok('фото категории — превью', await waitFor(() => page.locator('#catPhotoPreview img').count().then((n) => n === 1)));
+  await Promise.all([page.waitForURL(/\/products\/categories$/), page.click('#catSubmit')]);
+  const c76 = sql("SELECT CONCAT_WS('|', id, color, photo, quick) FROM categories WHERE name = 'E2E 7.6 фото'").split('|');
+  if (c76[2]) { goods76.files.push(c76[2]); }
+  ok('категория с фото создана: цвет, фото, «в Продать»', c76[1] === 'clients' && /^\/uploads\/categories\//.test(c76[2] || '') && c76[3] === '1', c76.join('|'));
+  ok('плитка категории с фото', await page.locator(`.gd-cat[data-cat-id="${c76[0]}"] img.gd-cat__photo`).isVisible());
+
+  // Приход: сканер → строка «было / пришло / станет» → провести.
+  await page.goto(`${BASE}/products/receive`);
+  await page.fill('#rcvSearch', p76[6] || '');
+  await page.keyboard.press('Enter');
+  const rowSel = `#rcvBody tr[data-rcv-id="${p76[0]}"]`;
+  ok('сканер: код товара + Enter → строка прихода', await waitFor(() => page.locator(rowSel).count().then((n) => n === 1)));
+  await page.locator(`${rowSel} button[data-step="1"]`).click();
+  await page.locator(`${rowSel} .rcv-cost`).fill('210000');
+  ok('«было 5 / пришло 2 / станет 7», сумма 420 000', (await page.locator(`${rowSel} td:nth-child(2)`).textContent()).trim() === '5'
+    && (await page.locator(`${rowSel} .rcv-will`).textContent()).trim() === '7'
+    && (await page.locator('#rcvSumMoney').textContent()).replace(/\s/g, '') === '420000');
+  await page.fill('#receiveForm input[name=supplier]', 'E2E поставщик');
+  await page.click('#receiveForm label.ui-switch:has(input[name=print_labels])');
+  await Promise.all([page.waitForURL(/\/products\/receive\?done=\d+/), page.click('#rcvSubmit')]);
+  const r76 = sql(`SELECT CONCAT_WS('|', p.qty_in_stock, ROUND(p.purchase_price), r.supplier, i.qty_before, i.qty) FROM stock_receipt_items i JOIN stock_receipts r ON r.id = i.receipt_id JOIN products p ON p.id = i.product_id WHERE i.product_id = ${Number(p76[0]) || 0}`);
+  ok('приход проведён: остаток 7, закупка 210 000, журнал «было 5 + 2»', r76 === '7|210000|E2E поставщик|5|2', r76);
+  ok('итог прихода в «Последних приходах»', await page.locator('.rcv-recent li.is-new').isVisible());
+
+  // Телефон.
+  await page.setViewportSize({ width: 375, height: 812 });
+  for (const u of ['/products', '/products/receive', '/products/categories']) {
+    await page.goto(BASE + u);
+    ok(`телефон: ${u} не шире экрана`, await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  }
+  await page.goto(`${BASE}/products?new=1`);
+  ok('телефон: «Новый товар» на весь экран', await waitFor(async () => Math.round(((await page.locator('#productDrawer .gd-drawer').boundingBox()) || {}).width || 0) === 375));
+  await page.setViewportSize({ width: 1366, height: 840 });
+  ok('«Товары» 7.6 без ошибок JavaScript', jsErrors.length === before76, jsErrors.slice(before76).join(' | '));
+
   console.log('== «Доходы»: переключение периода графика');
   await page.goto(`${BASE}/reports/income`);
   const chartResp = page.waitForResponse((r) => r.url().includes('/dashboard/chart-data?period=year'));
@@ -536,6 +643,22 @@ try {
     }
     if (payLogFrom !== null) {
       sql(`DELETE FROM activity_log WHERE id > ${payLogFrom} AND action = 'payment'`);
+    }
+    if (goods76) {
+      sql(`DELETE FROM stock_receipts WHERE id > ${goods76.r}`);
+      sql(`DELETE FROM products WHERE id > ${goods76.p}`);
+      sql(`DELETE FROM categories WHERE id > ${goods76.c}`);
+      sql(`DELETE FROM activity_log WHERE id > ${goods76.log} AND entity_type IN ('product', 'category', 'stock_receipt')`);
+      sql('ALTER TABLE products AUTO_INCREMENT = 1; ALTER TABLE categories AUTO_INCREMENT = 1; ALTER TABLE stock_receipts AUTO_INCREMENT = 1; ALTER TABLE stock_receipt_items AUTO_INCREMENT = 1');
+      for (const url of goods76.files) {
+        for (const f of [url, url.replace(/\.(\w+)$/, '_t.$1')]) {
+          const full = path.join(ROOT, 'public', f);
+          if (/^\/uploads\/(products|categories)\/\w+\.(webp|jpg|png)$/.test(f) && existsSync(full)) { unlinkSync(full); }
+        }
+      }
+      if (goods76.tmp && existsSync(goods76.tmp)) { unlinkSync(goods76.tmp); }
+      ok('уборка 7.6: тестовые товар, категории, приход и фото удалены', sql(`SELECT COUNT(*) FROM products WHERE id > ${goods76.p}`) === '0'
+        && sql(`SELECT COUNT(*) FROM categories WHERE id > ${goods76.c}`) === '0');
     }
     if (logFrom !== null) {
       sql(`DELETE FROM user_permissions WHERE user_id = (SELECT id FROM users WHERE username = '${CASH_LOGIN}')`);

@@ -4,6 +4,9 @@ use App\Core\Icon;
 use App\Core\View;
 /** @var array $product */
 /** @var int $copies */
+// Этап 7.6: $items — наклейки на весь приход (на каждый товар столько, сколько пришло); тогда поле «Копий» не нужно.
+$items = $items ?? null;
+$back = $back ?? '/products';
 ?>
 <!doctype html>
 <html lang="<?= I18n::lang() ?>">
@@ -34,17 +37,22 @@ use App\Core\View;
 </head>
 <body>
     <div class="toolbar no-print">
+        <?php if ($items === null): ?>
         <label style="margin:0;"><?= t('products.copies') ?>:</label>
         <input type="number" id="copyCount" min="1" max="50" value="<?= (int) $copies ?>">
         <button class="btn btn-primary" id="regenerateBtn"><?= Icon::svg('undo') ?> <?= t('common.refresh') ?></button>
+        <?php else: ?>
+        <strong><?= View::e($product['model']) ?> · <?= t('rcv.labels_count', ['n' => array_sum(array_column($items, 'copies'))]) ?></strong>
+        <?php endif; ?>
         <button type="button" class="btn btn-primary" data-print><?= Icon::svg('printer') ?> <?= t('common.print') ?></button>
-        <a href="/products" class="btn btn-ghost"><?= Icon::svg('chevron-left') ?> <?= t('products.back_to_list') ?></a>
+        <a href="<?= View::e($back) ?>" class="btn btn-ghost"><?= Icon::svg('chevron-left') ?> <?= t('products.back_to_list') ?></a>
     </div>
 
     <div id="labelsGrid"></div>
 
 <script src="/assets/js/barcode-render.js"></script>
-<?= View::data('label-data', ['model' => $product['model'], 'barcode' => $product['barcode'], 'price' => View::money($product['sale_price']), 'copies' => (int) $copies]) ?>
+<?= View::data('label-data', $items !== null ? ['items' => $items]
+    : ['items' => [['model' => $product['model'], 'barcode' => $product['barcode'], 'price' => View::money($product['sale_price']), 'copies' => (int) $copies]]]) ?>
 <script src="/assets/js/pages/barcode-label.js"></script>
 </body>
 </html>

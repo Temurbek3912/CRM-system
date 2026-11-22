@@ -45,7 +45,7 @@ $canCreateClient = Auth::can('clients.create');
         <div class="sell-cats" role="group" aria-label="<?= t('sell.cats_label') ?>">
             <button type="button" class="sell-cat on" data-cat="" aria-pressed="true"><?= t('sell.cats_all') ?></button>
             <?php foreach ($categories as $c): ?>
-                <button type="button" class="sell-cat" data-cat="<?= (int) $c['id'] ?>" aria-pressed="false"><?= View::e($c['name']) ?></button>
+                <button type="button" class="sell-cat c-<?= View::e($c['color'] ?? 'goods') ?>" data-cat="<?= (int) $c['id'] ?>" aria-pressed="false"><?= \App\Core\Icon::svg($c['icon'] ?? 'tag') ?><?= View::e($c['name']) ?></button>
             <?php endforeach; ?>
         </div>
         <?php endif; ?>

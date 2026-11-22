@@ -328,7 +328,8 @@ $svc->restore($backup, 'owner');           // вернём как было дл�
 echo "== Неудачное восстановление ничего не меняет\n";
 $stable = snapshot($db);
 // Два одинаковых id в одной таблице: разбор проходит, вставка падает посреди транзакции.
-$dup = $backup . "INSERT INTO `categories` (`id`, `name`) VALUES ('1', 'дубль');\n";
+// Колонки — как в копии (с этапа 7.6 у категории есть цвет, значок, фото, «быстрая кнопка»).
+$dup = $backup . "INSERT INTO `categories` (`id`, `name`, `color`, `icon`, `photo`, `quick`) VALUES ('1', 'дубль', 'goods', 'tag', NULL, '1');\n";
 try {
     $svc->restore($dup, 'owner');
     check('ошибка вставки → исключение', false, 'ошибки не было');
@@ -947,10 +948,13 @@ $tabsAs = function (string $role, string $path, array $q = []): array {
 check('вкладки «Отчётов» у владельца: Деньги, Чеки, Возвраты, Товары и клиенты',
     $tabsAs('owner', '/reports/sales') === ['/reports/income', '/reports/sales*', '/reports/returns', '/reports'], $tabsAs('owner', '/reports/sales'));
 check('у кассира в «Отчётах» одна вкладка — полосы вкладок нет', $tabsAs('cashier', '/reports/sales') === [], $tabsAs('cashier', '/reports/sales'));
-check('у кассира в «Товарах» нет вкладки «Категории»', $tabsAs('cashier', '/products') === ['/products*', '/products?loc=warehouse']);
-check('«Склад» подсвечен по ?loc=warehouse, «Категории» — на /products/categories',
-    $tabsAs('owner', '/products', ['loc' => 'warehouse']) === ['/products', '/products?loc=warehouse*', '/products/categories']
-    && $tabsAs('owner', '/products/categories') === ['/products', '/products?loc=warehouse', '/products/categories*']);
+check('у кассира в «Товарах» нет вкладок «Приход» и «Категории»', $tabsAs('cashier', '/products') === ['/products*', '/products?loc=warehouse']);
+check('«Склад» подсвечен по ?loc=warehouse, «Категории» — на /products/categories, «Приход» (7.6) — на /products/receive',
+    $tabsAs('owner', '/products', ['loc' => 'warehouse']) === ['/products', '/products/receive', '/products?loc=warehouse*', '/products/categories']
+    && $tabsAs('owner', '/products/categories') === ['/products', '/products/receive', '/products?loc=warehouse', '/products/categories*']
+    && $tabsAs('owner', '/products/receive') === ['/products', '/products/receive*', '/products?loc=warehouse', '/products/categories']
+    && $tabsAs('owner', '/products/receive/3/labels') === ['/products', '/products/receive*', '/products?loc=warehouse', '/products/categories'],
+    json_encode([$tabsAs('owner', '/products', ['loc' => 'warehouse']), $tabsAs('owner', '/products/receive')]));
 check('«Клиенты и долги» — один экран (7.5): полосы вкладок раздела нет ни на списке, ни в карточке, ни на «Напомнить всем»',
     $tabsAs('owner', '/clients/5') === [] && $tabsAs('owner', '/clients/debts') === [] && $tabsAs('owner', '/debts/mass') === []
     && $hrefAs('cashier', 'clients') === '/clients');
@@ -1029,10 +1033,13 @@ Permissions::saveFor(2, 'cashier', Permissions::preset('cashier'));
 $settingsSrc = (string) file_get_contents(dirname(__DIR__) . '/app/Controllers/SettingsController.php');
 check('сохранение прав: только staff.manage, CSRF, журнал действий', (bool) preg_match("/function savePermissions.*?requirePermission\\('staff\\.manage'\\).*?Csrf::requireValid\\(\\).*?Activity::log\\('permissions_change'/s", $settingsSrc));
 $productViews = '';
-foreach (['create', 'edit', 'receive'] as $v) {
+// Этап 7.6: «Новый товар» — панель в products/index.php ($canCost), приход — products/receive.php ($canCost из контроллера).
+foreach (['index', 'edit'] as $v) {
     $productViews .= (string) file_get_contents(dirname(__DIR__) . "/app/Views/products/{$v}.php");
 }
-check('поле закупки в формах товара — только при products.view_cost', substr_count($productViews, "Auth::can('products.view_cost')") === 3);
+check('поле закупки в формах товара — только при products.view_cost', substr_count($productViews, "Auth::can('products.view_cost')") === 2
+    && str_contains($productViews, '<?php if ($canCost): ')
+    && str_contains((string) file_get_contents(dirname(__DIR__) . '/app/Views/products/receive.php'), '<?php if ($canCost): ?>'));
 check('бот сотрудников берёт права из «Сотрудники»: выдали кассиру отчёты — кнопок 3 ряда',
     count(AdminBotService::keyboard('cashier', 'ru', true)['keyboard']) === 3 && count(AdminBotService::keyboard('manager', 'ru', false)['keyboard']) === 1);
 check('журнал: подпись действия ru и uz', I18n::t('log.permissions_change') !== 'log.permissions_change');
@@ -1245,6 +1252,126 @@ check('меню: «Клиенты и долги» — один раздел бе
 check('переводы 7.5 ru и uz', I18n::t('cl.tab_week') !== 'cl.tab_week' && I18n::t('cl.photo_change') !== 'cl.photo_change');
 $_SESSION = $savedSess;
 unset($_SERVER['REQUEST_URI']);
+
+// =====================================================================================================
+echo "== Этап 7.6: товары, категории, приход; одни правила сжатия фото\n";
+$photoDir = sys_get_temp_dir() . '/qarz_photo_' . bin2hex(random_bytes(4));
+@mkdir($photoDir, 0777, true);
+putenv('QARZ_UPLOADS_DIR=' . $photoDir . '/uploads');
+putenv('QARZ_STORAGE_DIR=' . $photoDir . '/storage');
+$phone = $photoDir . '/phone.jpg';
+file_put_contents($phone, (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/make_test_photo.php')));
+$phoneBytes = (string) file_get_contents($phone);
+check('тестовый снимок: 4000×3000, EXIF с поворотом 6 и «GPS»', (getimagesize($phone)[0] ?? 0) === 4000
+    && Upload::jpegOrientation($phoneBytes) === 6 && Upload::hasMetadata($phoneBytes, IMAGETYPE_JPEG) && str_contains($phoneBytes, 'QARZ-GPS'));
+$upload = static function (string $path, string $subdir): array {
+    $copy = $path . '.' . bin2hex(random_bytes(3));
+    copy($path, $copy);
+    return Upload::image(['error' => UPLOAD_ERR_OK, 'size' => filesize($copy), 'tmp_name' => $copy], $subdir);
+};
+$fileOf = static fn (string $url): string => str_starts_with($url, '/uploads/clients/')
+    ? Upload::dirFor('clients') . '/' . basename($url) : Paths::uploads() . substr($url, strlen('/uploads'));
+$webp = function_exists('imagewebp');
+foreach (['products' => 1600, 'clients' => 1280, 'categories' => 1000] as $sub => $side) {
+    [$ok, $url] = $upload($phone, $sub);
+    $f = $ok ? $fileOf($url) : '';
+    $info = $ok ? @getimagesize($f) : false;
+    $bytes = $ok ? (string) file_get_contents($f) : '';
+    $thumb = $ok ? Upload::thumbPath($f) : '';
+    $tinfo = $ok ? @getimagesize($thumb) : false;
+    check("{$sub}: 4000×3000 → длинная сторона {$side}, повёрнут по EXIF (портрет), ≤ 400 КБ, " . ($webp ? 'WebP' : 'JPEG'),
+        $ok && $info !== false && max($info[0], $info[1]) === $side && $info[1] > $info[0] && strlen($bytes) <= 400 * 1024
+        && $info[2] === ($webp ? IMAGETYPE_WEBP : IMAGETYPE_JPEG), json_encode([$url, $info[0] ?? 0, $info[1] ?? 0, strlen($bytes)]));
+    check("{$sub}: без EXIF/XMP — «координат» в файле нет", $ok && !Upload::hasMetadata($bytes, $info[2] ?? 0) && !str_contains($bytes, 'QARZ-GPS') && !str_contains($bytes, 'Exif'));
+    check("{$sub}: маленькая копия 320 px рядом, thumbUrl отдаёт её", $tinfo !== false && max($tinfo[0], $tinfo[1]) === Upload::THUMB_SIDE
+        && Upload::thumbUrl($url) === preg_replace('/\.(\w+)$/', '_t.$1', $url));
+}
+check('фото клиентов (и копия) — вне public/, в storage', str_starts_with(Upload::dirFor('clients'), str_replace('\\', '/', $photoDir) . '/storage'));
+// Маленький JPEG без метаданных — сохраняется как есть (не пережимается), копии 320 не нужно.
+$small = imagecreatetruecolor(300, 200);
+imagefill($small, 0, 0, imagecolorallocate($small, 30, 140, 90));
+imagejpeg($small, $photoDir . '/small.jpg', 80);
+$smallBytes = (string) file_get_contents($photoDir . '/small.jpg');
+[$ok, $url] = $upload($photoDir . '/small.jpg', 'products');
+check('маленький JPEG без EXIF не пережимается (те же байты), копии нет', $ok && str_ends_with($url, '.jpg')
+    && file_get_contents($fileOf($url)) === $smallBytes && Upload::thumbUrl($url) === $url);
+// Маленький, но с EXIF — пережимается (метаданные снимаются).
+$withExif = "\xFF\xD8" . substr($phoneBytes, 2, 2 + ((ord($phoneBytes[4]) << 8) | ord($phoneBytes[5]))) . substr($smallBytes, 2);
+file_put_contents($photoDir . '/small_exif.jpg', $withExif);
+[$ok, $url] = $upload($photoDir . '/small_exif.jpg', 'products');
+check('маленький, но с EXIF — пережимается без метаданных', $ok && Upload::hasMetadata($withExif, IMAGETYPE_JPEG)
+    && !Upload::hasMetadata((string) file_get_contents($fileOf($url)), $webp ? IMAGETYPE_WEBP : IMAGETYPE_JPEG));
+// PNG с прозрачностью → WebP (прозрачность сохраняется) или JPEG на белом.
+$png = imagecreatetruecolor(1200, 800);
+imagesavealpha($png, true);
+imagefill($png, 0, 0, imagecolorallocatealpha($png, 0, 0, 0, 127));
+imagefilledellipse($png, 600, 400, 500, 500, imagecolorallocate($png, 200, 40, 40));
+imagepng($png, $photoDir . '/logo.png');
+[$ok, $url] = $upload($photoDir . '/logo.png', 'categories');
+$pinfo = $ok ? getimagesize($fileOf($url)) : [0, 0, 0];
+check('PNG → ' . ($webp ? 'WebP' : 'JPEG') . ' 1000 px (категория)', $ok && $pinfo[0] === 1000 && $pinfo[2] === ($webp ? IMAGETYPE_WEBP : IMAGETYPE_JPEG));
+file_put_contents($photoDir . '/fake.jpg', '<?php echo 1;');
+[$ok] = Upload::image(['error' => UPLOAD_ERR_OK, 'size' => 13, 'tmp_name' => $photoDir . '/fake.jpg'], 'products');
+check('не картинка — отказ по содержимому', !$ok);
+file_put_contents(Paths::uploads() . '/keep.jpg', 'x');
+Upload::deleteByUrl('/uploads/products/../keep.jpg');
+check('deleteByUrl не выходит из папки раздела', is_file(Paths::uploads() . '/keep.jpg'));
+[$ok, $url] = $upload($phone, 'products');
+Upload::deleteByUrl($url);
+check('deleteByUrl удаляет фото и маленькую копию', $ok && !is_file($fileOf($url)) && !is_file(Upload::thumbPath($fileOf($url))));
+putenv('QARZ_UPLOADS_DIR');
+putenv('QARZ_STORAGE_DIR');
+$rm = static function (string $dir) use (&$rm): void {
+    foreach (glob($dir . '/*') ?: [] as $f) {
+        is_dir($f) ? $rm($f) : @unlink($f);
+    }
+    @rmdir($dir);
+};
+$rm($photoDir);
+$uploadSrc = (string) file_get_contents(dirname(__DIR__) . '/app/Core/Upload.php');
+check('правила сжатия в одном месте: стороны 1600/1280/1000, WebP 82, JPEG 85, копия 320',
+    Upload::MAX_SIDE === ['products' => 1600, 'clients' => 1280, 'categories' => 1000] && Upload::THUMB_SIDE === 320
+    && str_contains($uploadSrc, 'WEBP_QUALITY = 82') && str_contains($uploadSrc, 'JPEG_QUALITY = 85'));
+check('фото клиента: маленькая копия «_t» отдаётся по фото-владельцу (проверка входа и филиала та же)',
+    str_contains($clientSrc, "preg_replace('/_t\\.(jpg|jpeg|png|webp)\$/', '.\$1', \$name)"));
+
+// Размеры с количеством → один товар.
+check('размеры S·2, M·3 → «S, M», остаток 5; без количества и повторы не считаются',
+    App\Controllers\ProductController::readSizes(['S', 'M', 'L', 's'], ['2', '3', '0', '4']) === ['S, M', 5]
+    && App\Controllers\ProductController::readSizes(['XL'], ['0']) === [null, 0]
+    && App\Controllers\ProductController::readSizes('x', []) === [null, 0]
+    && App\Controllers\ProductController::readSizes([' 26–32 '], ['-5']) === [null, 0]);
+
+// Права и адреса.
+$productSrc = (string) file_get_contents(dirname(__DIR__) . '/app/Controllers/ProductController.php');
+$categorySrc = (string) file_get_contents(dirname(__DIR__) . '/app/Controllers/CategoryController.php');
+foreach (['store', 'quickStore', 'update', 'delete', 'index'] as $fn) {
+    check("категории: {$fn} — только products.manage" . ($fn !== 'index' ? ', CSRF' : ''),
+        (bool) preg_match("/function {$fn}\\(.*?\\{\\s*Auth::requirePermission\\('products\\.manage'\\);" . ($fn !== 'index' ? "\\s*Csrf::requireValid\\(\\);" : '') . "/s", $categorySrc));
+}
+foreach (['receivePage' => false, 'receiveSearch' => false, 'receiveSubmit' => true, 'receive' => false, 'receiveStore' => true] as $fn => $post) {
+    check("приход: {$fn} — только products.receive" . ($post ? ', CSRF, без повтора' : ''),
+        (bool) preg_match("/function {$fn}\\(.*?\\{\\s*Auth::requirePermission\\('products\\.receive'\\);" . ($post ? "\\s*Csrf::requireValid\\(\\);\\s*FormOnce::redirectIfReplayed\\(\\);" : '') . "/s", $productSrc));
+}
+check('наклейки на приход — labels.print, только свой филиал', (bool) preg_match("/function receiptLabels\\(.*?requirePermission\\('labels\\.print'\\).*?r\\.branch_id = :b/s", $productSrc));
+check('приход — одна транзакция, строки товара блокируются (FOR UPDATE), чужой филиал — откат',
+    (bool) preg_match('/function applyReceipt.*?beginTransaction.*?FOR UPDATE.*?rollBack\(\);\s*return null;.*?commit/s', $productSrc));
+check('закупка в поиске прихода — только с products.view_cost', (bool) preg_match("/function receiveRows.*?\\\$canCost = Auth::can\\('products\\.view_cost'\\).*?if \\(\\\$canCost\\) \\{\\s*\\\$row\\['cost'\\]/s", $productSrc));
+check('закупка при создании и приходе — только с products.view_cost', substr_count($productSrc, "Auth::can('products.view_cost')") >= 4);
+check('кассир по умолчанию: не создаёт категории и товары, не проводит приход, не видит закупку',
+    !Permissions::allows('cashier', 'products.manage', []) && !Permissions::allows('cashier', 'products.receive', [])
+    && !Permissions::allows('cashier', 'products.view_cost', []) && Permissions::allows('manager', 'products.receive', []));
+check('новые адреса 7.6 в роутере, старые работают (редирект)', str_contains($indexSrc, "\$router->get('/products/receive', [\$products, 'receivePage'])")
+    && str_contains($indexSrc, "\$router->post('/products/receive', [\$products, 'receiveSubmit'])")
+    && str_contains($indexSrc, "\$router->post('/categories/quick'") && str_contains($indexSrc, "\$router->get('/products/{id}/receive'")
+    && str_contains($indexSrc, "\$router->post('/products/{id}/receive'") && str_contains($productSrc, "header('Location: /products?new=1');"));
+check('код с бирки: формат, не «200…» из 13 цифр, не занят', str_contains($productSrc, "preg_match('/^200\\d{10}\$/', \$code)")
+    && str_contains($productSrc, "preg_match('/^[0-9A-Za-z\\-]{4,50}\$/', \$code)"));
+$mig = (string) file_get_contents(dirname(__DIR__) . '/database/migrations/017_goods_categories_receipts.sql');
+check('миграция 017: categories.color/icon/photo/quick, products.sizes, журнал прихода', str_contains($mig, 'ADD COLUMN quick')
+    && str_contains($mig, 'ADD COLUMN photo') && str_contains($mig, 'ADD COLUMN sizes') && str_contains($mig, 'CREATE TABLE IF NOT EXISTS stock_receipt_items'));
+check('«Продать»: быстрые категории — только с галочкой quick', str_contains((string) file_get_contents(dirname(__DIR__) . '/app/Controllers/SaleController.php'), 'WHERE c.quick = 1'));
+check('переводы 7.6 ru и uz', I18n::t('rcv.submit') !== 'rcv.submit' && I18n::t('gd.sizes') !== 'gd.sizes' && I18n::t('cat.quick') !== 'cat.quick');
 
 // =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {

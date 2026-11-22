@@ -8,6 +8,16 @@ namespace App\Core;
  *   расширение легко подделать, реальные байты файла подделать нельзя.
  * - Имя файла всегда генерируется заново (случайное) — не берётся из исходного
  *   имени файла пользователя, чтобы нельзя было подсунуть путь вида "../../".
+ *
+ * Правила сжатия фото (этап 7.6, одни для товаров, категорий и клиентов):
+ * - длинная сторона не больше MAX_SIDE раздела (товары 1600 px, клиенты 1280, категории 1000);
+ * - WebP качество 82, если в PHP есть imagewebp, иначе JPEG 85 (PNG без WebP — JPEG на белом фоне);
+ * - поворот по флагу EXIF (читаем сами, расширение exif не нужно) и сохранение БЕЗ метаданных: GD перерисовывает
+ *   только пиксели, поэтому координаты GPS, модель телефона и прочее из EXIF/XMP в файл не попадают;
+ * - рядом маленькая копия `имя_t.расш` (длинная сторона 320 px) — для списков и плиток (Upload::thumbUrl);
+ * - файл уже маленький (JPEG/WebP, сторона в пределах, ≤ 300 КБ, без EXIF/XMP) — сохраняется как есть, без
+ *   повторного пережатия (каждое пережатие с потерями чуть портит картинку).
+ * «Без потери качества» = на экране не отличить: снимок телефона 4–8 МБ → 150–300 КБ.
  */
 class Upload
 {
@@ -16,22 +26,15 @@ class Upload
         IMAGETYPE_PNG  => 'png',
         IMAGETYPE_WEBP => 'webp',
     ];
-    private const MAX_BYTES = 8 * 1024 * 1024; // 8 МБ — телефоны снимают крупно, обрезаем уже после загрузки
-    private const MAX_SIDE = 1920; // длинная сторона фото после обработки, px
+    private const MAX_BYTES = 8 * 1024 * 1024; // 8 МБ — телефоны снимают крупно, уменьшаем уже после загрузки
+    /** Длинная сторона после обработки, px — по разделу; остальные разделы — DEFAULT_SIDE. */
+    public const MAX_SIDE = ['products' => 1600, 'clients' => 1280, 'categories' => 1000];
+    private const DEFAULT_SIDE = 1600;
+    public const THUMB_SIDE = 320;
     private const JPEG_QUALITY = 85;
     private const WEBP_QUALITY = 82;
-
-    /**
-     * Переводить ли JPEG/PNG в WebP при сохранении. По умолчанию выключено —
-     * чтобы включить, поставьте true (или вынесите в config.php как
-     * Config::get('uploads.convert_to_webp', false), если захотите менять
-     * без правки кода). Реальный выигрыш WebP над уже пересжатым JPEG
-     * того же качества — обычно 20–35%, а не "в 3–5 раз": тот кратный
-     * выигрыш, который вы обычно видите, даёт в первую очередь сам resize
-     * до разумного размера — телефон снимает в 12–48 Мп, а на экране
-     * фото показывается от силы в 1920px, остальное — просто лишний вес.
-     */
-    private const CONVERT_TO_WEBP = false;
+    /** Файл не больше этого (и без метаданных, в пределах стороны) не пережимается повторно. */
+    private const KEEP_BYTES = 300 * 1024;
 
     /**
      * @return array{0: bool, 1: string} [успех, путь_для_сохранения_в_БД_или_текст_ошибки]
@@ -54,40 +57,76 @@ class Upload
         }
 
         $sourceType = $info[2];
-        $outputType = (self::CONVERT_TO_WEBP && $sourceType !== IMAGETYPE_PNG && function_exists('imagewebp'))
-            ? IMAGETYPE_WEBP
-            : $sourceType;
-        // PNG сознательно не переводим в WebP автоматически: PNG обычно
-        // используют ради прозрачности или точной цветопередачи (логотипы,
-        // документы) — авто-конвертация там чаще мешает, чем помогает.
-
-        $ext = self::ALLOWED[$outputType];
-        $filename = bin2hex(random_bytes(12)) . '.' . $ext;
+        $maxSide = self::MAX_SIDE[$subdir] ?? self::DEFAULT_SIDE;
         $destDir = self::dirFor($subdir);
-
         if (!is_dir($destDir)) {
             mkdir($destDir, 0755, true);
         }
+        $base = bin2hex(random_bytes(12));
 
+        $gd = function_exists('imagecreatetruecolor');
+        $keep = !$gd || self::canKeepAsIs($file['tmp_name'], $info, $maxSide, (int) $file['size']);
+        $outputType = $keep ? $sourceType : (function_exists('imagewebp') ? IMAGETYPE_WEBP : IMAGETYPE_JPEG);
+        $filename = $base . '.' . self::ALLOWED[$outputType];
         $destPath = $destDir . '/' . $filename;
 
-        // Если есть GD — приводим фото к разумному размеру и разворачиваем
-        // по EXIF (телефоны часто сохраняют кадр "лёжа" с флагом поворота,
-        // без этого шага фото на карточках показывалось бы боком). Если GD
-        // недоступен — просто сохраняем файл как есть, как раньше.
-        if (!self::optimizeAndSave($file['tmp_name'], $destPath, $sourceType, $outputType)) {
-            // GD не справился (или недоступен) — сохраняем исходный файл
-            // без обработки. Раз мы уже решили выходной формат = входному
-            // в этом случае (см. $outputType выше при недоступном imagewebp),
-            // move_uploaded_file тут всегда безопасен.
-            if (!move_uploaded_file($file['tmp_name'], $destPath)) {
-                return [false, I18n::t('upload.save_failed')];
+        $saved = false;
+        if (!$keep) {
+            $saved = self::optimizeAndSave($file['tmp_name'], $destPath, $sourceType, $outputType, $maxSide);
+            if (!$saved) {
+                // GD не справился — сохраняем исходный файл без обработки (как было до этапа 7.6).
+                $filename = $base . '.' . self::ALLOWED[$sourceType];
+                $destPath = $destDir . '/' . $filename;
             }
+        }
+        if (!$saved && !self::moveFile($file['tmp_name'], $destPath)) {
+            return [false, I18n::t('upload.save_failed')];
+        }
+        if ($gd) {
+            self::makeThumb($destPath, self::thumbPath($destPath));
         }
 
         // Адрес в базе прежний (/uploads/clients/…): фото клиента отдаёт маршрут с проверкой входа
         // (ClientController::photo), а не веб-сервер, поэтому старые записи и резервные копии работают как раньше.
         return [true, '/uploads/' . $subdir . '/' . $filename];
+    }
+
+    /**
+     * Адрес маленькой копии (320 px) для списков и плиток; если её нет (старые фото, демо) — сам адрес фото.
+     * Для фото клиентов копия отдаётся тем же маршрутом с проверкой входа, что и само фото.
+     */
+    public static function thumbUrl(?string $url): string
+    {
+        $url = (string) $url;
+        if (!preg_match('#^/uploads/([a-z]+)/([A-Za-z0-9_]{1,64})\.(jpg|jpeg|png|webp)$#', $url, $m)) {
+            return $url;
+        }
+        $thumb = $m[2] . '_t.' . $m[3];
+        return is_file(self::dirFor($m[1]) . '/' . $thumb) ? '/uploads/' . $m[1] . '/' . $thumb : $url;
+    }
+
+    /** `…/abc.webp` → `…/abc_t.webp`. */
+    public static function thumbPath(string $path): string
+    {
+        return (string) preg_replace('/\.(jpg|jpeg|png|webp)$/', '_t.$1', $path);
+    }
+
+    /**
+     * Удаляет файл фото и его маленькую копию по адресу из базы (/uploads/{раздел}/{имя}); чужие адреса не трогает.
+     */
+    public static function deleteByUrl(?string $url): void
+    {
+        if (!preg_match('#^/uploads/([a-z]+)/([A-Za-z0-9_]{1,64}\.(jpg|jpeg|png|webp))$#', (string) $url, $m)) {
+            return;
+        }
+        $path = $m[1] === 'clients' ? self::clientPhotoPath($m[2]) : self::dirFor($m[1]) . '/' . $m[2];
+        if ($path !== null && is_file($path)) {
+            @unlink($path);
+            $thumb = self::thumbPath($path);
+            if (is_file($thumb)) {
+                @unlink($thumb);
+            }
+        }
     }
 
     /**
@@ -248,84 +287,225 @@ class Upload
         return false;
     }
 
-    /** @return bool true, если файл уже записан на диск через GD (и move_uploaded_file делать не нужно) */
-    private static function optimizeAndSave(string $tmpPath, string $destPath, int $sourceType, int $outputType): bool
+    /** Загруженный файл → папка. В командной строке (тесты) файл не «загружен» браузером — тогда копия. */
+    private static function moveFile(string $tmp, string $dest): bool
     {
-        if (!function_exists('imagecreatetruecolor') || !function_exists('getimagesize')) {
+        if (is_uploaded_file($tmp)) {
+            return move_uploaded_file($tmp, $dest);
+        }
+        return PHP_SAPI === 'cli' && @copy($tmp, $dest);
+    }
+
+    /** Уже маленький JPEG/WebP без метаданных — пережимать незачем. */
+    private static function canKeepAsIs(string $path, array $info, int $maxSide, int $size): bool
+    {
+        if (!in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_WEBP], true) || max($info[0], $info[1]) > $maxSide) {
             return false;
         }
+        $bytes = filesize($path);
+        if ($bytes === false || $bytes > self::KEEP_BYTES || $size > self::KEEP_BYTES) {
+            return false;
+        }
+        $data = (string) file_get_contents($path);
+        return !self::hasMetadata($data, $info[2]);
+    }
 
+    /**
+     * Есть ли в файле EXIF/XMP/IPTC (там бывают координаты GPS, модель телефона, имя автора).
+     * JPEG — сегменты APP1 (EXIF, XMP) и APP13 (IPTC) до начала данных; WebP — блоки EXIF и XMP.
+     * Публичный — для проверки в тестах (сохранённое фото должно быть без метаданных).
+     */
+    public static function hasMetadata(string $data, int $type): bool
+    {
+        if ($type === IMAGETYPE_JPEG) {
+            $len = strlen($data);
+            $i = 2;
+            while ($i + 4 <= $len && $data[$i] === "\xFF") {
+                $marker = ord($data[$i + 1]);
+                if ($marker === 0xD9 || $marker === 0xDA) {
+                    break; // конец файла или начало данных — дальше метаданных нет
+                }
+                if ($marker === 0x01 || ($marker >= 0xD0 && $marker <= 0xD7)) {
+                    $i += 2;
+                    continue;
+                }
+                $segLen = (ord($data[$i + 2]) << 8) | ord($data[$i + 3]);
+                if ($marker === 0xE1 || $marker === 0xED) {
+                    return true;
+                }
+                $i += 2 + $segLen;
+            }
+            return false;
+        }
+        if ($type === IMAGETYPE_WEBP) {
+            $len = strlen($data);
+            $i = 12;
+            while ($i + 8 <= $len) {
+                $id = substr($data, $i, 4);
+                if ($id === 'EXIF' || $id === 'XMP ') {
+                    return true;
+                }
+                $chunk = unpack('V', substr($data, $i + 4, 4))[1];
+                $i += 8 + $chunk + ($chunk & 1);
+            }
+            return false;
+        }
+        return false;
+    }
+
+    /** @return bool true, если файл записан на диск через GD (уменьшен, повёрнут, без метаданных) */
+    private static function optimizeAndSave(string $tmpPath, string $destPath, int $sourceType, int $outputType, int $maxSide): bool
+    {
         try {
-            $src = match ($sourceType) {
-                IMAGETYPE_JPEG => function_exists('imagecreatefromjpeg') ? @imagecreatefromjpeg($tmpPath) : false,
-                IMAGETYPE_PNG  => function_exists('imagecreatefrompng') ? @imagecreatefrompng($tmpPath) : false,
-                IMAGETYPE_WEBP => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($tmpPath) : false,
-                default => false,
-            };
+            $src = self::load($tmpPath, $sourceType);
             if (!$src) {
                 return false;
             }
-
-            $src = self::applyExifRotation($src, $tmpPath, $sourceType);
-
-            $width = imagesx($src);
-            $height = imagesy($src);
-            $longSide = max($width, $height);
-
-            if ($longSide > self::MAX_SIDE) {
-                $scale = self::MAX_SIDE / $longSide;
-                $newWidth = max(1, (int) round($width * $scale));
-                $newHeight = max(1, (int) round($height * $scale));
-
-                $resized = imagecreatetruecolor($newWidth, $newHeight);
-                if ($outputType === IMAGETYPE_PNG || $outputType === IMAGETYPE_WEBP) {
-                    imagealphablending($resized, false);
-                    imagesavealpha($resized, true);
-                    $transparent = imagecolorallocatealpha($resized, 0, 0, 0, 127);
-                    imagefilledrectangle($resized, 0, 0, $newWidth, $newHeight, $transparent);
-                }
-                imagecopyresampled($resized, $src, 0, 0, 0, 0, $newWidth, $newHeight, $width, $height);
-                imagedestroy($src);
-                $src = $resized;
+            // Сначала уменьшаем, потом поворачиваем: поворот снимка 12 Мп целиком занял бы ещё ~50 МБ памяти.
+            $src = self::fit($src, $maxSide, $outputType, $sourceType === IMAGETYPE_PNG && $outputType === IMAGETYPE_JPEG);
+            if ($sourceType === IMAGETYPE_JPEG) {
+                $src = self::applyOrientation($src, self::jpegOrientation((string) file_get_contents($tmpPath)));
             }
-
-            $ok = match ($outputType) {
-                IMAGETYPE_JPEG => imagejpeg($src, $destPath, self::JPEG_QUALITY),
-                IMAGETYPE_PNG  => imagepng($src, $destPath, 6),
-                IMAGETYPE_WEBP => function_exists('imagewebp') ? imagewebp($src, $destPath, self::WEBP_QUALITY) : false,
-                default => false,
-            };
+            $ok = self::encode($src, $destPath, $outputType);
             imagedestroy($src);
-
-            return (bool) $ok;
+            return $ok;
         } catch (\Throwable $e) {
             AppLog::write('Photo optimize failed: ' . $e->getMessage());
             return false;
         }
     }
 
-    /** Разворачивает изображение по EXIF-ориентации (актуально для JPEG с телефонов). */
-    private static function applyExifRotation($image, string $tmpPath, int $imageType)
+    /** Маленькая копия рядом с фото (320 px по длинной стороне, тот же формат). Фото уже не больше 320 — копия не нужна. */
+    private static function makeThumb(string $path, string $thumbPath): void
     {
-        if ($imageType !== IMAGETYPE_JPEG || !function_exists('exif_read_data')) {
-            return $image;
+        try {
+            $info = @getimagesize($path);
+            if ($info === false || max($info[0], $info[1]) <= self::THUMB_SIDE) {
+                return;
+            }
+            $img = self::load($path, $info[2]);
+            if (!$img) {
+                return;
+            }
+            // Сохранённое фото уже без EXIF и повёрнуто как надо — копия просто уменьшается.
+            $img = self::fit($img, self::THUMB_SIDE, $info[2]);
+            self::encode($img, $thumbPath, $info[2]);
+            imagedestroy($img);
+        } catch (\Throwable $e) {
+            AppLog::write('Photo thumb failed: ' . $e->getMessage());
         }
+    }
 
-        $exif = @exif_read_data($tmpPath);
-        $orientation = $exif['Orientation'] ?? 1;
-
-        $rotated = match ($orientation) {
-            3       => imagerotate($image, 180, 0),
-            6       => imagerotate($image, -90, 0),
-            8       => imagerotate($image, 90, 0),
+    private static function load(string $path, int $type)
+    {
+        return match ($type) {
+            IMAGETYPE_JPEG => function_exists('imagecreatefromjpeg') ? @imagecreatefromjpeg($path) : false,
+            IMAGETYPE_PNG  => function_exists('imagecreatefrompng') ? @imagecreatefrompng($path) : false,
+            IMAGETYPE_WEBP => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($path) : false,
             default => false,
         };
+    }
 
-        if ($rotated !== false) {
-            imagedestroy($image);
-            return $rotated;
+    /**
+     * Уменьшает до $maxSide по длинной стороне. $flatten — PNG в JPEG: прозрачное кладётся на белый (иначе станет
+     * чёрным). Палитровые картинки переводятся в полноцветные (WebP палитру не принимает).
+     */
+    private static function fit($src, int $maxSide, int $outputType, bool $flatten = false)
+    {
+        $width = imagesx($src);
+        $height = imagesy($src);
+        $scale = min(1.0, $maxSide / max($width, $height));
+        $alpha = $outputType === IMAGETYPE_PNG || $outputType === IMAGETYPE_WEBP;
+        if ($scale >= 1.0 && imageistruecolor($src) && !$flatten) {
+            if ($alpha) {
+                imagesavealpha($src, true);
+            }
+            return $src;
         }
+        $newWidth = max(1, (int) round($width * $scale));
+        $newHeight = max(1, (int) round($height * $scale));
+        $out = imagecreatetruecolor($newWidth, $newHeight);
+        if ($alpha) {
+            imagealphablending($out, false);
+            imagesavealpha($out, true);
+            imagefilledrectangle($out, 0, 0, $newWidth, $newHeight, imagecolorallocatealpha($out, 0, 0, 0, 127));
+        } else {
+            imagefilledrectangle($out, 0, 0, $newWidth, $newHeight, imagecolorallocate($out, 255, 255, 255));
+            imagealphablending($out, true);
+        }
+        imagecopyresampled($out, $src, 0, 0, 0, 0, $newWidth, $newHeight, $width, $height);
+        imagedestroy($src);
+        return $out;
+    }
 
-        return $image;
+    private static function encode($img, string $path, int $type): bool
+    {
+        return (bool) match ($type) {
+            IMAGETYPE_JPEG => imagejpeg($img, $path, self::JPEG_QUALITY),
+            IMAGETYPE_PNG  => imagepng($img, $path, 6),
+            IMAGETYPE_WEBP => function_exists('imagewebp') ? imagewebp($img, $path, self::WEBP_QUALITY) : false,
+            default => false,
+        };
+    }
+
+    /**
+     * Флаг поворота из EXIF JPEG (тег 0x0112), 1 — не повёрнут. Читаем сами: расширения exif в PHP может не быть
+     * (в Docker его нет), а телефоны почти всегда сохраняют кадр «лёжа» с этим флагом.
+     */
+    public static function jpegOrientation(string $data): int
+    {
+        $len = strlen($data);
+        $i = 2;
+        while ($i + 4 <= $len && $data[$i] === "\xFF") {
+            $marker = ord($data[$i + 1]);
+            if ($marker === 0xD9 || $marker === 0xDA) {
+                break;
+            }
+            $segLen = (ord($data[$i + 2]) << 8) | ord($data[$i + 3]);
+            if ($marker === 0xE1 && substr($data, $i + 4, 6) === "Exif\0\0") {
+                $tiff = substr($data, $i + 10, $segLen - 8);
+                $le = substr($tiff, 0, 2) === 'II';
+                $u16 = static fn (int $o): int => strlen($tiff) >= $o + 2 ? unpack($le ? 'v' : 'n', substr($tiff, $o, 2))[1] : 0;
+                $u32 = static fn (int $o): int => strlen($tiff) >= $o + 4 ? unpack($le ? 'V' : 'N', substr($tiff, $o, 4))[1] : 0;
+                $ifd = $u32(4);
+                $count = $u16($ifd);
+                for ($k = 0; $k < $count && $k < 200; $k++) {
+                    $entry = $ifd + 2 + $k * 12;
+                    if ($u16($entry) === 0x0112) {
+                        $v = $u16($entry + 8);
+                        return $v >= 1 && $v <= 8 ? $v : 1;
+                    }
+                }
+                return 1;
+            }
+            $i += 2 + $segLen;
+        }
+        return 1;
+    }
+
+    /** Разворачивает изображение по флагу EXIF (3 — на 180°, 6 — на 90° по часовой, 8 — против; зеркальные — тоже). */
+    private static function applyOrientation($image, int $orientation)
+    {
+        if ($orientation <= 1) {
+            return $image;
+        }
+        if (in_array($orientation, [2, 4, 5, 7], true) && function_exists('imageflip')) {
+            imageflip($image, IMG_FLIP_HORIZONTAL);
+        }
+        $angle = match ($orientation) {
+            3, 4 => 180,
+            5, 6 => -90,
+            7, 8 => 90,
+            default => 0,
+        };
+        if ($angle === 0) {
+            return $image;
+        }
+        $rotated = imagerotate($image, $angle, 0);
+        if ($rotated === false) {
+            return $image;
+        }
+        imagedestroy($image);
+        return $rotated;
     }
 }

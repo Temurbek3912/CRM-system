@@ -156,7 +156,7 @@ foreach ($rows as $r) {
                         <td>
                             <div class="cl-who">
                                 <?php if (!empty($r['photo'])): ?>
-                                    <img class="cl-ava" src="<?= View::e($r['photo']) ?>" alt="" loading="lazy">
+                                    <img class="cl-ava" src="<?= View::e(\App\Core\Upload::thumbUrl($r['photo'])) ?>" alt="" loading="lazy">
                                 <?php else: ?>
                                     <span class="cl-ava<?= $r['overdue'] > 0 ? ' is-bad' : '' ?>" aria-hidden="true"><?= View::e($p['ini']) ?></span>
                                 <?php endif; ?>

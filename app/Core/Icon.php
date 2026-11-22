@@ -12,6 +12,15 @@ namespace App\Core;
 class Icon
 {
     private const PATHS = [
+        // Значки категорий (этап 7.6, макет 6).
+        'pencil' => '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/>',
+        'shirt' => '<path d="M8 3 3 6l2 4 2-1v12h10V9l2 1 2-4-5-3a4 4 0 0 1-8 0z"/>',
+        'dress' => '<path d="M9 3h6l-1 5 4 13H6l4-13z"/>',
+        'shoe' => '<path d="M3 16V8h5l2 4 8 2a3 3 0 0 1 3 3v1H3z"/><path d="M3 19.5h18"/>',
+        'bag' => '<path d="M5 8h14l-1 13H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
+        'jeans' => '<path d="M6 3h12l1 18h-5l-2-11-2 11H5z"/>',
+        'gem' => '<path d="M6 3h12l3 6-9 12L3 9z"/><path d="M3 9h18"/>',
+        'jacket' => '<path d="M9 3h6l5 4v14h-5V9M9 3 4 7v14h5V9M9 3l3 4 3-4M12 7v14"/>',
         'cart' => '<circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2.5 3h2.2l1.9 11.2a2 2 0 0 0 2 1.66h8.6a2 2 0 0 0 1.97-1.63L20.6 7.5H6.1"/>',
         'users' => '<circle cx="8.5" cy="8" r="3.2"/><path d="M2.8 19.2c.7-3.3 3-5.1 5.7-5.1s5 1.8 5.7 5.1"/><circle cx="17" cy="8.6" r="2.6"/><path d="M15.7 14.3c2.2.3 3.9 1.9 4.5 4.9"/>',
         'user-plus' => '<circle cx="9.5" cy="8" r="3.4"/><path d="M3 19.4c.7-3.5 3.1-5.3 6.5-5.3s5.8 1.8 6.5 5.3"/><path d="M18.5 4.5v6M15.5 7.5h6"/>',

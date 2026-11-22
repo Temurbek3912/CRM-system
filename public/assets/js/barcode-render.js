@@ -56,8 +56,10 @@
         text.setAttribute('y', 19);
         text.setAttribute('font-size', 13);
         text.setAttribute('font-family', 'monospace');
-        text.setAttribute('fill', '#b5502c');
-        text.textContent = rawCode ? ('Код не распознан: ' + rawCode) : 'Нет кода';
+        // Код с бирки не EAN-13 (этап 7.6): штрихи у товара уже есть на бирке — печатаем сам код цифрами.
+        // Свои штрихи для таких кодов (Code 128) — пункт 7.11 «Наклейки».
+        text.setAttribute('fill', rawCode ? '#000000' : '#b5502c');
+        text.textContent = rawCode ? String(rawCode) : '—';
         svg.appendChild(text);
     }
 

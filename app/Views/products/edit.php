@@ -42,6 +42,12 @@ use App\Core\View;
                 </select>
             </div>
 
+            <div class="field">
+                <label for="sizes"><?= t('gd.sizes_text') ?></label>
+                <input type="text" id="sizes" name="sizes" maxlength="120" value="<?= View::e($product['sizes'] ?? '') ?>" placeholder="S, M, L">
+                <p class="field-hint"><?= t('gd.sizes_text_hint') ?></p>
+            </div>
+
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
                 <?php if (\App\Core\Auth::can('products.view_cost')): // закупку видит только тот, кому выдано (этап 7.8) ?>
                 <div class="field">
@@ -67,7 +73,7 @@ use App\Core\View;
 
             <p style="font-size:13px; color:var(--ink-secondary);">
                 <?= t('products.current_stock') ?>: <strong><?= (int)$product['qty_in_stock'] ?> <?= t('common.pcs_short') ?></strong> —
-                <?= t('products.change_via') ?> <a href="/products/<?= (int)$product['id'] ?>/receive"><?= t('products.receive_title') ?></a>.
+                <?= t('products.change_via') ?> <a href="/products/receive?add=<?= (int)$product['id'] ?>"><?= t('products.receive_title') ?></a>.
             </p>
 
             <button type="submit" class="btn btn-primary"><?= Icon::svg('check') ?> <?= t('common.save') ?></button>

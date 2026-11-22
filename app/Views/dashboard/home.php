@@ -55,7 +55,7 @@ $canPay = Auth::can('sales.create');
         <a class="ui-act c-clients" href="/clients/create"><span class="ui-act__ico"><?= Icon::svg('user-plus') ?></span><span><b><?= t('clients.new') ?></b></span></a>
     <?php endif; ?>
     <?php if (Auth::can('products.receive')): ?>
-        <a class="ui-act c-goods" href="/products"><span class="ui-act__ico"><?= Icon::svg('truck') ?></span><span><b><?= t('home.qa_receive') ?></b></span></a>
+        <a class="ui-act c-goods" href="/products/receive"><span class="ui-act__ico"><?= Icon::svg('truck') ?></span><span><b><?= t('home.qa_receive') ?></b></span></a>
     <?php endif; ?>
     <?php if (Auth::can('labels.print')): ?>
         <a class="ui-act c-codes" href="/barcodes"><span class="ui-act__ico"><?= Icon::svg('barcode') ?></span><span><b><?= t('home.print_labels') ?></b></span></a>

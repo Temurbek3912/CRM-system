@@ -18,6 +18,8 @@ function initWebcamCapture(fileInputId, buttonId, previewId) {
             var dt = new DataTransfer();
             dt.items.add(file);
             fileInput.files = dt.files;
+            // Как при выборе файла: страницы со своим превью (категории, товар) узнают о снимке (этап 7.6).
+            fileInput.dispatchEvent(new Event('change', { bubbles: true }));
 
             if (preview) {
                 preview.innerHTML = '';

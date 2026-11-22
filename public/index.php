@@ -143,6 +143,13 @@ $router->get('/products/{id}/receive', function (string $id) use ($products) {
 $router->post('/products/{id}/receive', function (string $id) use ($products) {
     $products->receiveStore((int) $id);
 });
+// «Приход» списком (этап 7.6): экран, поиск товара для прихода, провести, наклейки на весь приход.
+$router->get('/products/receive', [$products, 'receivePage']);
+$router->post('/products/receive', [$products, 'receiveSubmit']);
+$router->get('/products/receive/search', [$products, 'receiveSearch']);
+$router->get('/products/receive/{id}/labels', function (string $id) use ($products) {
+    $products->receiptLabels((int) $id);
+});
 $router->post('/products/{id}/move', function (string $id) use ($products) {
     $products->moveLocation((int) $id);
 });
@@ -151,6 +158,7 @@ $router->post('/products/{id}/move', function (string $id) use ($products) {
 $categories = new CategoryController();
 $router->get('/products/categories', [$categories, 'index']);   // было /categories
 $router->post('/categories', [$categories, 'store']);
+$router->post('/categories/quick', [$categories, 'quickStore']);   // «+ новая категория» из панели «Новый товар» (этап 7.6), JSON
 $router->post('/categories/{id}/update', function (string $id) use ($categories) {
     $categories->update((int) $id);
 });
