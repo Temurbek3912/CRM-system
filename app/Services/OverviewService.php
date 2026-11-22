@@ -184,13 +184,19 @@ final class OverviewService
         return $stmt->fetchAll();
     }
 
+    /**
+     * «Кончается»: остаток В МАГАЗИНЕ (этап 7.7 — продать можно только его) не больше порога «мало»;
+     * qty_in_stock в ответе — магазин, wh_qty — сколько ещё на складе (тогда «перенесите в магазин»).
+     */
     public function lowStock(int $branchId, int $limit = 5): array
     {
         $db = $this->db;
+        $shop = Stock::SHOP_QTY;
         $stmt = $db->prepare(
-            'SELECT id, model, qty_in_stock, min_stock_alert FROM products
-             WHERE branch_id = :b AND is_active = 1 AND qty_in_stock <= min_stock_alert
-             ORDER BY qty_in_stock ASC LIMIT :lim'
+            "SELECT p.id, p.model, GREATEST({$shop}, 0) AS qty_in_stock, " . Stock::WH . " AS wh_qty, p.min_stock_alert
+             FROM products p " . Stock::JOIN . "
+             WHERE p.branch_id = :b AND p.is_active = 1 AND {$shop} <= p.min_stock_alert
+             ORDER BY {$shop} ASC LIMIT :lim"
         );
         $stmt->bindValue('b', $branchId, PDO::PARAM_INT);
         $stmt->bindValue('lim', $limit, PDO::PARAM_INT);

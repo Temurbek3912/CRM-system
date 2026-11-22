@@ -16,6 +16,7 @@ use App\Core\View;
 use App\Services\DebtService;
 use App\Services\FinanceException;
 use App\Services\SaleService;
+use App\Services\Stock;
 
 class SaleController
 {
@@ -62,7 +63,7 @@ class SaleController
     {
         $stmt = Database::connection()->prepare(
             "SELECT c.id, c.name, c.color, c.icon, COUNT(*) AS n FROM categories c
-             JOIN products p ON p.category_id = c.id AND p.branch_id = :b AND p.is_active = 1 AND p.location = 'shop' AND p.qty_in_stock > 0
+             JOIN products p ON p.category_id = c.id AND p.branch_id = :b AND p.is_active = 1 AND " . Stock::shopSql('p') . " > 0
              WHERE c.quick = 1
              GROUP BY c.id, c.name, c.color, c.icon ORDER BY n DESC, c.name LIMIT 8"
         );

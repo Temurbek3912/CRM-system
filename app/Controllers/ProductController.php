@@ -12,6 +12,8 @@ use App\Core\Database;
 use App\Core\Money;
 use App\Core\Upload;
 use App\Core\View;
+use App\Services\FinanceException;
+use App\Services\Stock;
 use PDO;
 
 class ProductController
@@ -28,8 +30,13 @@ class ProductController
     public function index(): void
     {
         Auth::requireLogin();
+        // Старая вкладка «Склад» (?loc=warehouse, до 7.7) — теперь свой экран /products/stock.
+        if (($_GET['loc'] ?? '') === 'warehouse') {
+            $rest = array_diff_key($_GET, ['loc' => 1]);
+            header('Location: /products/stock' . ($rest ? '?' . http_build_query($rest) : ''), true, 302);
+            exit;
+        }
         $db = Database::connection();
-        $location = ($_GET['loc'] ?? 'shop') === 'warehouse' ? 'warehouse' : 'shop';
         $q = trim((string) ($_GET['q'] ?? ''));
         $categoryId = (int) ($_GET['cat'] ?? 0);
         $stock = in_array($_GET['stock'] ?? '', ['low', 'out', 'yes'], true) ? $_GET['stock'] : 'all';
@@ -40,8 +47,10 @@ class ProductController
         }
         $view = $_SESSION['products_view'] ?? 'table';
 
-        $where = 'p.branch_id = :b AND p.is_active = 1 AND p.location = :loc';
-        $params = ['b' => Auth::branchId(), 'loc' => $location];
+        // Все товары (этап 7.7): бейдж и фильтр «остаток» — по магазину (то, что можно продать), склад — подписью.
+        $where = 'p.branch_id = :b AND p.is_active = 1';
+        $params = ['b' => Auth::branchId()];
+        $shopQty = Stock::SHOP_QTY;
         if ($q !== '') {
             $where .= ' AND (p.model LIKE :q1 OR p.barcode LIKE :q2)';
             $like = '%' . addcslashes($q, '%_\\') . '%';
@@ -52,17 +61,19 @@ class ProductController
             $params['cat'] = $categoryId;
         }
         if ($stock === 'low') {
-            $where .= ' AND p.qty_in_stock > 0 AND p.qty_in_stock <= p.min_stock_alert';
+            $where .= " AND {$shopQty} > 0 AND {$shopQty} <= p.min_stock_alert";
         } elseif ($stock === 'out') {
-            $where .= ' AND p.qty_in_stock <= 0';
+            $where .= " AND {$shopQty} <= 0";
         } elseif ($stock === 'yes') {
-            $where .= ' AND p.qty_in_stock > 0';
+            $where .= " AND {$shopQty} > 0";
         }
 
         $stmt = $db->prepare(
-            "SELECT p.*, c.name AS category_name, c.color AS category_color, c.icon AS category_icon
+            "SELECT p.*, c.name AS category_name, c.color AS category_color, c.icon AS category_icon,
+                    " . Stock::WH . " AS wh_qty, {$shopQty} AS shop_qty
              FROM products p
              LEFT JOIN categories c ON c.id = p.category_id
+             " . Stock::JOIN . "
              WHERE {$where}
              ORDER BY " . self::SORTS[$sort]
         );
@@ -74,9 +85,8 @@ class ProductController
 
         View::render('products/index', [
             'products'   => $stmt->fetchAll(),
-            'location'   => $location,
             'state'      => ['q' => $q, 'cat' => $categoryId > 0 ? (string) $categoryId : '', 'stock' => $stock === 'all' ? '' : $stock,
-                             'sort' => $sort === 'new' ? '' : $sort, 'loc' => $location === 'shop' ? '' : $location],
+                             'sort' => $sort === 'new' ? '' : $sort],
             'view'       => $view,
             'categories' => self::categoryList($db),
             'drawer'     => $canManage ? ['open' => isset($_GET['new']) || $form !== null, 'old' => $form['old'] ?? [], 'errors' => $form['errors'] ?? []] : null,
@@ -188,6 +198,10 @@ class ProductController
                 'photo'          => $photo ?: null,
             ]);
             $productId = (int) $db->lastInsertId();
+            // Новый товар «на складе» — весь остаток строкой склада (этап 7.7), в магазине 0.
+            if ($location === Stock::WAREHOUSE && $qty > 0) {
+                Stock::addToWarehouse($db, $productId, $qty);
+            }
 
             // Нет кода на бирке — программа даёт свой (внутренний EAN-13 «200…»), вручную придумывать не нужно.
             $barcode = $ownCode;
@@ -295,8 +309,8 @@ class ProductController
             $params['q2'] = $q . '%';
         }
         $stmt = Database::connection()->prepare(
-            "SELECT p.id, p.model, p.barcode, p.sale_price, p.qty_in_stock, p.location, c.name AS category_name
-             FROM products p LEFT JOIN categories c ON c.id = p.category_id
+            "SELECT p.id, p.model, p.barcode, p.sale_price, p.qty_in_stock, " . Stock::WH . " AS wh_qty, c.name AS category_name
+             FROM products p LEFT JOIN categories c ON c.id = p.category_id " . Stock::JOIN . "
              WHERE {$where} ORDER BY p.model LIMIT 200"
         );
         $stmt->execute($params);
@@ -312,26 +326,32 @@ class ProductController
         $cat = (int) ($_GET['cat'] ?? 0);
         header('Content-Type: application/json; charset=utf-8');
 
-        $where = "branch_id = :b AND is_active = 1 AND location = 'shop'";
+        // Этап 7.7: qty_in_stock в ответе — остаток В МАГАЗИНЕ (сколько можно продать), qty_wh — на складе. Товар, который
+        // есть только на складе, тоже находится — «Продать» подскажет «перенесите в магазин» (сервер такую продажу отклонит).
+        $where = 'p.branch_id = :b AND p.is_active = 1';
         $params = ['b' => Auth::branchId()];
         if ($cat > 0) {
-            $where .= ' AND category_id = :cat';
+            $where .= ' AND p.category_id = :cat';
             $params['cat'] = $cat;
         }
         if ($q !== '') {
-            $where .= ' AND (model LIKE :q OR barcode LIKE :q2)';
+            $where .= ' AND (p.model LIKE :q OR p.barcode LIKE :q2)';
             $params['q'] = '%' . $q . '%';
             $params['q2'] = $q . '%';
         }
         // Пустой запрос — список по алфавиту, чтобы можно было открыть выпадающий список и выбрать товар, ничего не печатая.
         $stmt = Database::connection()->prepare(
-            "SELECT id, model, barcode, sale_price, qty_in_stock, photo FROM products WHERE {$where} ORDER BY model LIMIT " . ($cat > 0 ? 24 : 8)
+            'SELECT p.id, p.model, p.barcode, p.sale_price, GREATEST(' . Stock::SHOP_QTY . ', 0) AS qty_in_stock, ' . Stock::WH . ' AS qty_wh, p.photo
+             FROM products p ' . Stock::JOIN . " WHERE {$where} ORDER BY p.model LIMIT " . ($cat > 0 ? 24 : 8)
         );
         $stmt->execute($params);
         echo json_encode($stmt->fetchAll(), JSON_UNESCAPED_UNICODE);
     }
 
-    /** Переместить товар между складом (дома) и магазином — продавать можно только то, что в магазине. */
+    /**
+     * Старая кнопка «В магазин / Домой» (POST /products/{id}/move, до 7.7): работает как раньше «целиком» — если на
+     * складе что-то есть, всё со склада в магазин, иначе весь магазин на склад. Через общий Stock::move (журнал, блокировки).
+     */
     public function moveLocation(int $id): void
     {
         Auth::requirePermission('stock.move');
@@ -345,17 +365,28 @@ class ProductController
             return;
         }
 
-        $newLocation = $product['location'] === 'shop' ? 'warehouse' : 'shop';
-        $db->prepare('UPDATE products SET location = :loc WHERE id = :id')
-           ->execute(['loc' => $newLocation, 'id' => $id]);
-
-        Activity::log('move_location', 'product', $id, "location={$newLocation}");
-        $_SESSION['flash_success'] = $newLocation === 'shop'
+        $wh = Stock::warehouseQty($db, $id);
+        $to = $wh > 0 ? Stock::SHOP : Stock::WAREHOUSE;
+        $qty = $wh > 0 ? $wh : max(0, (int) $product['qty_in_stock']);
+        $back = DebtController::safeRedirect($_POST['redirect'] ?? '', '/products');
+        if ($qty <= 0) {
+            $_SESSION['flash_error'] = t('err.move_nothing');
+            header('Location: ' . $back);
+            exit;
+        }
+        try {
+            $res = Stock::move($db, Auth::branchId(), Auth::userId(), [$id => $qty], $to);
+        } catch (FinanceException $e) {
+            $_SESSION['flash_error'] = $e->message();
+            header('Location: ' . $back);
+            exit;
+        }
+        Activity::log('stock_move', 'product', $id, "to={$to}, qty={$qty}, batch={$res['batch']}");
+        $_SESSION['flash_success'] = $to === Stock::SHOP
             ? t('flash.moved_to_store')
             : t('flash.moved_to_warehouse');
 
         // Только адрес внутри сайта (раньше значение из формы шло в Location как есть — открытый редирект).
-        $back = DebtController::safeRedirect($_POST['redirect'] ?? '', '/products');
         header('Location: ' . $back);
         exit;
     }
@@ -463,7 +494,7 @@ class ProductController
             exit;
         }
         $cost = Auth::can('products.view_cost') ? trim((string) ($_POST['purchase_price'] ?? '')) : '';
-        $receiptId = $this->applyReceipt([$id => ['qty' => $qty, 'cost' => $cost !== '' ? Money::parse($cost) : null]], null);
+        $receiptId = $this->applyReceipt([$id => ['qty' => $qty, 'cost' => $cost !== '' ? Money::parse($cost) : null]], null, Stock::SHOP);
         if ($receiptId === null) {
             http_response_code(404);
             View::render('errors/404', [], withLayout: false);
@@ -496,7 +527,7 @@ class ProductController
         $suppliers->execute(['b' => $b]);
 
         $recent = $db->prepare(
-            'SELECT r.id, r.supplier, r.total_qty, r.total_cost, r.created_at, u.full_name AS user_name,
+            'SELECT r.id, r.supplier, r.location, r.total_qty, r.total_cost, r.created_at, u.full_name AS user_name,
                     (SELECT COUNT(*) FROM stock_receipt_items i WHERE i.receipt_id = r.id) AS line_count
              FROM stock_receipts r LEFT JOIN users u ON u.id = r.user_id
              WHERE r.branch_id = :b ORDER BY r.id DESC LIMIT 8'
@@ -532,9 +563,9 @@ class ProductController
     private static function receiveRows(PDO $db, string $where, array $params, int $limit, string $exact = ''): array
     {
         $stmt = $db->prepare(
-            "SELECT p.id, p.model, p.barcode, p.sizes, p.qty_in_stock, p.purchase_price, p.sale_price, p.photo, p.location,
+            "SELECT p.id, p.model, p.barcode, p.sizes, p.qty_in_stock, p.purchase_price, p.sale_price, p.photo, " . Stock::WH . " AS wh_qty,
                     c.name AS category_name, c.color AS category_color
-             FROM products p LEFT JOIN categories c ON c.id = p.category_id
+             FROM products p LEFT JOIN categories c ON c.id = p.category_id " . Stock::JOIN . "
              WHERE p.branch_id = :b AND p.is_active = 1 AND {$where}
              ORDER BY (p.barcode = :ex) DESC, p.model LIMIT {$limit}"
         );
@@ -544,7 +575,7 @@ class ProductController
         foreach ($stmt->fetchAll() as $r) {
             $row = ['id' => (int) $r['id'], 'model' => (string) $r['model'], 'barcode' => (string) $r['barcode'], 'sizes' => (string) ($r['sizes'] ?? ''),
                 'qty' => (int) $r['qty_in_stock'], 'cat' => (string) ($r['category_name'] ?? ''), 'color' => (string) ($r['category_color'] ?? 'goods'),
-                'thumb' => Upload::thumbUrl($r['photo'] ?? ''), 'ini' => View::initials((string) $r['model'], 2), 'home' => $r['location'] === 'warehouse'];
+                'thumb' => Upload::thumbUrl($r['photo'] ?? ''), 'ini' => View::initials((string) $r['model'], 2), 'wh' => (int) $r['wh_qty']];
             if ($canCost) {
                 $row['cost'] = (float) $r['purchase_price'];
             }
@@ -587,14 +618,16 @@ class ProductController
         }
         $supplier = mb_substr(trim(preg_replace('/\s+/u', ' ', (string) ($_POST['supplier'] ?? '')) ?? ''), 0, 120);
 
-        $receiptId = $this->applyReceipt($items, $supplier !== '' ? $supplier : null);
+        // Куда пришёл товар (этап 7.7): «в магазин» (по умолчанию, как раньше) или «на склад».
+        $location = ($_POST['location'] ?? '') === Stock::WAREHOUSE ? Stock::WAREHOUSE : Stock::SHOP;
+        $receiptId = $this->applyReceipt($items, $supplier !== '' ? $supplier : null, $location);
         if ($receiptId === null) {
             $_SESSION['flash_error'] = t('rcv.err_failed');
             header('Location: /products/receive');
             exit;
         }
         $total = array_sum(array_column($items, 'qty'));
-        $_SESSION['flash_success'] = t('rcv.done', ['n' => $total]);
+        $_SESSION['flash_success'] = t($location === Stock::WAREHOUSE ? 'rcv.done_wh' : 'rcv.done', ['n' => $total]);
         $to = isset($_POST['print_labels']) && Auth::can('labels.print')
             ? '/products/receive/' . $receiptId . '/labels'
             : '/products/receive?done=' . $receiptId;
@@ -605,16 +638,17 @@ class ProductController
 
     /**
      * Одна транзакция: каждый товар блокируется (FOR UPDATE), остаток +пришло, новая закупка (если указана и > 0),
-     * строка журнала «было → стало». Хотя бы одного товара нет в этом филиале — ничего не проводится (null).
+     * строка журнала «было → стало» (общий остаток). «На склад» (этап 7.7) — пришедшее ещё и строкой склада: общий
+     * остаток растёт так же, магазин не меняется. Хотя бы одного товара нет в этом филиале — ничего не проводится (null).
      * @param array<int, array{qty:int, cost:?float}> $items
      */
-    private function applyReceipt(array $items, ?string $supplier): ?int
+    private function applyReceipt(array $items, ?string $supplier, string $location): ?int
     {
         $db = Database::connection();
         $db->beginTransaction();
         try {
-            $db->prepare('INSERT INTO stock_receipts (branch_id, user_id, supplier, created_at) VALUES (:b, :u, :s, NOW())')
-               ->execute(['b' => Auth::branchId(), 'u' => Auth::userId(), 's' => $supplier]);
+            $db->prepare('INSERT INTO stock_receipts (branch_id, user_id, supplier, location, created_at) VALUES (:b, :u, :s, :loc, NOW())')
+               ->execute(['b' => Auth::branchId(), 'u' => Auth::userId(), 's' => $supplier, 'loc' => $location]);
             $receiptId = (int) $db->lastInsertId();
             $lock = $db->prepare('SELECT id, qty_in_stock, purchase_price FROM products WHERE id = :id AND branch_id = :b FOR UPDATE');
             $totalQty = 0;
@@ -635,6 +669,9 @@ class ProductController
                     $db->prepare('UPDATE products SET qty_in_stock = qty_in_stock + :qty WHERE id = :id')
                        ->execute(['qty' => $it['qty'], 'id' => $id]);
                 }
+                if ($location === Stock::WAREHOUSE) {
+                    Stock::addToWarehouse($db, (int) $id, $it['qty']);
+                }
                 $unit = $cost ?? (float) $p['purchase_price'];
                 $db->prepare('INSERT INTO stock_receipt_items (receipt_id, product_id, qty, qty_before, unit_cost) VALUES (:r, :p, :q, :before, :c)')
                    ->execute(['r' => $receiptId, 'p' => $id, 'q' => $it['qty'], 'before' => (int) $p['qty_in_stock'], 'c' => $unit]);
@@ -652,7 +689,7 @@ class ProductController
             return null;
         }
         foreach ($items as $id => $it) {
-            Activity::log('stock_receive', 'product', (int) $id, "qty=+{$it['qty']}, receipt={$receiptId}");
+            Activity::log('stock_receive', 'product', (int) $id, "qty=+{$it['qty']}, receipt={$receiptId}, to={$location}");
         }
         Activity::log('create', 'stock_receipt', $receiptId, 'qty=' . $totalQty . ($supplier !== null ? ", supplier={$supplier}" : ''));
         return $receiptId;

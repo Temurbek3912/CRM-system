@@ -8,15 +8,13 @@ use App\Core\View;
  * «Товары» (этап 7.6, макет 5). Фильтры — выпадающие ui-drop ссылками (без JS); «Новый товар» — панель справа
  * (assets/js/pages/products-index.js: размеры, «+ новая категория», штрихкод с бирки, число наклеек).
  * @var array $products
- * @var string $location
- * @var array $state       q, cat, stock, sort, loc
+ * @var array $state       q, cat, stock, sort
  * @var string $view
  * @var array $categories  id, name, color, icon
  * @var array|null $drawer open, old, errors (null — нет права products.manage)
  */
 $canManage = Auth::can('products.manage');
 $canReceive = Auth::can('products.receive');
-$canMove = Auth::can('stock.move');
 $canLabel = Auth::can('labels.print');
 $canCost = Auth::can('products.view_cost');
 $url = static function (array $over = []) use ($state): string {
@@ -42,13 +40,16 @@ $drop = static function (string $key, string $icon, string $label, array $option
     }
     return $h . '</div></details>';
 };
+// Бейдж — остаток В МАГАЗИНЕ (что можно продать, этап 7.7); если что-то лежит на складе — подпись «склад: N».
 $stockChip = static function (array $p): string {
-    $qty = (int) $p['qty_in_stock'];
+    $qty = (int) $p['shop_qty'];
+    $wh = (int) $p['wh_qty'];
+    $whNote = $wh > 0 ? '<small class="gd-wh">' . t('gd.wh_note', ['n' => $wh]) . '</small>' : '';
     if ($qty <= 0) {
-        return '<span class="ui-chip ui-chip--bad ui-chip--sm">' . t('gd.stock_none') . '</span>';
+        return '<span class="ui-chip ui-chip--bad ui-chip--sm">' . t('gd.stock_none') . '</span>' . $whNote;
     }
     $tone = $qty <= (int) $p['min_stock_alert'] ? 'warn' : 'ok';
-    return '<span class="ui-chip ui-chip--' . $tone . ' ui-chip--sm">' . $qty . ' ' . t('common.pcs_short') . '</span>';
+    return '<span class="ui-chip ui-chip--' . $tone . ' ui-chip--sm">' . $qty . ' ' . t('common.pcs_short') . '</span>' . $whNote;
 };
 $catChip = static function (array $p): string {
     if (empty($p['category_name'])) {
@@ -62,7 +63,7 @@ $thumb = static function (array $p, string $cls): string {
     }
     return '<span class="' . $cls . ' gd-ini" style="background:' . View::avatarGradient($p['model']) . ';" aria-hidden="true">' . View::e(View::initials($p['model'], 2)) . '</span>';
 };
-$actions = static function (array $p) use ($canManage, $canLabel, $canMove, $location, $url): string {
+$actions = static function (array $p) use ($canManage, $canLabel): string {
     $id = (int) $p['id'];
     $name = View::e($p['model']);
     $h = '';
@@ -72,12 +73,6 @@ $actions = static function (array $p) use ($canManage, $canLabel, $canMove, $loc
     if ($canLabel && !empty($p['barcode'])) {
         $h .= '<a class="ui-btn ui-btn--sm ui-btn--icon" href="/products/' . $id . '/barcode" target="_blank" title="' . t('gd.labels') . '" aria-label="' . t('gd.labels') . ': ' . $name . '">' . Icon::svg('barcode') . '</a>';
     }
-    if ($canMove) {
-        $label = $location === 'shop' ? t('products.move_home') : t('products.move_shop');
-        $h .= '<form method="post" action="/products/' . $id . '/move" class="gd-inline">' . Csrf::field()
-            . '<input type="hidden" name="redirect" value="' . View::e($url()) . '">'
-            . '<button type="submit" class="ui-btn ui-btn--sm ui-btn--icon ui-btn--ghost" title="' . $label . '" aria-label="' . $label . ': ' . $name . '">' . Icon::svg('swap') . '</button></form>';
-    }
     return $h;
 };
 ?>
@@ -85,7 +80,7 @@ $actions = static function (array $p) use ($canManage, $canLabel, $canMove, $loc
 
 <div class="cl-filters gd-filters">
     <form method="get" action="/products" class="cl-search" role="search">
-        <?php foreach (['cat', 'stock', 'sort', 'loc'] as $k): ?>
+        <?php foreach (['cat', 'stock', 'sort'] as $k): ?>
             <?php if ($state[$k] !== ''): ?><input type="hidden" name="<?= $k ?>" value="<?= View::e($state[$k]) ?>"><?php endif; ?>
         <?php endforeach; ?>
         <?= Icon::svg('search') ?>
@@ -101,15 +96,16 @@ $actions = static function (array $p) use ($canManage, $canLabel, $canMove, $loc
     </nav>
 </div>
 
-<p class="cl-sum"><span><?= t('gd.sum', ['n' => count($products), 'qty' => array_sum(array_map(static fn ($p) => max(0, (int) $p['qty_in_stock']), $products))]) ?></span>
-    <?php if ($location === 'warehouse'): ?><span><?= t('products.in_warehouse') ?></span><?php endif; ?></p>
+<?php $whSum = array_sum(array_map(static fn ($p) => max(0, (int) $p['wh_qty']), $products)); ?>
+<p class="cl-sum"><span><?= t('gd.sum', ['n' => count($products), 'qty' => array_sum(array_map(static fn ($p) => max(0, (int) $p['shop_qty']), $products))]) ?></span>
+    <?php if ($whSum > 0): ?><a href="/products/stock"><?= t('gd.sum_wh', ['n' => $whSum]) ?></a><?php endif; ?></p>
 
 <?php if (!$products): ?>
     <div class="ui-card">
         <?php if ($filtered): ?>
             <?= View::emptyState('search', t('products.nothing_found'), $url(['q' => '', 'cat' => '', 'stock' => '']), t('products.reset_filters')) ?>
         <?php else: ?>
-            <?= View::emptyState('box', $location === 'shop' ? t('products.empty_shop') : t('products.empty_warehouse'), $canManage ? '/products?new=1' : null, $canManage ? t('products.add_first') : null) ?>
+            <?= View::emptyState('box', t('products.empty_shop'), $canManage ? '/products?new=1' : null, $canManage ? t('products.add_first') : null) ?>
         <?php endif; ?>
     </div>
 <?php elseif ($view === 'table'): ?>

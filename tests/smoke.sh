@@ -32,7 +32,7 @@ show_amounts "$JAR"
 echo "== Страницы"
 for p in /dashboard /reports/income "/dashboard/chart-data?period=month" /clients /clients/1 /clients/create /clients/1/edit \
          /products "/products?new=1" "/products?view=grid&sort=price&stock=low&cat=1" /products/1/edit /products/receive "/products/receive?add=1" "/products/receive/search?q=a" /products/1/barcode "/products/search?q=a" \
-         /products/categories "/products?loc=warehouse" /barcodes "/barcodes?q=a" /reports/sales /sales/create /sales/1/receipt /sales/1/return /reports/returns \
+         /products/categories /products/stock "/products/stock?show=all" /barcodes "/barcodes?q=a" /reports/sales /sales/create /sales/1/receipt /sales/1/return /reports/returns \
          /clients/debts "/clients/debts?status=overdue" "/clients/debts?status=paid" /reports "/reports/export.csv" /settings "/clients/search?q=a" /settings/activity \
          "/settings/activity?action=login&page=2" "/settings?tab=backup" /cash "/settings?tab=shop" /debts/mass "/debts/mass?group=week" /broadcast /dev/ui; do
   body="$(curl -s -b "$JAR" -c "$JAR" -w '\n%{http_code}' "$BASE$p")"
@@ -136,7 +136,7 @@ for row in "sales.create|GET|/sales/create" "returns.manage|GET|/reports/returns
            "reports.view|GET|/reports" "debts.mass_remind|GET|/debts/mass" "clients.broadcast|GET|/broadcast" \
            "clients.delete|POST|/clients/999999/delete" "stock.move|POST|/products/999999/move" "cash.shift|POST|/cash/move" \
            "cash.pay_out|POST|/cash/payout/999999" "clients.create|POST|/clients/quick" \
-           "clients.create|POST|/clients/999999/photo"; do
+           "clients.create|POST|/clients/999999/photo" "stock.move|POST|/products/stock/move"; do
   ab="${row%%|*}"; rest="${row#*|}"; method="${rest%%|*}"; path="${rest#*|}"
   others=""; for d in $DEFAULT_PERMS; do [ "$d" != "$ab" ] && others="$others $d"; done
   # shellcheck disable=SC2086
@@ -772,6 +772,86 @@ rm -f "$BIG"
 [ "$(qsql0 "SELECT GROUP_CONCAT(id, ':', qty_in_stock, ':', purchase_price ORDER BY id) FROM products")" = "$STOCK0" ] \
   && [ "$(qsql0 "SELECT COUNT(*) FROM categories WHERE id > $C_AI0")" = "0" ] && [ ! -e "public$SPHOTO" ] \
   && ok "тестовые товары, категории, приход и фото убраны; остатки демо как были" || bad "после 7.6 остались следы"
+
+echo "== Этап 7.7: склад — два остатка и перемещение"
+P77="$(qsql0 "SELECT COALESCE(MAX(id),0) FROM products")"
+MV77="$(qsql0 "SELECT COALESCE(MAX(id),0) FROM stock_moves")"
+R77="$(qsql0 "SELECT COALESCE(MAX(id),0) FROM stock_receipts")"
+LOG77="$(qsql0 "SELECT COALESCE(MAX(id),0) FROM activity_log")"
+ST77="$(qsql0 "SELECT GROUP_CONCAT(id, ':', qty_in_stock ORDER BY id) FROM products")"
+WH77="$(qsql0 "SELECT COALESCE(GROUP_CONCAT(product_id, ':', qty ORDER BY product_id), '') FROM product_stock")"
+bad_place="$(qsql0 "SELECT COUNT(*) FROM products p JOIN product_stock ws ON ws.product_id = p.id WHERE ws.qty < 0 OR ws.qty > p.qty_in_stock")"
+[ "$bad_place" = "0" ] && ok "по местам: склад не больше общего и не отрицательный (магазин + склад = qty_in_stock)" || bad "по местам не сходится: $bad_place"
+[ "$(qsql0 "SELECT COUNT(*) FROM products p WHERE p.location='warehouse' AND p.qty_in_stock > 0 AND NOT EXISTS (SELECT 1 FROM product_stock ws WHERE ws.product_id = p.id)")" = "0" ] \
+  && ok "миграция 018: товары «дома» с остатком — на складе" || bad "товары «дома» без строки склада"
+loc=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" "$BASE/products?loc=warehouse&q=a")
+[ "$loc" = "302 $BASE/products/stock?q=a" ] && ok "старое /products?loc=warehouse → /products/stock ($loc)" || bad "старый адрес склада: $loc"
+page="$(curl -s -b "$JAR" "$BASE/products/stock?show=all")"
+grep -q 'id="stockForm"' <<<"$page" && grep -q 'name="to" value="shop"' <<<"$page" && grep -q 'data-stock-row' <<<"$page" \
+  && ok "/products/stock: таблица с двумя остатками и панель «Переместить»" || bad "нет экрана склада"
+# Тестовый товар: 5 шт. в магазине.
+T="$(csrf /products)"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" -F "_csrf=$T" -F "model=Smoke 7.7 stock" -F "sale_price=90000" -F "qty_in_stock=5" "$BASE/products"
+SP7="$(qsql0 "SELECT id FROM products WHERE model='Smoke 7.7 stock' AND id > $P77 ORDER BY id DESC LIMIT 1")"
+place() { qsql0 "SELECT CONCAT(p.qty_in_stock, '/', COALESCE(ws.qty, 0)) FROM products p LEFT JOIN product_stock ws ON ws.product_id = p.id AND ws.location = 'warehouse' WHERE p.id = $SP7"; }
+[ -n "$SP7" ] && [ "$(place)" = "5/0" ] && ok "тестовый товар №$SP7: общий 5, склад 0" || bad "тестовый товар не создан: $SP7 $(place)"
+mv() {   # $1 = shop|warehouse, $2 = сколько; ответ — код и адрес
+  local pg t o
+  pg="$(curl -s -b "$JAR" -c "$JAR" "$BASE/products/stock?show=all")"
+  t="$(grep -o 'name="_csrf" value="[^"]*"' <<<"$pg" | head -1 | sed 's/.*value="//;s/"$//')"
+  o="$(grep -o 'name="_once" value="[^"]*"' <<<"$pg" | sed 's/.*value="//;s/"$//')"
+  MSYS2_ARG_CONV_EXCL="redirect=" curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$t" --data-urlencode "_once=$o" \
+    --data-urlencode "to=$1" --data-urlencode "items[$SP7][on]=1" --data-urlencode "items[$SP7][qty]=$2" --data-urlencode "redirect=/products/stock?show=all" "$BASE/products/stock/move"
+}
+res="$(mv warehouse 3)"; B1="$(qsql0 "SELECT MAX(batch_id) FROM stock_moves")"
+[ "$(place)" = "5/3" ] && [ "$res" = "302 $BASE/products/stock?show=all&done=$B1" ] && ok "магазин → склад 3: общий 5, склад 3 ($res)" || bad "магазин → склад: $(place) $res"
+srch="$(curl -s -b "$JAR" "$BASE/products/search?q=Smoke+7.7")"
+grep -q "\"id\":$SP7,[^}]*\"qty_in_stock\":2,\"qty_wh\":3" <<<"$srch" && ok "поиск «Продать»: в магазине 2, на складе 3" || bad "поиск продажи: $srch"
+mv shop 3 >/dev/null
+[ "$(place)" = "5/0" ] && ok "склад → магазин 3: туда-обратно общий остаток не изменился (5)" || bad "туда-обратно: $(place)"
+res="$(mv shop 2)"
+[ "$(place)" = "5/0" ] && [ "$(qsql0 "SELECT COUNT(*) FROM stock_moves WHERE id > $MV77")" = "2" ] && ok "склад → магазин больше, чем на складе — отказ, ничего не изменилось" || bad "перемещение сверх остатка: $(place) $res"
+res="$(mv warehouse 9)"
+[ "$(place)" = "5/0" ] && ok "магазин → склад больше, чем в магазине — отказ" || bad "магазин → склад сверх: $(place)"
+code=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" --data-urlencode "to=warehouse" --data-urlencode "items[$SP7][on]=1" --data-urlencode "items[$SP7][qty]=1" "$BASE/products/stock/move")
+[ "$code" = "419" ] && [ "$(place)" = "5/0" ] && ok "перемещение без CSRF — 419" || bad "перемещение без CSRF: $code"
+mv warehouse 5 >/dev/null
+[ "$(place)" = "5/5" ] && ok "весь товар на складе: магазин 0, склад 5" || bad "всё на склад: $(place)"
+# Продажа товара, который есть только на складе, — отказ с подсказкой «перенесите в магазин».
+show_amounts "$JAR"
+TOKEN="$(csrf /sales/create)"
+body="$(curl -s -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$TOKEN" --data-urlencode "months=3" --data-urlencode "down_payment=0" \
+  --data-urlencode "cart_json=[{\"product_id\":$SP7,\"quantity\":1,\"unit_price\":\"90000\",\"payment_method\":\"cash\"}]" "$BASE/sales")"
+grep -q 'перенесите в магазин' <<<"$body" && [ "$(place)" = "5/5" ] && [ "$(qsql0 "SELECT COUNT(*) FROM sale_items WHERE product_id=$SP7")" = "0" ] \
+  && ok "продажа товара только со склада отклонена: «перенесите в магазин», остаток прежний" || bad "продажа со склада: $(place)"
+# Приход «на склад».
+page="$(curl -s -b "$JAR" -c "$JAR" "$BASE/products/receive?add=$SP7")"
+grep -q 'name="location" value="warehouse"' <<<"$page" && ok "приход: переключатель «в магазин / на склад»" || bad "нет переключателя места в приходе"
+T="$(grep -o 'name="_csrf" value="[^"]*"' <<<"$page" | head -1 | sed 's/.*value="//;s/"$//')"
+ONCE="$(grep -o 'name="_once" value="[^"]*"' <<<"$page" | sed 's/.*value="//;s/"$//')"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$T" --data-urlencode "_once=$ONCE" --data-urlencode "location=warehouse" \
+  --data-urlencode "items[0][id]=$SP7" --data-urlencode "items[0][qty]=2" "$BASE/products/receive"
+[ "$(place)" = "7/7" ] && [ "$(qsql0 "SELECT location FROM stock_receipts WHERE id > $R77 ORDER BY id DESC LIMIT 1")" = "warehouse" ] \
+  && ok "приход на склад +2: общий 7, склад 7, в журнале прихода — «склад»" || bad "приход на склад: $(place)"
+# Старая кнопка POST /products/{id}/move: всё со склада — в магазин.
+code=$(MSYS2_ARG_CONV_EXCL="redirect=" curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$(csrf /products/stock)" \
+  --data-urlencode "redirect=/products" "$BASE/products/$SP7/move")
+[ "$(place)" = "7/0" ] && [ "$code" = "302 $BASE/products" ] && ok "старое POST /products/{id}/move: всё со склада в магазин ($code)" || bad "старое перемещение: $(place) $code"
+B2="$(qsql0 "SELECT MAX(batch_id) FROM stock_moves")"
+lbl="$(curl -s -b "$JAR" "$BASE/products/stock/$B2/labels")"
+grep -q '"copies":7' <<<"$lbl" && ok "наклейки на перемещённое: 7 шт." || bad "наклейки на перемещение"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/products/stock/999999/labels")" = "404" ] && ok "наклейки несуществующего перемещения — 404" || bad "наклейки чужого перемещения"
+jr="$(qsql0 "SELECT GROUP_CONCAT(CONCAT(from_loc, '>', to_loc, ':', qty) ORDER BY id) FROM stock_moves WHERE id > $MV77")"
+[ "$jr" = "shop>warehouse:3,warehouse>shop:3,shop>warehouse:5,warehouse>shop:7" ] && ok "журнал перемещений: $jr" || bad "журнал перемещений: $jr"
+grep -q 'Smoke 7.7 stock' <<<"$(curl -s -b "$JAR" "$BASE/products/stock?show=all")" && ok "«Последние перемещения» и строка товара на экране" || bad "товара нет на экране склада"
+# Уборка: тестовый товар (строки склада и журнал уходят каскадом), приход, журнал действий; остатки демо как были.
+docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -e "DELETE FROM stock_moves WHERE id > $MV77; DELETE FROM stock_receipts WHERE id > $R77;
+  DELETE FROM products WHERE id > $P77; DELETE FROM activity_log WHERE id > $LOG77 AND entity_type IN ('product','stock_receipt');
+  ALTER TABLE products AUTO_INCREMENT = 1; ALTER TABLE stock_moves AUTO_INCREMENT = 1; ALTER TABLE stock_receipts AUTO_INCREMENT = 1;
+  ALTER TABLE stock_receipt_items AUTO_INCREMENT = 1" 2>/dev/null
+[ "$(qsql0 "SELECT GROUP_CONCAT(id, ':', qty_in_stock ORDER BY id) FROM products")" = "$ST77" ] \
+  && [ "$(qsql0 "SELECT COALESCE(GROUP_CONCAT(product_id, ':', qty ORDER BY product_id), '') FROM product_stock")" = "$WH77" ] \
+  && ok "тестовый товар и перемещения убраны; остатки демо по местам как были" || bad "после 7.7 остались следы"
 
 echo "== Уборка: тестовая продажа и смена не остаются в базе"
 # Иначе каждый прогон оставлял в демо-базе чек, возврат и закрытую смену (этап 5.6). QARZ_SMOKE_KEEP=1 — оставить.

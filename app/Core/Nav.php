@@ -34,9 +34,10 @@ final class Nav
         'clients' => ['label' => 'ui.clients_debts', 'icon' => 'users', 'color' => 'clients', 'href' => '/clients', 'match' => ['/clients', '/debts', '/broadcast']],
         'goods' => ['label' => 'nav.products', 'icon' => 'box', 'color' => 'goods', 'match' => ['/products', '/categories'],
             'tabs' => [
-                ['label' => 'nav.products', 'icon' => 'box', 'href' => '/products', 'match' => ['/products'], 'not' => ['/products/categories', '/products/receive'], 'query' => ['loc' => ['', 'shop']]],
+                ['label' => 'nav.products', 'icon' => 'box', 'href' => '/products', 'match' => ['/products'], 'not' => ['/products/categories', '/products/receive', '/products/stock']],
                 ['label' => 'gd.tab_receive', 'icon' => 'truck', 'href' => '/products/receive', 'match' => ['/products/receive'], 'ability' => 'products.receive'],
-                ['label' => 'nav.warehouse', 'icon' => 'store', 'href' => '/products?loc=warehouse', 'match' => ['=/products'], 'query' => ['loc' => ['warehouse']]],
+                // «Склад» (этап 7.7) — свой экран; старое /products?loc=warehouse отвечает 302 сюда.
+                ['label' => 'nav.warehouse', 'icon' => 'store', 'href' => '/products/stock', 'match' => ['/products/stock']],
                 ['label' => 'products.categories', 'icon' => 'tag', 'href' => '/products/categories', 'match' => ['/products/categories', '/categories'], 'ability' => 'products.manage'],
             ]],
         'codes' => ['label' => 'ui.barcodes', 'icon' => 'barcode', 'color' => 'codes', 'href' => '/barcodes', 'match' => ['/barcodes'], 'ability' => 'labels.print'],

@@ -30,6 +30,7 @@ use App\Services\ReportService;
 use App\Services\ReturnService;
 use App\Services\SaleService;
 use App\Services\ShiftService;
+use App\Services\Stock;
 
 $host = getenv('QARZ_TEST_DB_HOST') ?: 'db';
 $user = getenv('QARZ_TEST_DB_USER') ?: 'root';
@@ -575,6 +576,126 @@ check('книга плана сошлась с суммой плана', same((f
 check('в журнале денег — выдача −80 000 наличными', same((float) val($db, "SELECT amount FROM cash_movements WHERE plan_id = 1 AND kind = 'refund' ORDER BY id DESC LIMIT 1"), -80000));
 check('переплат больше нет', $shifts->overpaidPlans(1) === []);
 expectError('повторная выдача (двойной клик)', 'err.shift_no_overpayment', fn() => $shifts->payOverpayment(1, 1, 1, 'cash'));
+
+// =====================================================================================================
+echo "== Этап 7.7: склад — два остатка и перемещение\n";
+$sname = $name . '_s77';
+$sdb = freshDb($host, $user, $pass, $sname);
+// Старые товары: «магазин» и «дома / на складе» (products.location, миграция 002) — до миграции 018.
+(new Migrator($sdb, $dir))->run(function () use ($sdb): void {
+    $sdb->exec("INSERT INTO products (id, branch_id, model, purchase_price, sale_price, qty_in_stock, location) VALUES
+               (1, 1, 'В магазине', 10000, 30000, 7, 'shop'), (2, 1, 'Дома', 10000, 30000, 9, 'warehouse'),
+               (3, 1, 'Дома пусто', 10000, 30000, 0, 'warehouse')");
+});
+$before = [1 => 7, 2 => 9, 3 => 0];
+$place = fn(int $id) => [
+    'total' => (int) val($sdb, 'SELECT qty_in_stock FROM products WHERE id = ?', [$id]),
+    'wh'    => Stock::warehouseQty($sdb, $id),
+];
+$okSum = true;
+foreach ($before as $id => $q) {
+    $p = $place($id);
+    $okSum = $okSum && ($p['total'] - $p['wh']) + $p['wh'] === $q && $p['total'] === $q;
+}
+check('миграция 018: сумма остатков по местам = прежний qty_in_stock у каждого товара', $okSum);
+check('товар «дома» — весь остаток на складе (9), в магазине 0', $place(2) === ['total' => 9, 'wh' => 9]);
+check('товар «в магазине» — склада нет', $place(1) === ['total' => 7, 'wh' => 0]);
+check('товар «дома» с остатком 0 — пустой строки склада нет', (int) val($sdb, 'SELECT COUNT(*) FROM product_stock WHERE product_id = 3') === 0);
+
+$sdb->exec("INSERT INTO users (id, branch_id, full_name, username, password_hash, role) VALUES (1, 1, 'Владелец', 'owner', 'x', 'owner')");
+$sdb->exec("INSERT INTO clients (id, branch_id, full_name) VALUES (1, 1, 'Клиент')");
+$sDebts = new DebtService($sdb, $today);
+$sSales = new SaleService($sdb, $sDebts);
+$sReturns = new ReturnService($sdb, $sDebts);
+$sell = fn(int $pid, int $qty) => $sSales->create(['branch_id' => 1, 'user_id' => 1, 'client_id' => null,
+    'cart' => [['product_id' => $pid, 'quantity' => $qty, 'payment_method' => 'cash']], 'months' => 3, 'down_payment' => 0,
+    'cash_method' => 'cash', 'can_change_price' => false]);
+
+$r = Stock::move($sdb, 1, 1, [1 => 3], Stock::WAREHOUSE);
+check('магазин → склад 3 шт.: магазин 4, склад 3, общий 7', $place(1) === ['total' => 7, 'wh' => 3] && $r['qty'] === 3
+    && $r['lines'][0]['shop_after'] === 4 && $r['lines'][0]['wh_after'] === 3, [$place(1), $r]);
+Stock::move($sdb, 1, 1, [1 => 3], Stock::SHOP);
+check('и обратно склад → магазин 3 шт.: общий остаток не изменился (7), склад 0', $place(1) === ['total' => 7, 'wh' => 0]);
+check('журнал: 2 перемещения, у каждого своя пачка, кто и откуда → куда',
+    rows($sdb, 'SELECT from_loc, to_loc, qty, user_id, batch_id = id AS own FROM stock_moves ORDER BY id') === [
+        ['from_loc' => 'shop', 'to_loc' => 'warehouse', 'qty' => 3, 'user_id' => 1, 'own' => 1],
+        ['from_loc' => 'warehouse', 'to_loc' => 'shop', 'qty' => 3, 'user_id' => 1, 'own' => 1]]);
+// товар 2: в магазине 0 — «магазин → склад 4» невозможно: вся пачка отменена.
+expectError('магазин → склад больше, чем в магазине', 'err.move_too_much_shop', fn() => Stock::move($sdb, 1, 1, [1 => 2, 2 => 4], Stock::WAREHOUSE));
+check('…и ничего не переместилось (товар 1 тоже: магазин 7, склад 0)', $place(1) === ['total' => 7, 'wh' => 0] && $place(2) === ['total' => 9, 'wh' => 9]);
+Stock::move($sdb, 1, 1, [2 => 4], Stock::SHOP);                       // товар 2: склад 5, магазин 4
+$r = Stock::move($sdb, 1, 1, [2 => 1, 1 => 2], Stock::WAREHOUSE);
+check('пачка из двух товаров — одна пачка, две строки журнала, всего 3 шт.', $r['qty'] === 3
+    && (int) val($sdb, 'SELECT COUNT(*) FROM stock_moves WHERE batch_id = ?', [$r['batch']]) === 2, $r);
+Stock::move($sdb, 1, 1, [2 => 3], Stock::WAREHOUSE);
+Stock::move($sdb, 1, 1, [1 => 2], Stock::SHOP);
+check('после всех перемещений общий остаток прежний: 7 и 9', $place(1) === ['total' => 7, 'wh' => 0] && $place(2) === ['total' => 9, 'wh' => 9]);
+expectError('склад → магазин больше, чем на складе (10 из 9)', 'err.move_too_much_wh', fn() => Stock::move($sdb, 1, 1, [1 => 1, 2 => 10], Stock::SHOP));
+check('…вся пачка отменена (товар 1 из той же пачки не сдвинулся)', $place(1) === ['total' => 7, 'wh' => 0] && $place(2) === ['total' => 9, 'wh' => 9]);
+expectError('пустое перемещение', 'err.move_empty', fn() => Stock::move($sdb, 1, 1, [1 => 0], Stock::SHOP));
+expectError('чужой филиал', 'err.sale_product_missing', fn() => Stock::move($sdb, 2, 1, [1 => 1], Stock::WAREHOUSE));
+expectError('неизвестное направление', 'err.move_direction', fn() => Stock::move($sdb, 1, 1, [1 => 1], 'home'));
+
+echo "== Этап 7.7: продажа и возврат — только магазин\n";
+expectError('продажа товара, который только на складе → «перенесите в магазин»', 'err.sale_in_warehouse', fn() => $sell(2, 1));
+try {
+    $sell(2, 1);
+} catch (FinanceException $e) {
+    check('подсказка называет товар, 0 в магазине и 9 на складе', $e->params === ['model' => 'Дома', 'qty' => 0, 'wh' => 9], $e->params);
+}
+Stock::move($sdb, 1, 1, [1 => 3], Stock::WAREHOUSE);                  // товар 1: магазин 4, склад 3
+expectError('продать 5, когда в магазине 4 (и 3 на складе)', 'err.sale_in_warehouse', fn() => $sell(1, 5));
+$sOk = $sell(1, 4);
+check('продажа 4 шт. из магазина: общий 3, склад 3 не тронут, магазин 0', $place(1) === ['total' => 3, 'wh' => 3]);
+expectError('ещё одна продажа — в магазине 0', 'err.sale_in_warehouse', fn() => $sell(1, 1));
+$item = (int) val($sdb, 'SELECT id FROM sale_items WHERE sale_id = ?', [$sOk['sale_id']]);
+$sReturns->process($sOk['sale_id'], 1, $item, 1, 'размер', 1, 'cash');
+check('возврат 1 шт. — в магазин: общий 4, склад 3, магазин 1', $place(1) === ['total' => 4, 'wh' => 3]);
+expectError('товар без склада и без остатка — прежняя ошибка «недостаточно»', 'err.sale_insufficient_stock', fn() => $sell(3, 1));
+
+echo "== Этап 7.7: два одновременных перемещения (два соединения)\n";
+// Товар 2: склад 9. Соединение A переносит 6 в магазин и держит транзакцию; B в это время пытается перенести 6 тоже.
+$db2 = new PDO("mysql:host={$host};dbname={$sname};charset=utf8mb4", $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false]);
+$db2->exec('SET SESSION innodb_lock_wait_timeout = 1');
+$sdb->beginTransaction();
+Stock::move($sdb, 1, 1, [2 => 6], Stock::SHOP);
+$blocked = false;
+try {
+    Stock::move($db2, 1, 1, [2 => 6], Stock::SHOP);
+} catch (\PDOException $e) {
+    $blocked = str_contains($e->getMessage(), 'Lock wait timeout') || (string) $e->errorInfo[1] === '1205';
+}
+check('пока A не закончил, B ждёт блокировку товара (не читает старый остаток)', $blocked);
+$sdb->commit();
+check('остаток после A: склад 3, магазин 6, общий 9', $place(2) === ['total' => 9, 'wh' => 3]);
+expectError('B повторяет после A: на складе только 3 → отказ, в минус не ушло', 'err.move_too_much_wh', fn() => Stock::move($db2, 1, 1, [2 => 6], Stock::SHOP));
+check('склад не отрицательный, общий не изменился', $place(2) === ['total' => 9, 'wh' => 3]
+    && (int) val($sdb, 'SELECT COUNT(*) FROM product_stock WHERE qty < 0') === 0);
+// Продажа и перемещение одного товара: A переносит весь магазин товара 2 на склад (6), B продаёт 1 из магазина.
+$sdb->beginTransaction();
+Stock::move($sdb, 1, 1, [2 => 6], Stock::WAREHOUSE);
+$sellBlocked = false;
+try {
+    (new SaleService($db2, new DebtService($db2, $today)))->create(['branch_id' => 1, 'user_id' => 1, 'client_id' => null,
+        'cart' => [['product_id' => 2, 'quantity' => 1, 'payment_method' => 'cash']], 'months' => 3, 'down_payment' => 0,
+        'cash_method' => 'cash', 'can_change_price' => false]);
+} catch (\PDOException $e) {
+    $sellBlocked = true;
+} catch (FinanceException $e) {
+    $sellBlocked = false;
+}
+$sdb->commit();
+check('продажа того же товара ждёт перемещение (блокировка строки товара)', $sellBlocked);
+expectError('после перемещения в магазине 0 — продажа отклонена, остаток не ушёл в минус', 'err.sale_in_warehouse',
+    fn() => (new SaleService($db2, new DebtService($db2, $today)))->create(['branch_id' => 1, 'user_id' => 1, 'client_id' => null,
+        'cart' => [['product_id' => 2, 'quantity' => 1, 'payment_method' => 'cash']], 'months' => 3, 'down_payment' => 0,
+        'cash_method' => 'cash', 'can_change_price' => false]));
+check('итог: общий 9 = склад 9 + магазин 0', $place(2) === ['total' => 9, 'wh' => 9]);
+$db2 = null;
+$root = new PDO("mysql:host={$host};charset=utf8mb4", $user, $pass);
+$root->exec("DROP DATABASE IF EXISTS `{$sname}`");
+
 
 $root = new PDO("mysql:host={$host};charset=utf8mb4", $user, $pass);
 $root->exec("DROP DATABASE IF EXISTS `{$name}`");

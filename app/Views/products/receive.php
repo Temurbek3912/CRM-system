@@ -46,6 +46,13 @@ use App\Core\View;
     </div>
 
     <div class="rcv-bar">
+        <div class="rcv-to" role="radiogroup" aria-labelledby="rcvToL">
+            <span id="rcvToL"><?= t('rcv.to') ?></span>
+            <div class="gd-opt2">
+                <label><input type="radio" name="location" value="shop" checked><span><?= Icon::svg('store') ?> <?= t('rcv.to_shop') ?></span></label>
+                <label><input type="radio" name="location" value="warehouse"><span><?= Icon::svg('box') ?> <?= t('rcv.to_wh') ?></span></label>
+            </div>
+        </div>
         <label class="rcv-supplier">
             <span><?= t('rcv.supplier') ?></span>
             <input type="text" name="supplier" maxlength="120" list="rcvSuppliers" placeholder="<?= t('rcv.supplier_ph') ?>" autocomplete="off">
@@ -71,7 +78,7 @@ use App\Core\View;
         <?php foreach ($recent as $r): ?>
             <li<?= (int) $r['id'] === $done ? ' class="is-new"' : '' ?>>
                 <span class="rcv-recent__when"><?= View::e(date('d.m.Y H:i', strtotime((string) $r['created_at']))) ?></span>
-                <span><?= t('rcv.recent_line', ['n' => (int) $r['total_qty'], 'lines' => (int) $r['line_count']]) ?><?php if (!empty($r['supplier'])): ?> · <?= View::e($r['supplier']) ?><?php endif; ?></span>
+                <span><?= t('rcv.recent_line', ['n' => (int) $r['total_qty'], 'lines' => (int) $r['line_count']]) ?><?php if (($r['location'] ?? 'shop') === 'warehouse'): ?> · <?= t('rcv.recent_wh') ?><?php endif; ?><?php if (!empty($r['supplier'])): ?> · <?= View::e($r['supplier']) ?><?php endif; ?></span>
                 <?php if ($canCost): ?><b class="money"><?= View::money($r['total_cost']) ?></b><?php endif; ?>
                 <small><?= View::e((string) ($r['user_name'] ?? '')) ?></small>
                 <?php if ($canLabel): ?><a class="ui-btn ui-btn--sm" href="/products/receive/<?= (int) $r['id'] ?>/labels" target="_blank"><?= Icon::svg('barcode') ?> <?= t('gd.labels') ?></a><?php endif; ?>
@@ -82,6 +89,6 @@ use App\Core\View;
 <?php endif; ?>
 
 <?= View::data('receive-data', ['preload' => $preload, 'canCost' => $canCost, 'sumQty' => t('rcv.sum_qty', ['n' => '{n}']),
-    'printN' => t('gd.print_n', ['n' => '{n}']), 'nothing' => t('rcv.nothing'), 'home' => t('rcv.home'), 'remove' => t('rcv.remove'),
+    'printN' => t('gd.print_n', ['n' => '{n}']), 'nothing' => t('rcv.nothing'), 'wh' => t('gd.wh_note', ['n' => '{n}']), 'remove' => t('rcv.remove'),
     'qtyLabel' => t('rcv.came'), 'costLabel' => t('rcv.cost'), 'minus' => t('ui.less'), 'plus' => t('ui.more')]) ?>
 <script src="/assets/js/pages/receive.js"></script>

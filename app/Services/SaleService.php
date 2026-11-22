@@ -65,8 +65,14 @@ final class SaleService
             if (!$product) {
                 throw new FinanceException('err.sale_product_missing');
             }
-            if ($qty > (int) $product['qty_in_stock']) {
-                throw new FinanceException('err.sale_insufficient_stock', ['model' => $product['model'], 'qty' => $product['qty_in_stock']]);
+            // Продать можно только то, что в магазине (этап 7.7): в магазине = общий остаток − склад.
+            $wh = Stock::warehouseQty($this->db, $productId);
+            $shop = max(0, (int) $product['qty_in_stock'] - $wh);
+            if ($qty > $shop) {
+                if ($wh > 0) {
+                    throw new FinanceException('err.sale_in_warehouse', ['model' => $product['model'], 'qty' => $shop, 'wh' => $wh]);
+                }
+                throw new FinanceException('err.sale_insufficient_stock', ['model' => $product['model'], 'qty' => $shop]);
             }
 
             $listPrice = (float) $product['sale_price'];
@@ -165,6 +171,9 @@ final class SaleService
                 'INSERT INTO sale_items (sale_id, product_id, quantity, unit_price, unit_cost, line_total, payment_method)
                  VALUES (:sale, :product, :qty, :price, :cost, :total, :method)'
             );
+            // Остаток магазина — под блокировкой строки товара (тот же порядок, что у перемещения Stock::move):
+            // одновременные продажа и перемещение одного товара идут по очереди.
+            $stockLock = $this->db->prepare('SELECT qty_in_stock FROM products WHERE id = :id FOR UPDATE');
             $stockStmt = $this->db->prepare('UPDATE products SET qty_in_stock = qty_in_stock - :qty WHERE id = :id AND qty_in_stock >= :qty2');
             foreach ($lines as $l) {
                 $itemStmt->execute([
@@ -172,8 +181,15 @@ final class SaleService
                     'price' => $l['unit_price'], 'cost' => $l['unit_cost'],
                     'total' => Amount::round($l['unit_price'] * $l['quantity']), 'method' => $l['payment_method'],
                 ]);
-                $stockStmt->execute(['qty' => $l['quantity'], 'id' => $l['product']['id'], 'qty2' => $l['quantity']]);
-                if ($stockStmt->rowCount() === 0) {
+                $stockLock->execute(['id' => $l['product']['id']]);
+                $shopNow = (int) $stockLock->fetchColumn() - Stock::warehouseQty($this->db, (int) $l['product']['id'], true);
+                $stockLock->closeCursor();
+                $rows = 0;
+                if ($shopNow >= $l['quantity']) {
+                    $stockStmt->execute(['qty' => $l['quantity'], 'id' => $l['product']['id'], 'qty2' => $l['quantity']]);
+                    $rows = $stockStmt->rowCount();
+                }
+                if ($rows === 0) {
                     // Кто-то другой успел продать этот же товар первым — отменяем всё.
                     throw new FinanceException('err.sale_sold_out', ['model' => $l['product']['model']]);
                 }

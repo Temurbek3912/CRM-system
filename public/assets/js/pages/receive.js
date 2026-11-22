@@ -85,7 +85,7 @@
         txt.appendChild(el('b', '', p.model));
         var meta = [p.cat, p.sizes, p.barcode].filter(Boolean).join(' · ');
         var small = el('small', 'gd-meta', meta);
-        if (p.home) { small.appendChild(el('span', 'ui-chip ui-chip--sm ui-chip--warn', D.home)); }
+        if (p.wh > 0) { small.appendChild(el('span', 'ui-chip ui-chip--sm ui-chip--info', D.wh.replace('{n}', p.wh))); }
         txt.appendChild(small);
         wrap.appendChild(txt);
         tdName.appendChild(wrap);

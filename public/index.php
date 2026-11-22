@@ -14,6 +14,7 @@ use App\Controllers\ReturnController;
 use App\Controllers\SaleController;
 use App\Controllers\SettingsController;
 use App\Controllers\SetupController;
+use App\Controllers\StockController;
 use App\Core\Auth;
 use App\Core\Csrf;
 use App\Core\I18n;
@@ -152,6 +153,13 @@ $router->get('/products/receive/{id}/labels', function (string $id) use ($produc
 });
 $router->post('/products/{id}/move', function (string $id) use ($products) {
     $products->moveLocation((int) $id);
+});
+// «Склад» (этап 7.7): два остатка у товара и перемещение склад ↔ магазин; старое ?loc=warehouse → сюда (302).
+$stock = new StockController();
+$router->get('/products/stock', [$stock, 'index']);
+$router->post('/products/stock/move', [$stock, 'move']);
+$router->get('/products/stock/{id}/labels', function (string $id) use ($stock) {
+    $stock->labels((int) $id);
 });
 
 // -- Категории товаров ---------------------------------------------------

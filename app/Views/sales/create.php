@@ -182,6 +182,7 @@ $canCreateClient = Auth::can('clients.create');
     'initialClient'  => $initialClient,
     'msg'            => [
         'stockWord'   => t('sales.stock_word'),
+        'inWarehouse' => t('sell.in_warehouse', ['n' => '{n}']),
         'emptyCart'   => t('sell.cart_empty'),
         'needProduct' => t('sales.alert_need_product'),
         'searchFailed'=> t('sales.search_failed'),

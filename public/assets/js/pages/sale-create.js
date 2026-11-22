@@ -124,8 +124,15 @@
         items.forEach(function (p) {
             var div = document.createElement('div');
             div.className = 'item sell-pitem';
-            div.innerHTML = thumbHtml(p.photo, p.model) + '<div><div>' + esc(p.model) + '</div><div class="muted">' + esc(fmt(Number(p.sale_price))) + ' · ' + esc(MSG.stockWord) + ' ' + Number(p.qty_in_stock) + '</div></div>';
-            div.addEventListener('click', function () { onProductInput.cancel(); searchGen++; addToCart(p); productResults.style.display = 'none'; productSearch.value = ''; focusSearchQuietly(); });
+            // Этап 7.7: qty_in_stock — в магазине; товар только на складе виден, но с подсказкой «перенесите в магазин».
+            var onlyWh = onlyInWarehouse(p);
+            div.innerHTML = thumbHtml(p.photo, p.model) + '<div><div>' + esc(p.model) + '</div><div class="muted">' + esc(fmt(Number(p.sale_price))) + ' · '
+                + (onlyWh ? '<span class="sell-wh">' + esc(whText(p)) + '</span>' : esc(MSG.stockWord) + ' ' + Number(p.qty_in_stock)) + '</div></div>';
+            div.addEventListener('click', function () {
+                onProductInput.cancel(); searchGen++;
+                if (!addToCart(p)) { return; }
+                productResults.style.display = 'none'; productSearch.value = ''; focusSearchQuietly();
+            });
             productResults.appendChild(div);
         });
         productResults.style.display = 'block';
@@ -173,7 +180,7 @@
         runProductSearch(q, function (items) {
             var exact = items.find(function (p) { return p.barcode === q; });
             if (items.length === 1 || exact) {
-                addToCart(exact || items[0]);
+                if (!addToCart(exact || items[0])) { return; }
                 productSearch.value = '';
                 productResults.style.display = 'none';
             } else if (!items.length) {
@@ -209,7 +216,15 @@
     // ---------- Корзина ----------
     var lastTouchedIdx = null;   // короткая подсветка строки, которую только что тронули
 
+    function onlyInWarehouse(p) { return Number(p.qty_in_stock) <= 0 && Number(p.qty_wh) > 0; }
+    function whText(p) { return tpl(MSG.inWarehouse, { n: Number(p.qty_wh) }); }
+
+    // false — товар не добавлен (лежит только на складе): подсказка остаётся в списке под поиском.
     function addToCart(p) {
+        if (onlyInWarehouse(p)) {
+            showSearchNote(p.model + ': ' + whText(p));
+            return false;
+        }
         var id = Number(p.id);
         var existing = cart.find(function (c) { return c.product_id === id; });
         if (existing) {
@@ -221,6 +236,7 @@
             lastTouchedIdx = cart.length - 1;
         }
         renderCart();
+        return true;
     }
 
     function totals() {

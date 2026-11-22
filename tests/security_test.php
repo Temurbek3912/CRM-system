@@ -948,13 +948,14 @@ $tabsAs = function (string $role, string $path, array $q = []): array {
 check('вкладки «Отчётов» у владельца: Деньги, Чеки, Возвраты, Товары и клиенты',
     $tabsAs('owner', '/reports/sales') === ['/reports/income', '/reports/sales*', '/reports/returns', '/reports'], $tabsAs('owner', '/reports/sales'));
 check('у кассира в «Отчётах» одна вкладка — полосы вкладок нет', $tabsAs('cashier', '/reports/sales') === [], $tabsAs('cashier', '/reports/sales'));
-check('у кассира в «Товарах» нет вкладок «Приход» и «Категории»', $tabsAs('cashier', '/products') === ['/products*', '/products?loc=warehouse']);
-check('«Склад» подсвечен по ?loc=warehouse, «Категории» — на /products/categories, «Приход» (7.6) — на /products/receive',
-    $tabsAs('owner', '/products', ['loc' => 'warehouse']) === ['/products', '/products/receive', '/products?loc=warehouse*', '/products/categories']
-    && $tabsAs('owner', '/products/categories') === ['/products', '/products/receive', '/products?loc=warehouse', '/products/categories*']
-    && $tabsAs('owner', '/products/receive') === ['/products', '/products/receive*', '/products?loc=warehouse', '/products/categories']
-    && $tabsAs('owner', '/products/receive/3/labels') === ['/products', '/products/receive*', '/products?loc=warehouse', '/products/categories'],
-    json_encode([$tabsAs('owner', '/products', ['loc' => 'warehouse']), $tabsAs('owner', '/products/receive')]));
+check('у кассира в «Товарах» нет вкладок «Приход» и «Категории»', $tabsAs('cashier', '/products') === ['/products*', '/products/stock'], $tabsAs('cashier', '/products'));
+check('«Склад» (7.7) — /products/stock, «Категории» — на /products/categories, «Приход» (7.6) — на /products/receive',
+    $tabsAs('owner', '/products/stock') === ['/products', '/products/receive', '/products/stock*', '/products/categories']
+    && $tabsAs('owner', '/products/stock/5/labels') === ['/products', '/products/receive', '/products/stock*', '/products/categories']
+    && $tabsAs('owner', '/products/categories') === ['/products', '/products/receive', '/products/stock', '/products/categories*']
+    && $tabsAs('owner', '/products/receive') === ['/products', '/products/receive*', '/products/stock', '/products/categories']
+    && $tabsAs('owner', '/products/receive/3/labels') === ['/products', '/products/receive*', '/products/stock', '/products/categories'],
+    json_encode([$tabsAs('owner', '/products/stock'), $tabsAs('owner', '/products/receive')]));
 check('«Клиенты и долги» — один экран (7.5): полосы вкладок раздела нет ни на списке, ни в карточке, ни на «Напомнить всем»',
     $tabsAs('owner', '/clients/5') === [] && $tabsAs('owner', '/clients/debts') === [] && $tabsAs('owner', '/debts/mass') === []
     && $hrefAs('cashier', 'clients') === '/clients');
@@ -1372,6 +1373,44 @@ check('миграция 017: categories.color/icon/photo/quick, products.sizes, 
     && str_contains($mig, 'ADD COLUMN photo') && str_contains($mig, 'ADD COLUMN sizes') && str_contains($mig, 'CREATE TABLE IF NOT EXISTS stock_receipt_items'));
 check('«Продать»: быстрые категории — только с галочкой quick', str_contains((string) file_get_contents(dirname(__DIR__) . '/app/Controllers/SaleController.php'), 'WHERE c.quick = 1'));
 check('переводы 7.6 ru и uz', I18n::t('rcv.submit') !== 'rcv.submit' && I18n::t('gd.sizes') !== 'gd.sizes' && I18n::t('cat.quick') !== 'cat.quick');
+
+// =====================================================================================================
+echo "\n== Этап 7.7: склад — два остатка и перемещение\n";
+$stockCtl = (string) file_get_contents(dirname(__DIR__) . '/app/Controllers/StockController.php');
+$stockSvc = (string) file_get_contents(dirname(__DIR__) . '/app/Services/Stock.php');
+$saleSvc = (string) file_get_contents(dirname(__DIR__) . '/app/Services/SaleService.php');
+$stockView = (string) file_get_contents(dirname(__DIR__) . '/app/Views/products/stock.php');
+$productSrc = (string) file_get_contents(dirname(__DIR__) . '/app/Controllers/ProductController.php');
+check('перемещение: только stock.move, CSRF, без повтора', (bool) preg_match("/function move\\(\\): void\\s*\\{\\s*Auth::requirePermission\\('stock\\.move'\\);\\s*Csrf::requireValid\\(\\);\\s*FormOnce::redirectIfReplayed\\(\\);/s", $stockCtl));
+check('старое POST /products/{id}/move — stock.move, CSRF, только свой филиал, через общий Stock::move',
+    (bool) preg_match("/function moveLocation\\(int \\\$id\\): void\\s*\\{\\s*Auth::requirePermission\\('stock\\.move'\\);\\s*Csrf::requireValid\\(\\);.*?findOwnedProduct.*?Stock::move\\(/s", $productSrc));
+check('наклейки на перемещённое — labels.print, только свой филиал', (bool) preg_match("/function labels\\(int \\\$batch\\).*?requirePermission\\('labels\\.print'\\).*?m\\.branch_id = :b/s", $stockCtl));
+check('экран «Склад» — после входа; панель «Переместить» только с Auth::can(stock.move)', (bool) preg_match("/function index\\(\\): void\\s*\\{\\s*Auth::requireLogin\\(\\);/", $stockCtl)
+    && str_contains($stockCtl, "'canMove'  => Auth::can('stock.move')") && str_contains($stockView, '<?php if ($canMove): ?><?= Csrf::field() ?>'));
+check('закупка склада — только с products.view_cost и при показанных суммах (7.3)', str_contains($stockCtl, "Auth::can('products.view_cost')")
+    && str_contains($stockView, '<?php if ($canCost): ?>') && str_contains($stockView, 'Privacy::shown() ?'));
+check('Stock::move: одна транзакция, товары по возрастанию id, блокировка товара и строки склада, откат при ошибке',
+    (bool) preg_match('/function move\(.*?ksort\(\$clean\).*?beginTransaction.*?FOR UPDATE.*?warehouseQty\(\$db, \$id, true\).*?rollBack/s', $stockSvc)
+    && str_contains($stockSvc, "? ' FOR UPDATE' : ''"));
+check('больше, чем есть, переместить нельзя (магазин и склад)', str_contains($stockSvc, "'err.move_too_much_wh'") && str_contains($stockSvc, "'err.move_too_much_shop'")
+    && str_contains($stockSvc, 'if ($qty > $have)'));
+check('продажа: только магазин (общий − склад), «перенесите в магазин», в транзакции — под блокировкой товара',
+    str_contains($saleSvc, "'err.sale_in_warehouse'") && (bool) preg_match('/SELECT qty_in_stock FROM products WHERE id = :id FOR UPDATE.*?warehouseQty\(\$this->db, \(int\) \$l\[.product.\]\[.id.\], true\)/s', $saleSvc));
+$appSrc = '';
+foreach (array_merge(glob(dirname(__DIR__) . '/app/Controllers/*.php'), glob(dirname(__DIR__) . '/app/Services/*.php'), glob(dirname(__DIR__) . '/app/Views/*/*.php')) as $f) {
+    $appSrc .= (string) file_get_contents($f);
+}
+check('products.location больше не читается (колонка оставлена до 7.16 для отката)', !str_contains($appSrc, "location = 'shop'")
+    && !str_contains($appSrc, "p.location = :loc") && !str_contains($appSrc, "['location'] === 'warehouse'") && !str_contains($appSrc, "\$product['location']"));
+check('кассир по умолчанию не перемещает, менеджер — да', !Permissions::allows('cashier', 'stock.move', []) && Permissions::allows('manager', 'stock.move', []));
+check('адреса 7.7 в роутере; старое ?loc=warehouse → /products/stock', str_contains($indexSrc, "\$router->get('/products/stock', [\$stock, 'index'])")
+    && str_contains($indexSrc, "\$router->post('/products/stock/move', [\$stock, 'move'])") && str_contains($indexSrc, "\$router->get('/products/stock/{id}/labels'")
+    && str_contains($indexSrc, "\$router->post('/products/{id}/move'") && str_contains($productSrc, "header('Location: /products/stock'"));
+$mig18 = (string) file_get_contents(dirname(__DIR__) . '/database/migrations/018_stock_locations.sql');
+check('миграция 018: product_stock, stock_moves, приход с местом, перенос «дома» в склад', str_contains($mig18, 'CREATE TABLE IF NOT EXISTS product_stock')
+    && str_contains($mig18, 'CREATE TABLE IF NOT EXISTS stock_moves') && str_contains($mig18, 'ALTER TABLE stock_receipts ADD COLUMN location')
+    && str_contains($mig18, "WHERE location = 'warehouse' AND qty_in_stock > 0"));
+check('переводы 7.7 ru и uz', I18n::t('st.panel') !== 'st.panel' && I18n::t('err.sale_in_warehouse') !== 'err.sale_in_warehouse' && I18n::t('rcv.to_wh') !== 'rcv.to_wh');
 
 // =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {

@@ -30,7 +30,7 @@ use App\Core\View;
                     <small>
                         <?= $p['barcode'] !== null && $p['barcode'] !== '' ? '<span class="num">' . View::e($p['barcode']) . '</span>' : t('barcodes.no_code') ?>
                         <?php if (!empty($p['category_name'])): ?> · <?= View::e($p['category_name']) ?><?php endif; ?>
-                        <?php if ($p['location'] === 'warehouse'): ?> · <?= t('products.loc_warehouse') ?><?php endif; ?>
+                        <?php if ((int) $p['wh_qty'] > 0): ?> · <?= t('gd.wh_note', ['n' => (int) $p['wh_qty']]) ?><?php endif; ?>
                     </small>
                 </span>
                 <span class="ui-barcodes__price money"><?= View::money($p['sale_price']) ?></span>

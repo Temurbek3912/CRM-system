@@ -47,6 +47,7 @@ let logFrom = null;
 const testPayments = [];   // платежи этапа 7.5 (из панели и из карточки) — убираются в конце
 let payLogFrom = null;
 let goods76 = null;   // этап 7.6: тестовые товар, категории, приход и файлы фото — убираются в конце
+let stock77 = null;   // этап 7.7: тестовый товар «только на складе» и его перемещения — убираются в конце
 
 let passed = 0;
 let failed = 0;
@@ -465,6 +466,73 @@ try {
   await page.setViewportSize({ width: 1366, height: 840 });
   ok('«Товары» 7.6 без ошибок JavaScript', jsErrors.length === before76, jsErrors.slice(before76).join(' | '));
 
+  console.log('== «Склад» (7.7): товар только на складе → «перенесите в магазин» → склад → магазин → продажа');
+  {
+    const before77 = jsErrors.length;
+    stock77 = { p: Number(sql('SELECT COALESCE(MAX(id), 0) FROM products')), mv: Number(sql('SELECT COALESCE(MAX(id), 0) FROM stock_moves')),
+      log: Number(sql('SELECT COALESCE(MAX(id), 0) FROM activity_log')) };
+    const code77 = '2999999977007';
+    sql(`INSERT INTO products (branch_id, model, barcode, purchase_price, sale_price, qty_in_stock, min_stock_alert, created_at)
+         VALUES (1, 'E2E склад 7.7', '${code77}', 50000, 120000, 3, 1, NOW())`);
+    const id77 = Number(sql(`SELECT id FROM products WHERE barcode = '${code77}'`));
+    sql(`INSERT INTO product_stock (product_id, variant_id, location, qty) VALUES (${id77}, 0, 'warehouse', 3)`);
+    const place = () => sql(`SELECT CONCAT(p.qty_in_stock, '/', COALESCE(ws.qty, 0)) FROM products p LEFT JOIN product_stock ws ON ws.product_id = p.id WHERE p.id = ${id77}`);
+    const pieces = () => page.evaluate(() => Array.from(document.querySelectorAll('#cartBody .qtyInput')).reduce((n, i) => n + Number(i.value), 0));
+    const scan77 = async () => {
+      await page.fill('#productSearch', code77);
+      await page.press('#productSearch', 'Enter');
+    };
+
+    // 1) «Продать»: весь товар на складе — в корзину не попадает, подсказка «перенесите в магазин».
+    await page.goto(`${BASE}/sales/create`);
+    await scan77();
+    const note = page.locator('#productResults [role=alert]');
+    ok('«Продать»: товар только на складе не добавляется, подсказка «перенесите в магазин»',
+      await waitFor(async () => /перенесите в магазин/.test((await note.textContent().catch(() => '')) || '')) && (await pieces()) === 0,
+      await note.textContent().catch(() => ''));
+
+    // 2) «Склад»: отметить, «сколько» 2, «Склад → Магазин».
+    await page.goto(`${BASE}/products/stock`);
+    const row = page.locator(`[data-stock-row][data-id="${id77}"]`);
+    ok('«Склад»: товар в списке «На складе»: в магазине нет, на складе 3', await row.isVisible()
+      && (await row.locator('.st-wh').textContent()).includes('3'));
+    ok('направление по умолчанию «Склад → Магазин», кнопка неактивна, пока ничего не отмечено',
+      await page.locator('input[name="to"][value="shop"]').isChecked() && await page.locator('#stSubmit').isDisabled());
+    await row.locator('.st-box').click();
+    await row.locator('button[data-step="1"]').click();
+    ok('в панели: «склад 3 → 1 · магазин 0 → 2», кнопка «Переместить 2 шт. в магазин»',
+      await waitFor(async () => ((await page.locator('#stPicked .st-mv small').first().textContent().catch(() => '')) || '').includes('склад 3 → 1 · магазин 0 → 2'))
+      && ((await page.locator('#stSubmit').textContent()) || '').includes('2'),
+      await page.locator('#stPicked').textContent());
+    ok('«сколько» не больше, чем на складе (max = 3)', (await row.locator('input[type=number]').getAttribute('max')) === '3');
+    await Promise.all([page.waitForURL(/\/products\/stock\?.*done=\d+|\/products\/stock\?done=\d+/), page.click('#stSubmit')]);
+    ok('перемещено: общий 3, на складе 1 (в магазине 2)', place() === '3/1', place());
+    ok('«Последние перемещения»: новая строка «Склад → Магазин · 2»', await page.locator('.st-recent li.is-new').isVisible()
+      && ((await page.locator('.st-recent li.is-new b').textContent()) || '').includes('2'));
+
+    // 3) Теперь продаётся: скан → корзина, F9 → чек; склад не тронут.
+    await page.goto(`${BASE}/sales/create`);
+    await scan77();
+    ok('после перемещения товар добавляется в корзину', await waitFor(async () => (await pieces()) === 1));
+    await Promise.all([page.waitForURL(/\/sales\/\d+\/receipt/, { timeout: 10000 }), page.keyboard.press('F9')]);
+    const sid77 = (page.url().match(/sales\/(\d+)\/receipt/) || [])[1] || null;
+    if (sid77) { uiSales.push(sid77); }
+    ok(`продажа №${sid77}: из магазина ушла 1 шт., склад прежний (общий 2, склад 1)`, !!sid77 && place() === '2/1', place());
+
+    // 4) Телефон: страница не шире экрана, кнопка «Переместить» прилипает к низу при отметке.
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(`${BASE}/products/stock?show=all`);
+    ok('телефон: /products/stock не шире экрана', await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await page.locator(`[data-stock-row][data-id="${id77}"] .st-box`).click();
+    const box = await page.locator('#stSubmit').boundingBox();
+    ok('телефон: отметили товар — кнопка «Переместить» видна внизу экрана', !!box && box.y > 500 && box.y + box.height <= 812, JSON.stringify(box));
+    await page.setViewportSize({ width: 1366, height: 840 });
+    // Продажа снова прячет суммы (7.3) — дальше идут «Доходы» с графиком: показать, как было до блока.
+    await page.goto(`${BASE}/dashboard`);
+    if ((await amounts()) === 'hidden') { await f8(); }
+    ok('«Склад» 7.7 без ошибок JavaScript', jsErrors.length === before77, jsErrors.slice(before77).join(' | '));
+  }
+
   console.log('== «Доходы»: переключение периода графика');
   await page.goto(`${BASE}/reports/income`);
   const chartResp = page.waitForResponse((r) => r.url().includes('/dashboard/chart-data?period=year'));
@@ -659,6 +727,14 @@ try {
       if (goods76.tmp && existsSync(goods76.tmp)) { unlinkSync(goods76.tmp); }
       ok('уборка 7.6: тестовые товар, категории, приход и фото удалены', sql(`SELECT COUNT(*) FROM products WHERE id > ${goods76.p}`) === '0'
         && sql(`SELECT COUNT(*) FROM categories WHERE id > ${goods76.c}`) === '0');
+    }
+    if (stock77) {
+      sql(`DELETE FROM stock_moves WHERE id > ${stock77.mv}`);
+      sql(`DELETE FROM products WHERE id > ${stock77.p}`);
+      sql(`DELETE FROM activity_log WHERE id > ${stock77.log} AND entity_type IN ('product', 'stock_receipt')`);
+      sql('ALTER TABLE products AUTO_INCREMENT = 1; ALTER TABLE stock_moves AUTO_INCREMENT = 1');
+      ok('уборка 7.7: тестовый товар и перемещения удалены', sql(`SELECT COUNT(*) FROM products WHERE id > ${stock77.p}`) === '0'
+        && sql(`SELECT COUNT(*) FROM stock_moves WHERE id > ${stock77.mv}`) === '0');
     }
     if (logFrom !== null) {
       sql(`DELETE FROM user_permissions WHERE user_id = (SELECT id FROM users WHERE username = '${CASH_LOGIN}')`);

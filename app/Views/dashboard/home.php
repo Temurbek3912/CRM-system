@@ -175,7 +175,7 @@ $canPay = Auth::can('sales.create');
                 <ul class="home-rows">
                     <?php foreach ($lowStock as $p): $q = (int) $p['qty_in_stock']; ?>
                         <li class="home-row">
-                            <span class="home-who"><b><?= View::e($p['model']) ?></b></span>
+                            <span class="home-who"><b><?= View::e($p['model']) ?></b><?php if ((int) ($p['wh_qty'] ?? 0) > 0): ?> <a class="gd-wh" href="/products/stock?show=low"><?= t('gd.wh_note', ['n' => (int) $p['wh_qty']]) ?> →</a><?php endif; ?></span>
                             <span class="ui-chip ui-chip--sm <?= $q <= 0 ? 'ui-chip--bad' : 'ui-chip--warn' ?>"><?= $q <= 0 ? t('home.stock_none') : $q . ' ' . t('common.pcs_short') ?></span>
                         </li>
                     <?php endforeach; ?>
