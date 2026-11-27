@@ -121,11 +121,15 @@ try {
 
   console.log('== Страницы без ошибок JavaScript и CSP');
   for (const p of ['/dashboard', '/reports/income', '/clients', '/clients/1', '/products', '/products/categories', '/reports/sales',
-                   '/sales/create', '/clients/debts', '/barcodes', '/cash', '/reports', '/reports/returns', '/settings', '/sales/1/receipt']) {
+                   '/sales/create', '/clients/debts', '/barcodes', '/cash', '/reports', '/reports/returns', '/settings', '/sales/1/receipt',
+                   // 7.9b: остальные формы в новом стиле
+                   '/clients/create', '/clients/1/edit', '/broadcast', '/debts/mass', '/products/1/edit', '/sales/2/return']) {
     const before = jsErrors.length;
     const resp = await page.goto(BASE + p);
     await page.waitForLoadState('networkidle');
     ok(`${p}: ${resp?.status()}, без ошибок в консоли`, resp?.status() === 200 && jsErrors.length === before, jsErrors.slice(before).join(' | '));
+    const old = await page.locator('main .topbar, main .card, main .metric-card, main .btn:not(.empty-state .btn), main .badge:not(.grade)').count();
+    ok(`${p}: нет старых .topbar/.card/.btn/.badge (7.9b)`, old === 0, String(old));
   }
 
   console.log('== Меню из 8 разделов (7.2): каждый раздел за один клик');

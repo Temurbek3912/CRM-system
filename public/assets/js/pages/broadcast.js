@@ -13,7 +13,6 @@
     form.addEventListener('change', function (e) {
         if (!e.target.matches('[data-broadcast-kind]')) { return; }
         var next = e.target.value;
-        form.querySelectorAll('.segmented label').forEach(function (l) { l.classList.toggle('active', l.querySelector('input').checked); });
         if (tpl[current] && tpl[next]) {
             if (ru.value === tpl[current].ru) { ru.value = tpl[next].ru; }
             if (uz.value === tpl[current].uz) { uz.value = tpl[next].uz; }

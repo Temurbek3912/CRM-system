@@ -3,14 +3,20 @@ use App\Core\Auth;
 use App\Core\Csrf;
 use App\Core\Icon;
 use App\Core\View;
-/** @var array $client */
-/** @var array $errors */
+/**
+ * Правка клиента (этап 7.9b — новый вид, поля и адрес прежние; лимит — по праву clients.credit_limit).
+ * @var array $client
+ * @var array $errors
+ */
 ?>
-<div class="topbar"><h1><?= t('clients.edit_title') ?></h1></div>
+<div class="ui-ph fm-ph">
+    <h1><?= t('clients.edit_title') ?></h1>
+    <a href="/clients/<?= (int)$client['id'] ?>" class="ui-btn ui-btn--ghost"><?= Icon::svg('chevron-left') ?> <?= View::e($client['full_name']) ?></a>
+</div>
 
-<div class="ui-card cl-form">
+<div class="ui-card cl-form fm-card">
     <?php foreach ($errors as $err): ?>
-        <div class="alert alert-danger"><?= Icon::svg('alert') ?> <?= View::e($err) ?></div>
+        <p class="ui-chip ui-chip--bad settings-notice" role="alert"><?= Icon::svg('alert') ?> <span><?= View::e($err) ?></span></p>
     <?php endforeach; ?>
 
     <form method="post" action="/clients/<?= (int)$client['id'] ?>/update" enctype="multipart/form-data">
@@ -22,7 +28,7 @@ use App\Core\View;
             <input type="text" id="full_name" name="full_name" required value="<?= View::e($client['full_name']) ?>">
         </div>
 
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+        <div class="fm-2">
             <div class="field">
                 <label for="phone1"><?= t('clients.phone1') ?></label>
                 <input type="tel" id="phone1" name="phone1" required value="<?= View::e($client['phone1']) ?>">
@@ -38,7 +44,7 @@ use App\Core\View;
             <input type="text" id="address" name="address" value="<?= View::e($client['address']) ?>">
         </div>
 
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+        <div class="fm-2">
             <div class="field">
                 <label for="passport_series"><?= t('clients.passport_series') ?></label>
                 <input type="text" id="passport_series" name="passport_series" maxlength="5" value="<?= View::e($client['passport_series']) ?>">
@@ -48,7 +54,6 @@ use App\Core\View;
                 <input type="text" id="passport_number" name="passport_number" value="<?= View::e($client['passport_number']) ?>">
             </div>
         </div>
-
 
         <div class="field">
             <label for="language"><?= t('clients.language_label') ?></label>
@@ -75,8 +80,10 @@ use App\Core\View;
         </div>
         <?php endif; ?>
 
-        <button type="submit" class="btn btn-primary btn-lg"><?= Icon::svg('check') ?> <?= t('common.save') ?></button>
-        <a href="/clients/<?= (int)$client['id'] ?>" class="btn btn-ghost"><?= t('common.cancel') ?></a>
+        <div class="fm-acts">
+            <button type="submit" class="ui-btn ui-btn--accent ui-btn--lg c-clients"><?= Icon::svg('check') ?> <?= t('common.save') ?></button>
+            <a href="/clients/<?= (int)$client['id'] ?>" class="ui-btn ui-btn--ghost ui-btn--lg"><?= t('common.cancel') ?></a>
+        </div>
     </form>
 </div>
 

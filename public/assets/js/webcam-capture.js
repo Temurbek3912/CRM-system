@@ -71,14 +71,13 @@ function openCameraOverlay(onCapture, opener) {
 
     var captureBtn = document.createElement('button');
     captureBtn.type = 'button';
-    captureBtn.className = 'btn btn-primary';
+    captureBtn.className = 'ui-btn ui-btn--accent ui-btn--lg';
     captureBtn.textContent = txt.capture;
 
     var cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
-    cancelBtn.className = 'btn btn-ghost';
+    cancelBtn.className = 'ui-btn ui-btn--lg';
     cancelBtn.textContent = txt.cancel;
-    cancelBtn.style.background = '#fff';
 
     btnRow.appendChild(captureBtn);
     btnRow.appendChild(cancelBtn);

@@ -17,10 +17,10 @@ use App\Core\View;
 /** @var string|null $telegramLink */
 
 $statusLabels = [
-    'active' => [t('status.active'), 'success'],
-    'overdue' => [t('status.overdue'), 'danger'],
-    'paid' => [t('status.paid'), 'neutral'],
-    'cancelled' => [t('status.cancelled'), 'neutral'],
+    'active' => [t('status.active'), 'ok'],
+    'overdue' => [t('status.overdue'), 'bad'],
+    'paid' => [t('status.paid'), 'info'],
+    'cancelled' => [t('status.cancelled'), 'none'],
 ];
 $cid = (int)$client['id'];
 $phone = trim((string)$client['phone1']);
@@ -44,7 +44,7 @@ $hasTelegram = $telegramReady && !empty($client['telegram_chat_id']);
             <?php if ($client['phone2']): ?><a href="tel:<?= View::e(preg_replace('/[^\d+]/', '', $client['phone2'])) ?>" class="tel-link"><?= View::e($client['phone2']) ?></a><?php endif; ?>
             <span><?= t('cl.since', ['year' => date('Y', strtotime((string) $client['created_at']))]) ?> · #<?= $cid ?></span>
             <?= View::gradeBadge($rating) ?>
-            <?php if ($hasTelegram): ?><span class="badge plum">Telegram</span><?php endif; ?>
+            <?php if ($hasTelegram): ?><span class="ui-chip ui-chip--sm ui-chip--info">Telegram</span><?php endif; ?>
         </div>
         <?php if (Auth::can('clients.create')): ?>
             <button type="button" class="cl-link" data-photo-open data-photo-client="<?= $cid ?>" data-photo-name="<?= View::e($client['full_name']) ?>"
@@ -118,14 +118,14 @@ $hasTelegram = $telegramReady && !empty($client['telegram_chat_id']);
 
 <div class="client-layout">
     <div class="client-main">
-        <section class="card" id="plans">
-            <h3><?= t('clients.installments_title') ?></h3>
+        <section class="ui-card cl-sec" id="plans">
+            <div class="ui-card__h"><h2><?= t('clients.installments_title') ?></h2></div>
             <?php if (!$plans): ?>
                 <?= View::emptyState('wallet', t('clients.no_installments')) ?>
             <?php else: ?>
                 <?php foreach ($plans as $p): ?>
                     <?php
-                    [$label, $tone] = $statusLabels[$p['status']] ?? [$p['status'], 'neutral'];
+                    [$label, $tone] = $statusLabels[$p['status']] ?? [$p['status'], 'none'];
                     $total = (float)$p['total_amount'];
                     $paidPct = $total > 0 ? max(0, min(100, round(($total - (float)$p['remaining']) / $total * 100))) : 100;
                     $sched = $schedules[$p['id']] ?? [];
@@ -133,7 +133,7 @@ $hasTelegram = $telegramReady && !empty($client['telegram_chat_id']);
                     ?>
                     <div class="plan-row<?= $isOpen ? '' : ' plan-closed' ?>">
                         <div class="plan-row-head">
-                            <span class="badge <?= $tone ?>"><?= $label ?></span>
+                            <span class="ui-chip ui-chip--sm ui-chip--<?= $tone ?>"><?= $label ?></span>
                             <span class="muted"><?= t('clients.plan_start') ?> <?= View::e(date('d.m.Y', strtotime($p['start_date']))) ?> · <?= (int)$p['months'] ?> <?= t('common.months_short') ?> · <?= View::money($p['monthly_amount']) ?>/<?= t('common.months_short') ?></span>
                             <span class="plan-remaining"><?= t('overview.remaining') ?>: <strong class="money-strong"><?= View::money($p['remaining']) ?></strong> <span class="muted"><?= t('debts.of_total', ['amount' => View::money($total)]) ?></span></span>
                         </div>
@@ -163,16 +163,16 @@ $hasTelegram = $telegramReady && !empty($client['telegram_chat_id']);
                             </details>
                         <?php endif; ?>
                         <p class="plan-docs">
-                            <a href="/sales/<?= (int) $p['sale_id'] ?>/schedule" class="btn btn-ghost btn-sm"><?= Icon::svg('printer') ?> <?= t('print.schedule_title') ?></a>
-                            <a href="/sales/<?= (int) $p['sale_id'] ?>/contract" class="btn btn-ghost btn-sm"><?= Icon::svg('receipt') ?> <?= t('print.contract_short') ?></a>
+                            <a href="/sales/<?= (int) $p['sale_id'] ?>/schedule" class="ui-btn ui-btn--sm"><?= Icon::svg('printer') ?> <?= t('print.schedule_title') ?></a>
+                            <a href="/sales/<?= (int) $p['sale_id'] ?>/contract" class="ui-btn ui-btn--sm"><?= Icon::svg('receipt') ?> <?= t('print.contract_short') ?></a>
                         </p>
                     </div>
                 <?php endforeach; ?>
             <?php endif; ?>
         </section>
 
-        <section class="card">
-            <h3><?= t('clients.timeline') ?></h3>
+        <section class="ui-card cl-sec">
+            <div class="ui-card__h"><h2><?= t('clients.timeline') ?></h2></div>
             <?php if (!$events): ?>
                 <?= View::emptyState('receipt', t('clients.no_purchases'), Auth::can('sales.create') ? '/sales/create?client=' . $cid : null, Auth::can('sales.create') ? t('nav.new_sale') : null) ?>
             <?php else: ?>
@@ -224,8 +224,8 @@ $hasTelegram = $telegramReady && !empty($client['telegram_chat_id']);
         </section>
     </div>
 
-    <aside class="card client-info">
-        <h3><?= t('clients.contacts') ?></h3>
+    <aside class="ui-card client-info cl-sec">
+        <div class="ui-card__h"><h2><?= t('clients.contacts') ?></h2></div>
         <dl class="info-list">
             <dt><?= t('clients.phone1') ?></dt>
             <dd><?php if ($phone !== ''): ?><a href="tel:<?= View::e($tel) ?>"><?= View::e($phone) ?></a><?php else: ?>—<?php endif; ?><?= $client['phone2'] ? ', ' . View::e($client['phone2']) : '' ?></dd>
@@ -246,10 +246,10 @@ $hasTelegram = $telegramReady && !empty($client['telegram_chat_id']);
         <?php if ($telegramReady): ?>
             <div class="info-telegram">
                 <?php if ($client['telegram_chat_id']): ?>
-                    <p><span class="badge success"><?= t('clients.telegram_connected') ?></span></p>
+                    <p><span class="ui-chip ui-chip--sm ui-chip--ok"><?= Icon::svg('check') ?> <?= t('clients.telegram_connected') ?></span></p>
                     <form method="post" action="/clients/<?= $cid ?>/remind">
                         <?= Csrf::field() ?>
-                        <button type="submit" class="btn btn-ghost btn-block"><?= Icon::svg('bell') ?> <?= t('clients.remind_debt') ?></button>
+                        <button type="submit" class="ui-btn ui-btn--block"><?= Icon::svg('bell') ?> <?= t('clients.remind_debt') ?></button>
                     </form>
                 <?php elseif ($telegramLink): ?>
                     <p class="field-hint"><?= t('clients.telegram_not_connected') ?></p>
@@ -261,7 +261,7 @@ $hasTelegram = $telegramReady && !empty($client['telegram_chat_id']);
                 <?php if (\App\Core\Auth::can('clients.telegram_reset')): ?>
                     <form method="post" action="/clients/<?= $cid ?>/telegram-reset" class="tg-reset" data-confirm="<?= View::e(t('clients.telegram_reset_confirm')) ?>">
                         <?= Csrf::field() ?>
-                        <button type="submit" class="btn btn-ghost btn-sm"><?= Icon::svg('swap') ?> <?= t('clients.telegram_reset') ?></button>
+                        <button type="submit" class="ui-btn ui-btn--sm ui-btn--ghost"><?= Icon::svg('swap') ?> <?= t('clients.telegram_reset') ?></button>
                         <p class="field-hint"><?= t('clients.telegram_reset_hint') ?></p>
                     </form>
                 <?php endif; ?>

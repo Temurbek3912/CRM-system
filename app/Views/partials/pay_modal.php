@@ -40,7 +40,7 @@ use App\Core\Icon;
                 <input type="text" id="payNote" name="note" maxlength="255">
             </div>
             <p class="field-hint" id="payLeft" aria-live="polite"></p>
-            <button type="submit" class="btn btn-accent btn-lg btn-block"><?= Icon::svg('check') ?> <?= t('debts.accept') ?></button>
+            <button type="submit" class="ui-btn ui-btn--accent ui-btn--lg ui-btn--block c-clients"><?= Icon::svg('check') ?> <?= t('debts.accept') ?></button>
         </form>
     </div>
 </div>

@@ -2,29 +2,30 @@
 use App\Core\Csrf;
 use App\Core\Icon;
 use App\Core\View;
-/** @var array $sale */
-/** @var array $items */
-/** @var array $errors */
+/**
+ * Возврат по чеку (этап 7.9b — новый вид, поля, адрес и право returns.manage прежние).
+ * @var array $sale
+ * @var array $items
+ * @var array $errors
+ */
 ?>
-<div class="topbar">
+<div class="ui-ph fm-ph">
     <h1><?= t('returns.by_receipt', ['receipt' => $sale['receipt_number']]) ?></h1>
-    <a href="/sales/<?= (int)$sale['id'] ?>/receipt" class="btn btn-ghost"><?= Icon::svg('chevron-left') ?> <?= t('returns.to_receipt') ?></a>
+    <a href="/sales/<?= (int)$sale['id'] ?>/receipt" class="ui-btn ui-btn--ghost"><?= Icon::svg('chevron-left') ?> <?= t('returns.to_receipt') ?></a>
 </div>
 
 <?php foreach ($errors as $err): ?>
-    <div class="alert alert-danger"><?= Icon::svg('alert') ?> <?= View::e($err) ?></div>
+    <p class="ui-chip ui-chip--bad settings-notice" role="alert"><?= Icon::svg('alert') ?> <span><?= View::e($err) ?></span></p>
 <?php endforeach; ?>
 
-<div class="card" style="max-width:560px;">
+<section class="ui-card fm-card fm-narrow">
     <?php
     $available = array_filter($items, fn($it) => ((int)$it['quantity'] - (int)$it['already_returned']) > 0);
     ?>
     <?php if (!$available): ?>
-        <div class="empty-state">
-            <div class="empty-icon"><?= Icon::svg('undo') ?></div>
-            <p><?= t('returns.all_returned') ?></p>
-        </div>
+        <?= View::emptyState('undo', t('returns.all_returned')) ?>
     <?php else: ?>
+        <p class="fm-lead"><span class="fm-lead__ico c-warn" aria-hidden="true"><?= Icon::svg('undo') ?></span> <span><?= t('returns.refund_hint') ?></span></p>
         <form method="post" action="/sales/<?= (int)$sale['id'] ?>/return">
             <?= Csrf::field() ?><?= \App\Core\FormOnce::field() ?>
 
@@ -43,9 +44,18 @@ use App\Core\View;
                 </select>
             </div>
 
-            <div class="field">
-                <label for="quantity"><?= t('sales.qty') ?></label>
-                <input type="number" id="quantity" name="quantity" min="1" value="1" required>
+            <div class="fm-2">
+                <div class="field">
+                    <label for="quantity"><?= t('sales.qty') ?></label>
+                    <input type="number" id="quantity" name="quantity" min="1" value="1" required>
+                </div>
+                <div class="field">
+                    <label for="refund_method"><?= t('returns.refund_method') ?></label>
+                    <select id="refund_method" name="refund_method">
+                        <option value="cash" <?= ($sale['cash_payment_method'] ?? 'cash') === 'cash' ? 'selected' : '' ?>><?= t('common.cash') ?></option>
+                        <option value="card" <?= ($sale['cash_payment_method'] ?? '') === 'card' ? 'selected' : '' ?>><?= t('common.card') ?></option>
+                    </select>
+                </div>
             </div>
 
             <div class="field">
@@ -53,16 +63,10 @@ use App\Core\View;
                 <input type="text" id="reason" name="reason" placeholder="<?= t('returns.reason_placeholder') ?>">
             </div>
 
-            <div class="field">
-                <label for="refund_method"><?= t('returns.refund_method') ?></label>
-                <select id="refund_method" name="refund_method">
-                    <option value="cash" <?= ($sale['cash_payment_method'] ?? 'cash') === 'cash' ? 'selected' : '' ?>><?= t('common.cash') ?></option>
-                    <option value="card" <?= ($sale['cash_payment_method'] ?? '') === 'card' ? 'selected' : '' ?>><?= t('common.card') ?></option>
-                </select>
-                <p class="sub" style="font-size:12.5px;color:var(--ink-secondary);margin-top:4px;"><?= t('returns.refund_hint') ?></p>
+            <div class="fm-acts">
+                <button type="submit" class="ui-btn ui-btn--accent ui-btn--lg c-warn"><?= Icon::svg('undo') ?> <?= t('returns.submit') ?></button>
+                <a href="/sales/<?= (int)$sale['id'] ?>/receipt" class="ui-btn ui-btn--ghost ui-btn--lg"><?= t('common.cancel') ?></a>
             </div>
-
-            <button type="submit" class="btn btn-primary btn-lg"><?= Icon::svg('undo') ?> <?= t('returns.submit') ?></button>
         </form>
     <?php endif; ?>
-</div>
+</section>

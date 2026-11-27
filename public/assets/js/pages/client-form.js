@@ -47,7 +47,7 @@
                     var list = items.map(function (c) {
                         return '<a href="/clients/' + Number(c.id) + '" target="_blank">' + esc(c.full_name) + ', ' + esc(c.phone1) + '</a>';
                     }).join('<br>');
-                    box.innerHTML = '<div class="alert alert-danger" style="margin-bottom:1rem;">' + esc(msgDuplicate) + '<br>' + list + '</div>';
+                    box.innerHTML = '<div class="ui-chip ui-chip--bad settings-notice fm-dup" role="status"><span>' + esc(msgDuplicate) + '<br>' + list + '</span></div>';
                 });
         }, 400);
     }
