@@ -1,64 +1,58 @@
 <?php
-use App\Core\Icon;
+use App\Core\Upload;
 use App\Core\View;
-/** @var array $returns */
+/**
+ * «Отчёты → Возвраты» (этап 7.9): возвраты за период — что, сколько, как вернули деньги, чек, клиент, кто оформил.
+ * @var array $returns
+ * @var array $period
+ */
+$base = '/reports/returns';
+require __DIR__ . '/../partials/reports_head.php';
+if (\App\Core\Privacy::masked()) { require __DIR__ . '/../partials/privacy_veil.php'; return; } // скрыто (этап 7.3)
 
-$totalValue = array_sum(array_column($returns, 'return_value'));
+$totalValue = array_sum(array_map(static fn ($r) => (float) $r['return_value'], $returns));
+$totalQty = array_sum(array_map(static fn ($r) => (int) $r['quantity'], $returns));
+$refunds = array_sum(array_map(static fn ($r) => (float) $r['refund_amount'], $returns));
+$credits = array_sum(array_map(static fn ($r) => (float) $r['debt_credit'], $returns));
+$cur = ' <em>' . View::e(t('common.currency')) . '</em>';
 ?>
-<div class="topbar">
-    <div>
-        <h1><?= t('nav.returns') ?></h1>
-        <p class="topbar-sub"><?= t('returns.subtitle') ?></p>
-    </div>
-</div>
-<?php if (\App\Core\Privacy::masked()) { require __DIR__ . '/../partials/privacy_veil.php'; return; } // скрыто (этап 7.3): списков с суммами нет в HTML ?>
+<section class="ui-kpis rp-kpis rp-kpis--3" aria-label="<?= t('nav.returns') ?>">
+    <div class="ui-kpi<?= $totalValue > 0 ? ' ui-kpi--bad' : '' ?>"><span><?= t('reports.returned_amount') ?></span><b class="money"><?= number_format($totalValue, 0, '.', ' ') . $cur ?></b>
+        <small><?= t('rp.returns_n', ['count' => count($returns), 'qty' => $totalQty]) ?></small></div>
+    <div class="ui-kpi"><span><?= t('returns.refund_short') ?></span><b class="money"><?= number_format($refunds, 0, '.', ' ') . $cur ?></b><small><?= t('rp.refund_sub') ?></small></div>
+    <div class="ui-kpi"><span><?= t('returns.debt_credit_short') ?></span><b class="money"><?= number_format($credits, 0, '.', ' ') . $cur ?></b><small><?= t('rp.credit_sub') ?></small></div>
+</section>
 
-
-<?php if ($returns): ?>
-<div class="metric-grid" style="grid-template-columns:repeat(auto-fit, minmax(190px,1fr)); max-width:420px;">
-    <div class="metric-card">
-        <div class="label"><?= Icon::svg('undo', '', 1.6) ?> <?= t('reports.returned_amount') ?></div>
-        <div class="value danger"><?= View::money($totalValue) ?></div>
-    </div>
-</div>
-<?php endif; ?>
-
-<div class="card">
+<div class="ui-card rp-list">
     <?php if (!$returns): ?>
-        <div class="empty-state">
-            <div class="empty-icon"><?= Icon::svg('undo') ?></div>
-            <p><?= t('returns.none_yet') ?></p>
-        </div>
+        <?= View::emptyState('undo', t('rp.returns_none')) ?>
     <?php else: ?>
         <div class="table-scroll">
-        <table class="data stack-sm">
+        <table class="data stack-sm rp-table">
             <thead>
-                <tr><th><?= t('common.product') ?></th><th><?= t('sales.qty') ?></th><th><?= t('common.amount') ?></th><th><?= t('returns.money') ?></th><th><?= t('sales.receipt') ?></th><th><?= t('common.client') ?></th><th><?= t('returns.reason') ?></th><th><?= t('returns.processed_by') ?></th><th><?= t('common.date') ?></th></tr>
+                <tr><th><?= t('common.product') ?></th><th class="num"><?= t('common.amount') ?></th><th><?= t('returns.money') ?></th><th><?= t('sales.receipt') ?></th><th><?= t('returns.reason') ?></th><th><?= t('common.date') ?></th></tr>
             </thead>
             <tbody>
             <?php foreach ($returns as $r): ?>
                 <tr>
                     <td>
-                        <div style="display:flex; align-items:center; gap:10px;">
+                        <span class="rp-prod">
                             <?php if (!empty($r['photo'])): ?>
-                                <img src="<?= View::e($r['photo']) ?>" alt="" style="width:34px;height:34px;border-radius:8px;object-fit:cover;flex-shrink:0;">
+                                <img class="rp-thumb" src="<?= View::e(Upload::thumbUrl($r['photo'])) ?>" alt="" loading="lazy">
                             <?php else: ?>
-                                <div style="width:34px;height:34px;border-radius:8px;background:<?= View::avatarGradient($r['model']) ?>;flex-shrink:0;"></div>
+                                <span class="rp-thumb" style="background:<?= View::avatarGradient($r['model']) ?>;" aria-hidden="true"><?= View::e(View::initials($r['model'], 2)) ?></span>
                             <?php endif; ?>
-                            <?= View::e($r['model']) ?>
-                        </div>
+                            <span class="rp-who"><b><?= View::e($r['model']) ?></b><small><?= (int) $r['quantity'] ?> <?= t('common.pcs_short') ?></small></span>
+                        </span>
                     </td>
-                    <td><?= (int)$r['quantity'] ?> <?= t('common.pcs_short') ?></td>
-                    <td><?= View::money($r['return_value']) ?></td>
-                    <td style="font-size:13px;">
-                        <?php if ((float)$r['debt_credit'] > 0): ?><div><?= t('returns.debt_credit_short') ?>: <?= View::money($r['debt_credit']) ?></div><?php endif; ?>
-                        <?php if ((float)$r['refund_amount'] > 0): ?><div><?= t('returns.refund_short') ?>: <?= View::money($r['refund_amount']) ?> (<?= $r['refund_method'] === 'card' ? t('common.card') : t('common.cash') ?>)</div><?php endif; ?>
+                    <td class="num"><b class="money"><?= View::money($r['return_value']) ?></b></td>
+                    <td>
+                        <?php if ((float) $r['debt_credit'] > 0): ?><span class="sub"><?= t('returns.debt_credit_short') ?>: <?= View::money($r['debt_credit']) ?></span><?php endif; ?>
+                        <?php if ((float) $r['refund_amount'] > 0): ?><span class="sub"><?= t('returns.refund_short') ?>: <?= View::money($r['refund_amount']) ?> (<?= $r['refund_method'] === 'card' ? t('common.card') : t('common.cash') ?>)</span><?php endif; ?>
                     </td>
-                    <td><a href="/sales/<?= (int)$r['sale_id'] ?>/receipt"><?= View::e($r['receipt_number']) ?></a></td>
-                    <td><?= View::e($r['client_name'] ?? '—') ?></td>
-                    <td style="color:var(--ink-secondary);"><?= View::e($r['reason'] ?: '—') ?></td>
-                    <td><?= View::e($r['user_name'] ?? '—') ?></td>
-                    <td style="white-space:nowrap; color:var(--ink-secondary); font-size:13px;"><?= View::e($r['created_at']) ?></td>
+                    <td><a href="/sales/<?= (int) $r['sale_id'] ?>/receipt"><?= View::e($r['receipt_number']) ?></a><span class="sub"><?= View::e($r['client_name'] ?? t('sales.no_client')) ?></span></td>
+                    <td><?= View::e($r['reason'] ?: '—') ?></td>
+                    <td><?= View::e(date('d.m.Y H:i', strtotime((string) $r['created_at']))) ?><span class="sub"><?= View::e($r['user_name'] ?? '—') ?></span></td>
                 </tr>
             <?php endforeach; ?>
             </tbody>

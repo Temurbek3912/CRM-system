@@ -183,6 +183,53 @@ final class ReportService
         return $out;
     }
 
+    /**
+     * Продано и прибыль по дням периода (этап 7.9, столбики «Продажи по дням»): та же формула, что в summary() —
+     * продажи по дате продажи минус возвраты по дате возврата. Дни без продаж — нули. Больше 62 дней — по месяцам.
+     *
+     * @return array{unit:string, bars: list<array{key:string, sold:float, profit:float}>}
+     */
+    public function salesChart(int $branchId, string $from, string $to): array
+    {
+        $range = ['b' => $branchId, 'from' => $from . ' 00:00:00', 'to' => $to . ' 23:59:59'];
+        $byDay = [];
+        $sales = $this->db->prepare(
+            'SELECT DATE(created_at) AS d, COALESCE(SUM(total_amount),0) AS sold, COALESCE(SUM(profit_amount),0) AS profit
+             FROM sales WHERE branch_id = :b AND created_at BETWEEN :from AND :to GROUP BY DATE(created_at)'
+        );
+        $sales->execute($range);
+        foreach ($sales->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $byDay[$r['d']] = ['sold' => (float) $r['sold'], 'profit' => (float) $r['profit']];
+        }
+        $returns = $this->db->prepare(
+            'SELECT DATE(r.created_at) AS d, COALESCE(SUM(r.amount),0) AS amount, COALESCE(SUM(r.profit_amount),0) AS profit
+             FROM returns r JOIN sale_items si ON si.id = r.sale_item_id JOIN sales s ON s.id = si.sale_id
+             WHERE s.branch_id = :b AND r.created_at BETWEEN :from AND :to GROUP BY DATE(r.created_at)'
+        );
+        $returns->execute($range);
+        foreach ($returns->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $byDay[$r['d']]['sold'] = ($byDay[$r['d']]['sold'] ?? 0.0) - (float) $r['amount'];
+            $byDay[$r['d']]['profit'] = ($byDay[$r['d']]['profit'] ?? 0.0) - (float) $r['profit'];
+        }
+
+        $byMonth = ReportPeriod::days($from, $to) > 62;
+        $bars = [];
+        $day = new \DateTimeImmutable($from);
+        $end = new \DateTimeImmutable($to);
+        for ($i = 0; $day <= $end && $i < 800; $i++, $day = $day->modify('+1 day')) {
+            $key = $byMonth ? $day->format('Y-m') : $day->format('Y-m-d');
+            $bars[$key] ??= ['key' => $key, 'sold' => 0.0, 'profit' => 0.0];
+            $bars[$key]['sold'] += $byDay[$day->format('Y-m-d')]['sold'] ?? 0.0;
+            $bars[$key]['profit'] += $byDay[$day->format('Y-m-d')]['profit'] ?? 0.0;
+        }
+        foreach ($bars as &$b) {
+            $b['sold'] = Amount::round($b['sold']);
+            $b['profit'] = Amount::round($b['profit']);
+        }
+        unset($b);
+        return ['unit' => $byMonth ? 'month' : 'day', 'bars' => array_values($bars)];
+    }
+
     /** @return array<string,mixed> */
     private function row(string $sql, array $params): array
     {
@@ -195,14 +242,14 @@ final class ReportService
     public function topProducts(int $branchId, string $from, string $to, int $limit = 8): array
     {
         $stmt = $this->db->prepare(
-            'SELECT p.model, SUM(si.quantity - COALESCE(rt.qty,0)) AS qty, SUM(si.line_total - COALESCE(rt.amount,0)) AS total
+            'SELECT si.product_id AS id, p.model, p.photo, SUM(si.quantity - COALESCE(rt.qty,0)) AS qty, SUM(si.line_total - COALESCE(rt.amount,0)) AS total
              FROM sale_items si
              JOIN sales s ON s.id = si.sale_id
              JOIN products p ON p.id = si.product_id
              LEFT JOIN (SELECT sale_item_id, SUM(quantity) AS qty, SUM(amount) AS amount FROM returns GROUP BY sale_item_id) rt
                     ON rt.sale_item_id = si.id
              WHERE s.branch_id = :b AND s.created_at BETWEEN :from AND :to
-             GROUP BY si.product_id, p.model
+             GROUP BY si.product_id, p.model, p.photo
              HAVING qty > 0
              ORDER BY qty DESC
              LIMIT :lim'

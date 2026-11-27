@@ -26,8 +26,29 @@ use App\Core\View;
 /** @var array $shopInfo */
 
 $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cashier' => t('role.cashier')];
+
+// Этап 7.9 (макеты 11, 12, 15): список разделов слева, на странице — один раздел (?tab=…, ссылки, без JS).
+// Раздел виден по праву (Auth::can): «только владелец» — магазин, сотрудники, телефон, копии, скрытие, о программе.
+$sections = array_filter([
+    'shop'     => Auth::can('settings.manage') ? ['set.shop', 'tag'] : null,
+    'staff'    => Auth::can('staff.manage') ? ['settings.tab_staff', 'users'] : null,
+    'printer'  => ['set.printer', 'printer'],
+    'phone'    => Auth::can('settings.manage') ? ['set.phone', 'wifi'] : null,
+    'telegram' => ['set.telegram', 'bell'],
+    'backup'   => Auth::can('backup.download') ? ['set.backup', 'shield'] : null,
+    'privacy'  => Auth::can('settings.manage') ? ['set.privacy', 'eye-off'] : null,
+    'password' => ['set.password', 'user'],
+    'system'   => Auth::can('settings.manage') ? ['set.system', 'gear'] : null,
+]);
+// Старые имена вкладок (до 7.9) по-прежнему открывают свой раздел.
+$tab = is_string($_GET['tab'] ?? null) ? $_GET['tab'] : '';
+$tab = ['profile' => 'password', 'notify' => 'telegram'][$tab] ?? $tab;
+if (!isset($sections[$tab])) {
+    // Пароль по умолчанию — сразу туда, где его меняют; иначе первый раздел.
+    $tab = !empty($_SESSION['weak_password']) ? 'password' : (string) array_key_first($sections);
+}
 ?>
-<div class="topbar"><h1><?= t('nav.settings') ?></h1></div>
+<div class="ui-ph set-ph"><h1><?= t('nav.settings') ?></h1></div>
 
 <?php // Этап 7.2: вместо жёлтых баннеров над каждой страницей — одна строка здесь (и точка на значке пользователя в шапке). ?>
 <?php if (!empty($_SESSION['weak_password'])): ?>
@@ -37,19 +58,17 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
     <p class="ui-chip ui-chip--warn settings-notice" role="note"><?= Icon::svg('alert') ?> <span><?= t('security.http_lan_owner') ?></span></p>
 <?php endif; ?>
 
-<div class="pill-toggle" id="settingsTabs" data-tabs style="margin-bottom:1.5rem;">
-    <a href="#" data-tab="profile" class="active"><?= t('settings.tab_profile') ?></a>
-    <?php if ($isOwner): ?><a href="#" data-tab="staff"><?= t('settings.tab_staff') ?></a><?php endif; ?>
-    <a href="#" data-tab="notify"><?= t('settings.tab_notify') ?></a>
-    <?php if ($isOwner): ?><a href="#" data-tab="shop"><?= t('settings.tab_shop') ?></a><?php endif; ?>
-    <?php if ($isOwner): ?><a href="#" data-tab="privacy"><?= t('settings.tab_privacy') ?></a><?php endif; ?>
-    <?php if ($isOwner): ?><a href="#" data-tab="backup"><?= t('settings.tab_backup') ?></a><?php endif; ?>
-    <a href="#" data-tab="system"><?= t('settings.tab_system') ?></a>
-</div>
-
-<div data-tab-panel="profile">
-    <div class="card" style="max-width:440px;">
-        <div class="section-title"><?= t('settings.change_password') ?></div>
+<div class="set">
+<nav class="set-nav" aria-label="<?= t('nav.settings') ?>">
+    <?php foreach ($sections as $key => [$label, $icon]): ?>
+        <a href="/settings?tab=<?= $key ?>" data-tab="<?= $key ?>"<?= $key === $tab ? ' aria-current="page"' : '' ?>><?= Icon::svg($icon) ?><span><?= t($label) ?></span></a>
+    <?php endforeach; ?>
+</nav>
+<div class="set-body">
+<?php if ($tab === 'password'): ?>
+<div class="set-pane">
+    <div class="ui-card set-card set-card--narrow">
+        <h2 class="set-h"><?= t('settings.change_password') ?></h2>
         <form method="post" action="/settings/password">
             <?= Csrf::field() ?>
             <div class="field">
@@ -64,18 +83,19 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
                 <label for="new_password_confirm"><?= t('settings.repeat_new_password') ?></label>
                 <input type="password" id="new_password_confirm" name="new_password_confirm" required minlength="<?= Auth::MIN_PASSWORD_LENGTH ?>">
             </div>
-            <button type="submit" class="btn btn-primary"><?= Icon::svg('check') ?> <?= t('settings.save_password') ?></button>
+            <button type="submit" class="ui-btn ui-btn--accent"><?= Icon::svg('check') ?> <?= t('settings.save_password') ?></button>
         </form>
     </div>
 </div>
+<?php endif; ?>
 
-<?php if ($isOwner): ?>
-<div data-tab-panel="staff" style="display:none;">
+<?php if ($tab === 'staff'): ?>
+<div class="set-pane">
     <?php require __DIR__ . '/_staff_permissions.php'; ?>
-    <div class="card">
-        <div class="section-title"><?= t('staff.all_list') ?></div>
+    <div class="ui-card set-card">
+        <h2 class="set-h"><?= t('staff.all_list') ?></h2>
         <div class="table-scroll">
-        <table class="data stack-sm" style="margin-bottom:16px;">
+        <table class="data stack-sm">
             <thead><tr><th><?= t('settings.col_name') ?></th><th><?= t('login.username') ?></th><th><?= t('settings.col_role') ?></th><th><?= t('settings.col_status') ?></th><th>Telegram</th><th></th></tr></thead>
             <tbody>
             <?php foreach ($users as $u): ?>
@@ -85,29 +105,29 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
                     <td><?= $roleLabels[$u['role']] ?? View::e($u['role']) ?></td>
                     <td>
                         <?php if ((int)$u['is_active']): ?>
-                            <span class="badge success"><?= t('settings.status_active') ?></span>
+                            <span class="ui-chip ui-chip--sm ui-chip--ok"><?= t('settings.status_active') ?></span>
                         <?php else: ?>
-                            <span class="badge danger"><?= t('settings.status_disabled') ?></span>
+                            <span class="ui-chip ui-chip--sm ui-chip--bad"><?= t('settings.status_disabled') ?></span>
                         <?php endif; ?>
                         <?php if (!empty($u['needs_password'])): ?>
-                            <span class="badge danger" title="<?= View::e(t('restore.no_password_hint')) ?>"><?= t('restore.no_password_badge') ?></span>
+                            <span class="ui-chip ui-chip--sm ui-chip--bad" title="<?= View::e(t('restore.no_password_hint')) ?>"><?= t('restore.no_password_badge') ?></span>
                         <?php endif; ?>
                     </td>
                     <td>
                         <?php if (!empty($u['telegram_chat_id'])): ?>
-                            <span class="badge success"><?= t('settings.telegram_linked') ?></span>
+                            <span class="ui-chip ui-chip--sm ui-chip--ok"><?= t('settings.telegram_linked') ?></span>
                         <?php else: ?>
-                            <span style="color:var(--ink-secondary); font-size:13px;">—</span>
+                            <span class="rp-muted">—</span>
                         <?php endif; ?>
                     </td>
-                    <td style="white-space:nowrap;">
-                        <form method="post" action="/settings/users/<?= (int)$u['id'] ?>/toggle" style="display:inline;">
+                    <td class="set-acts">
+                        <form method="post" action="/settings/users/<?= (int)$u['id'] ?>/toggle" class="inline-form">
                             <?= Csrf::field() ?>
-                            <button type="submit" class="btn btn-ghost" style="padding:4px 10px; font-size:12px;">
+                            <button type="submit" class="ui-btn ui-btn--sm">
                                 <?= (int)$u['is_active'] ? t('settings.disable') : t('settings.enable') ?>
                             </button>
                         </form>
-                        <button type="button" class="btn btn-ghost" style="padding:4px 10px; font-size:12px;"
+                        <button type="button" class="ui-btn ui-btn--sm"
                                 data-reset-password="<?= (int)$u['id'] ?>" data-name="<?= View::e($u['full_name']) ?>">
                             <?= t('settings.reset_password') ?>
                         </button>
@@ -118,14 +138,14 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
         </table>
         </div>
 
-        <div class="section-title" id="addEmployee" style="font-size:14px; margin-top:1.5rem;"><?= t('settings.add_employee') ?></div>
-        <form method="post" action="/settings/users" style="max-width:420px;">
+        <h2 class="set-h"><?= t('settings.add_employee') ?></h2>
+        <form method="post" action="/settings/users" class="set-narrow">
             <?= Csrf::field() ?>
             <div class="field">
                 <label for="full_name"><?= t('settings.col_name') ?></label>
                 <input type="text" id="full_name" name="full_name" required>
             </div>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+            <div class="set-2">
                 <div class="field">
                     <label for="username"><?= t('settings.login_for_entry') ?></label>
                     <input type="text" id="username" name="username" placeholder="<?= t('settings.login_placeholder') ?>" required pattern="[a-zA-Z0-9_.]{3,50}">
@@ -146,26 +166,27 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
                 <label for="password"><?= t('login.password') ?></label>
                 <input type="password" id="password" name="password" required minlength="<?= Auth::MIN_PASSWORD_LENGTH ?>">
             </div>
-            <button type="submit" class="btn btn-primary"><?= Icon::svg('user-plus') ?> <?= t('settings.add_employee_submit') ?></button>
+            <button type="submit" class="ui-btn ui-btn--accent"><?= Icon::svg('user-plus') ?> <?= t('settings.add_employee_submit') ?></button>
         </form>
     </div>
 </div>
 <?php endif; ?>
 
-<div data-tab-panel="notify" style="display:none;">
-    <div style="display:grid; grid-template-columns:1fr 1fr; gap:1.5rem; align-items:start;">
+<?php if ($tab === 'telegram'): ?>
+<div class="set-pane">
+    <div class="set-grid">
         <div>
         <?php if ($isOwner): ?>
-        <div class="card">
-            <div class="section-title"><?= t('settings.client_bot_title') ?> <?= Icon::svg('bell', '', 1.6) ?></div>
-            <p style="font-size:13px; color:var(--ink-secondary);">
+        <div class="ui-card set-card">
+            <h2 class="set-h"><?= t('settings.client_bot_title') ?> <?= Icon::svg('bell', '', 1.6) ?></h2>
+            <p class="rp-muted">
                 <?= t('settings.client_bot_desc') ?>
             </p>
 
             <?php if ($clientBotToken): ?>
-                <p style="font-size:14px;"><span class="badge success"><?= t('settings.connected') ?></span> — <?= t('settings.linked_clients_count') ?>: <strong><?= $linkedClients ?></strong></p>
+                <p><span class="ui-chip ui-chip--sm ui-chip--ok"><?= t('settings.connected') ?></span> — <?= t('settings.linked_clients_count') ?>: <strong><?= $linkedClients ?></strong></p>
             <?php else: ?>
-                <ol style="font-size:13px; color:var(--ink-secondary); padding-left:18px;">
+                <ol class="set-steps">
                     <li><?= t('settings.bot_step1') ?></li>
                     <li><?= t('settings.bot_step2_client') ?></li>
                     <li><?= t('settings.bot_step3') ?></li>
@@ -182,25 +203,25 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
                     <label for="client_bot_user"><?= t('settings.bot_username') ?></label>
                     <input type="text" id="client_bot_user" name="telegram_bot_username" value="<?= View::e($clientBotUser) ?>" placeholder="MyShopClientBot">
                 </div>
-                <button type="submit" class="btn btn-primary"><?= t('common.save') ?></button>
+                <button type="submit" class="ui-btn ui-btn--accent"><?= t('common.save') ?></button>
             </form>
 
             <?php if ($clientBotToken): ?>
-                <form method="post" action="/settings/telegram/client/check" style="margin-top:10px;">
+                <form method="post" action="/settings/telegram/client/check" class="set-gap">
                     <?= Csrf::field() ?>
-                    <button type="submit" class="btn btn-ghost"><?= t('settings.check_new_connections') ?></button>
+                    <button type="submit" class="ui-btn"><?= t('settings.check_new_connections') ?></button>
                 </form>
             <?php endif; ?>
         </div>
 
-        <div class="card">
-            <div class="section-title"><?= t('settings.staff_bot_title') ?> <?= Icon::svg('bell', '', 1.6) ?></div>
-            <p style="font-size:13px; color:var(--ink-secondary);">
+        <div class="ui-card set-card">
+            <h2 class="set-h"><?= t('settings.staff_bot_title') ?> <?= Icon::svg('bell', '', 1.6) ?></h2>
+            <p class="rp-muted">
                 <?= t('settings.staff_bot_desc') ?>
             </p>
 
             <?php if (!$staffBotToken): ?>
-                <ol style="font-size:13px; color:var(--ink-secondary); padding-left:18px;">
+                <ol class="set-steps">
                     <li><?= t('settings.bot_step1_staff') ?></li>
                     <li><?= t('settings.bot_step2_staff') ?></li>
                     <li><?= t('settings.bot_step3') ?></li>
@@ -226,7 +247,7 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
                     </select>
                     <p class="field-hint"><?= t('settings.staff_bot_lang_hint') ?></p>
                 </div>
-                <button type="submit" class="btn btn-primary"><?= t('common.save') ?></button>
+                <button type="submit" class="ui-btn ui-btn--accent"><?= t('common.save') ?></button>
             </form>
         </div>
         <?php endif; ?>
@@ -234,16 +255,16 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
 
         <div>
         <?php if ($staffBotToken ?? false): ?>
-        <div class="card">
-            <div class="section-title"><?= t('settings.my_notifications') ?></div>
+        <div class="ui-card set-card">
+            <h2 class="set-h"><?= t('settings.my_notifications') ?></h2>
             <?php if ($myTelegramLinked): ?>
-                <p style="font-size:14px;"><span class="badge success"><?= t('settings.connected') ?></span> — <?= t('settings.debt_messages_will_arrive') ?></p>
+                <p><span class="ui-chip ui-chip--sm ui-chip--ok"><?= t('settings.connected') ?></span> — <?= t('settings.debt_messages_will_arrive') ?></p>
                 <form method="post" action="/settings/telegram/staff/reset" data-confirm="<?= View::e(t('settings.tg_reset_confirm')) ?>">
                     <?= Csrf::field() ?>
-                    <button type="submit" class="btn btn-ghost btn-sm"><?= Icon::svg('swap') ?> <?= t('settings.tg_reset') ?></button>
+                    <button type="submit" class="ui-btn ui-btn--sm"><?= Icon::svg('swap') ?> <?= t('settings.tg_reset') ?></button>
                 </form>
             <?php elseif ($myTelegramLinkUrl): ?>
-                <p style="font-size:13px; color:var(--ink-secondary); margin-bottom:8px;">
+                <p class="rp-muted">
                     <?= t('settings.scan_or_follow_link') ?>
                 </p>
                 <div id="staffQrBox" data-qr="<?= View::e($myTelegramLinkUrl) ?>" data-qr-size="140" style="margin-bottom:8px;"></div>
@@ -252,13 +273,13 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
                 </a>
                 <script src="/assets/js/qr-render.js"></script>
                 <?php /* QR рисует assets/js/app.js по data-qr. */ ?>
-                <form method="post" action="/settings/telegram/staff/check" style="margin-top:10px;">
+                <form method="post" action="/settings/telegram/staff/check" class="set-gap">
                     <?= Csrf::field() ?>
-                    <button type="submit" class="btn btn-ghost"><?= t('settings.i_followed_link') ?></button>
+                    <button type="submit" class="ui-btn"><?= t('settings.i_followed_link') ?></button>
                 </form>
             <?php endif; ?>
 
-            <form method="post" action="/settings/telegram/staff/language" style="margin-top:14px;">
+            <form method="post" action="/settings/telegram/staff/language" class="set-gap">
                 <?= Csrf::field() ?>
                 <div class="field">
                     <label for="my_bot_lang"><?= t('settings.my_bot_lang_label') ?></label>
@@ -270,11 +291,11 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
                     </select>
                     <p class="field-hint"><?= t('settings.my_bot_lang_hint') ?></p>
                 </div>
-                <button type="submit" class="btn btn-ghost"><?= t('common.save') ?></button>
+                <button type="submit" class="ui-btn"><?= t('common.save') ?></button>
             </form>
         </div>
         <?php elseif (!$isOwner): ?>
-        <div class="card empty-state">
+        <div class="ui-card set-card empty-state">
             <div class="empty-icon"><?= Icon::svg('bell') ?></div>
             <p><?= t('settings.owner_not_connected_bot') ?></p>
         </div>
@@ -282,21 +303,22 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
         </div>
     </div>
 </div>
+<?php endif; ?>
 
-<?php if ($isOwner): ?>
-<div data-tab-panel="backup" style="display:none;">
-    <div style="display:grid; grid-template-columns:1fr 1fr; gap:1.5rem; align-items:start;">
-        <div class="card">
-            <div class="section-title"><?= t('settings.db_backup_title') ?> <?= Icon::svg('cloud', '', 1.6) ?></div>
-            <p style="font-size:13px; color:var(--ink-secondary);">
+<?php if ($tab === 'backup'): ?>
+<div class="set-pane">
+    <div class="set-grid">
+        <div class="ui-card set-card">
+            <h2 class="set-h"><?= t('settings.db_backup_title') ?> <?= Icon::svg('cloud', '', 1.6) ?></h2>
+            <p class="rp-muted">
                 <?= t('settings.db_backup_desc') ?>
             </p>
-            <a href="/settings/backup.sql" class="btn btn-ghost"><?= Icon::svg('cloud') ?> <?= t('settings.download_backup') ?></a>
+            <a href="/settings/backup.sql" class="ui-btn"><?= Icon::svg('cloud') ?> <?= t('settings.download_backup') ?></a>
         </div>
 
-        <div class="card" style="grid-column:1 / -1;">
-            <div class="section-title"><?= t('restore.title') ?></div>
-            <p style="font-size:13px; color:var(--ink-secondary);"><?= t('restore.desc') ?></p>
+        <div class="ui-card set-card set-wide">
+            <h2 class="set-h"><?= t('restore.title') ?></h2>
+            <p class="rp-muted"><?= t('restore.desc') ?></p>
 
             <?php if (!empty($restoreReport)): ?>
                 <div class="alert alert-success" role="status" style="display:block;">
@@ -312,7 +334,7 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
                 </div>
             <?php endif; ?>
 
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:1.5rem;">
+            <div class="set-grid">
                 <form method="post" action="/settings/restore" enctype="multipart/form-data" data-confirm="<?= View::e(t('restore.confirm_js')) ?>">
                     <?= Csrf::field() ?>
                     <div class="field">
@@ -324,18 +346,18 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
                         <input type="password" id="restore_password" name="password" required autocomplete="current-password">
                     </div>
                     <div class="field">
-                        <label style="display:flex; gap:8px; align-items:flex-start; font-weight:400;">
+                        <label class="set-check">
                             <input type="checkbox" name="confirm_replace" value="1" required>
                             <span><?= t('restore.confirm_label') ?></span>
                         </label>
                     </div>
-                    <button type="submit" class="btn btn-danger-ghost"><?= t('restore.submit') ?></button>
+                    <button type="submit" class="ui-btn ui-btn--danger"><?= t('restore.submit') ?></button>
                 </form>
 
                 <div>
-                    <p style="font-size:13px; color:var(--ink-secondary);"><?= t('restore.rollback_desc') ?></p>
+                    <p class="rp-muted"><?= t('restore.rollback_desc') ?></p>
                     <?php if ($safetyCopyAt): ?>
-                        <p style="font-size:14px;"><?= t('restore.safety_copy_at', ['date' => View::e($safetyCopyAt)]) ?></p>
+                        <p><?= t('restore.safety_copy_at', ['date' => View::e($safetyCopyAt)]) ?></p>
                         <form method="post" action="/settings/restore/rollback" data-confirm="<?= View::e(t('restore.rollback_confirm_js')) ?>">
                             <?= Csrf::field() ?>
                             <div class="field">
@@ -343,29 +365,29 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
                                 <input type="password" id="rollback_password" name="password" required autocomplete="current-password">
                             </div>
                             <div class="field">
-                                <label style="display:flex; gap:8px; align-items:flex-start; font-weight:400;">
+                                <label class="set-check">
                                     <input type="checkbox" name="confirm_replace" value="1" required>
                                     <span><?= t('restore.confirm_label') ?></span>
                                 </label>
                             </div>
-                            <button type="submit" class="btn btn-ghost"><?= Icon::svg('undo') ?> <?= t('restore.rollback_submit') ?></button>
+                            <button type="submit" class="ui-btn"><?= Icon::svg('undo') ?> <?= t('restore.rollback_submit') ?></button>
                         </form>
                     <?php else: ?>
-                        <p style="font-size:13px; color:var(--ink-secondary);"><?= t('restore.no_safety_copy') ?></p>
+                        <p class="rp-muted"><?= t('restore.no_safety_copy') ?></p>
                     <?php endif; ?>
                 </div>
             </div>
         </div>
 
-        <div class="card">
-            <div class="section-title"><?= t('settings.cloud_backup_title') ?></div>
-            <p style="font-size:13px; color:var(--ink-secondary);">
+        <div class="ui-card set-card">
+            <h2 class="set-h"><?= t('settings.cloud_backup_title') ?></h2>
+            <p class="rp-muted">
                 <?= t('settings.cloud_backup_desc') ?>
             </p>
 
             <?php if ($cloudBackupLastAt): ?>
-                <p style="font-size:14px;">
-                    <span class="badge success"><?= t('settings.configured') ?></span>
+                <p>
+                    <span class="ui-chip ui-chip--sm ui-chip--ok"><?= t('settings.configured') ?></span>
                     <?= t('settings.last_backup') ?>: <?= View::e($cloudBackupLastAt) ?>
                 </p>
             <?php endif; ?>
@@ -381,13 +403,13 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
                         <?= t('settings.cloud_folder_hint') ?>
                     </p>
                 </div>
-                <button type="submit" class="btn btn-primary"><?= t('common.save') ?></button>
+                <button type="submit" class="ui-btn ui-btn--accent"><?= t('common.save') ?></button>
             </form>
 
             <?php if ($cloudBackupFolder): ?>
-                <form method="post" action="/settings/backup-cloud/run" style="margin-top:10px;">
+                <form method="post" action="/settings/backup-cloud/run" class="set-gap">
                     <?= Csrf::field() ?>
-                    <button type="submit" class="btn btn-ghost"><?= t('settings.backup_now') ?></button>
+                    <button type="submit" class="ui-btn"><?= t('settings.backup_now') ?></button>
                 </form>
             <?php endif; ?>
         </div>
@@ -395,11 +417,11 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
 </div>
 <?php endif; ?>
 
-<?php if ($isOwner): ?>
-<div data-tab-panel="shop" style="display:none;">
-    <form method="post" action="/settings/shop" class="card settings-shop" enctype="multipart/form-data">
+<?php if ($tab === 'shop'): ?>
+<div class="set-pane">
+    <form method="post" action="/settings/shop" class="ui-card set-card settings-shop" enctype="multipart/form-data">
         <?= Csrf::field() ?>
-        <div class="section-title"><?= t('settings.brand_title') ?></div>
+        <h2 class="set-h"><?= t('settings.brand_title') ?></h2>
         <p class="field-hint"><?= t('settings.brand_hint') ?></p>
         <div class="brand-setting">
             <img src="<?= View::e(\App\Core\Brand::logoUrl()) ?>" alt="" class="brand-preview">
@@ -408,15 +430,15 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
                 <input type="file" id="shop_logo" name="shop_logo" accept="image/png,image/jpeg,image/webp,image/gif">
                 <p class="field-hint"><?= t('settings.brand_logo_hint') ?></p>
                 <?php if (\App\Core\Brand::customLogo() !== null): ?>
-                    <label style="display:flex; gap:6px; align-items:center; font-weight:400;"><input type="checkbox" name="shop_logo_remove" value="1"> <?= t('settings.brand_logo_remove') ?></label>
+                    <label class="set-check"><input type="checkbox" name="shop_logo_remove" value="1"> <?= t('settings.brand_logo_remove') ?></label>
                 <?php endif; ?>
             </div>
         </div>
-        <div class="section-title" style="margin-top:1rem;"><?= t('settings.shop_contacts') ?></div>
+        <h2 class="set-h"><?= t('settings.shop_contacts') ?></h2>
         <p class="field-hint"><?= t('settings.shop_contacts_hint') ?></p>
         <?php foreach (\App\Core\ShopInfo::FIELDS as $key => $labelKey): ?>
             <?php if ($key === 'shop_legal_name'): ?>
-                <div class="section-title" style="margin-top:1rem;"><?= t('settings.shop_requisites') ?></div>
+                <h2 class="set-h"><?= t('settings.shop_requisites') ?></h2>
                 <p class="field-hint"><?= t('settings.shop_requisites_hint') ?></p>
             <?php endif; ?>
             <div class="field">
@@ -424,7 +446,7 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
                 <input type="text" id="<?= $key ?>" name="<?= $key ?>" maxlength="255" value="<?= View::e($key === 'shop_name' ? (string) \App\Core\Settings::get('shop_name', '') : $shopInfo[$key]) ?>"<?= $key === 'shop_name' ? ' placeholder="' . View::e($shopInfo['shop_name']) . '"' : '' ?>>
             </div>
         <?php endforeach; ?>
-        <div class="section-title" style="margin-top:1rem;"><?= t('settings.regional_title') ?></div>
+        <h2 class="set-h"><?= t('settings.regional_title') ?></h2>
         <p class="field-hint"><?= t('settings.regional_hint') ?></p>
         <div class="field">
             <label for="currency_label"><?= t('settings.currency_label') ?></label>
@@ -440,7 +462,7 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
             </select>
             <p class="field-hint"><?= t('settings.timezone_hint') ?></p>
         </div>
-        <div class="section-title" style="margin-top:1rem;"><?= t('settings.contract_text') ?></div>
+        <h2 class="set-h"><?= t('settings.contract_text') ?></h2>
         <p class="field-hint"><?= View::e(t('settings.contract_text_hint', ['items' => '{items}', 'schedule' => '{schedule}'])) ?></p>
         <details class="contract-placeholders">
             <summary><?= t('settings.contract_placeholders') ?></summary>
@@ -461,24 +483,32 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
                 </details>
             </div>
         <?php endforeach; ?>
-        <div class="section-title" style="margin-top:1rem;"><?= t('settings.shop_credit') ?></div>
+        <h2 class="set-h"><?= t('settings.shop_credit') ?></h2>
         <div class="field">
             <label for="creditLimitDefault"><?= t('rating.default_limit') ?></label>
             <input type="text" inputmode="decimal" data-money id="creditLimitDefault" name="credit_limit_default" value="<?= View::e(View::moneyInput($creditLimitDefault, true)) ?>">
             <p class="field-hint"><?= t('rating.default_limit_hint') ?></p>
         </div>
         <p class="field-hint"><?= t('rating.explain') ?></p>
-        <button type="submit" class="btn btn-primary"><?= Icon::svg('check') ?> <?= t('common.save') ?></button>
+        <button type="submit" class="ui-btn ui-btn--accent"><?= Icon::svg('check') ?> <?= t('common.save') ?></button>
     </form>
 </div>
 <?php endif; ?>
 
-<?php if ($isOwner): ?>
+<?php if ($tab === 'printer'): ?>
+<?php require __DIR__ . '/_printer.php'; ?>
+<?php endif; ?>
+
+<?php if ($tab === 'phone'): ?>
+<?php require __DIR__ . '/_phone.php'; ?>
+<?php endif; ?>
+
+<?php if ($tab === 'privacy'): ?>
 <?php // «Скрытие сумм» (этап 7.3). Что главная открывается скрытой — не настройка: выключателя нет (решение владельца). ?>
-<div data-tab-panel="privacy" style="display:none;">
-    <form method="post" action="/settings/privacy" class="card settings-privacy">
+<div class="set-pane">
+    <form method="post" action="/settings/privacy" class="ui-card set-card settings-privacy">
         <?= Csrf::field() ?>
-        <div class="section-title"><?= Icon::svg('eye-off') ?> <?= t('settings.privacy_title') ?></div>
+        <h2 class="set-h"><?= Icon::svg('eye-off') ?> <?= t('settings.privacy_title') ?></h2>
         <p class="field-hint"><?= t('settings.privacy_hint') ?></p>
         <fieldset class="field">
             <legend><?= t('settings.privacy_autohide') ?></legend>
@@ -492,34 +522,35 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
         </fieldset>
         <label class="privacy-pin-opt"><input type="checkbox" name="require_pin" value="1"<?= $privacyPin ? ' checked' : '' ?>>
             <span><b><?= t('settings.privacy_pin') ?></b><small><?= t('settings.privacy_pin_hint') ?></small></span></label>
-        <button type="submit" class="btn btn-primary"><?= Icon::svg('check') ?> <?= t('common.save') ?></button>
+        <button type="submit" class="ui-btn ui-btn--accent"><?= Icon::svg('check') ?> <?= t('common.save') ?></button>
     </form>
 </div>
 <?php endif; ?>
 
-<div data-tab-panel="system" style="display:none;">
-    <div style="display:grid; grid-template-columns:1fr 1fr; gap:1.5rem; align-items:start;">
-        <div class="card">
-            <div class="section-title"><?= t('settings.system_health') ?></div>
-            <p style="font-size:13px; color:var(--ink-secondary);">
+<?php if ($tab === 'system'): ?>
+<div class="set-pane">
+    <div class="set-grid">
+        <div class="ui-card set-card">
+            <h2 class="set-h"><?= t('settings.system_health') ?></h2>
+            <p class="rp-muted">
                 <?= t('settings.system_health_desc') ?>
             </p>
 
-            <table class="data" style="margin-bottom:14px;">
+            <table class="data">
                 <tbody>
-                    <tr><td style="color:var(--ink-secondary);"><?= t('settings.data_size') ?></td><td><strong><?= View::e($healthDataSize ?? '—') ?></strong></td></tr>
-                    <tr><td style="color:var(--ink-secondary);"><?= t('settings.php_version') ?></td><td><?= View::e($healthPhpVersion) ?></td></tr>
-                    <tr><td style="color:var(--ink-secondary);"><?= t('settings.telegram_send_method') ?></td><td><?= $healthCurl ? t('settings.curl_reliable') : t('settings.fallback_method') ?></td></tr>
-                    <tr><td style="color:var(--ink-secondary);"><?= t('settings.bot_worker') ?></td><td><?= $botWorkerAlive ? '<span class="badge success">' . t('settings.bot_worker_on') . '</span>' : '<span class="badge warning">' . t('settings.bot_worker_off') . '</span>' ?></td></tr>
+                    <tr><td class="rp-muted"><?= t('settings.data_size') ?></td><td><strong><?= View::e($healthDataSize ?? '—') ?></strong></td></tr>
+                    <tr><td class="rp-muted"><?= t('settings.php_version') ?></td><td><?= View::e($healthPhpVersion) ?></td></tr>
+                    <tr><td class="rp-muted"><?= t('settings.telegram_send_method') ?></td><td><?= $healthCurl ? t('settings.curl_reliable') : t('settings.fallback_method') ?></td></tr>
+                    <tr><td class="rp-muted"><?= t('settings.bot_worker') ?></td><td><?= $botWorkerAlive ? '<span class="ui-chip ui-chip--sm ui-chip--ok">' . t('settings.bot_worker_on') . '</span>' : '<span class="ui-chip ui-chip--sm ui-chip--warn">' . t('settings.bot_worker_off') . '</span>' ?></td></tr>
                 </tbody>
             </table>
 
-            <p style="font-size:12px; color:var(--ink-secondary); margin-bottom:6px;">
+            <p class="rp-muted">
                 <?= t('settings.data_size_explainer') ?>
             </p>
 
             <?php if (!$healthLog): ?>
-                <p style="font-size:13px; color:var(--ink-secondary);"><?= t('settings.no_errors') ?></p>
+                <p class="rp-muted"><?= t('settings.no_errors') ?></p>
             <?php else: ?>
                 <details>
                     <summary style="cursor:pointer; font-size:13px; color:var(--ink-secondary);">
@@ -535,20 +566,23 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
         </div>
 
         <?php if (Auth::can('activity.view')): ?>
-        <div class="card">
-            <div class="section-title"><?= t('settings.activity_log') ?></div>
-            <p style="font-size:13px; color:var(--ink-secondary);"><?= t('activity.card_desc') ?></p>
-            <a href="/settings/activity" class="btn btn-ghost"><?= Icon::svg('receipt') ?> <?= t('activity.open') ?></a>
+        <div class="ui-card set-card">
+            <h2 class="set-h"><?= t('settings.activity_log') ?></h2>
+            <p class="rp-muted"><?= t('activity.card_desc') ?></p>
+            <a href="/settings/activity" class="ui-btn"><?= Icon::svg('receipt') ?> <?= t('activity.open') ?></a>
         </div>
         <?php endif; ?>
     </div>
 </div>
+<?php endif; ?>
+</div><?php // .set-body ?>
+</div><?php // .set ?>
 
 <div class="modal-backdrop" id="resetPwdModal" style="display:none;">
     <div class="modal-box">
         <button type="button" class="modal-close" aria-label="<?= t('common.close') ?>"><?= Icon::svg('x') ?></button>
         <h3 id="resetPwdTitle"><?= t('settings.new_password_title') ?></h3>
-        <form method="post" id="resetPwdForm" style="text-align:left;">
+        <form method="post" id="resetPwdForm" class="set-left">
             <?= Csrf::field() ?>
             <div class="field">
                 <label for="reset_new_password"><?= t('settings.new_password') ?></label>
@@ -558,7 +592,7 @@ $roleLabels = ['owner' => t('role.owner'), 'manager' => t('role.manager'), 'cash
                 <label for="reset_new_password_confirm"><?= t('settings.repeat_password') ?></label>
                 <input type="password" id="reset_new_password_confirm" name="new_password_confirm" required minlength="<?= Auth::MIN_PASSWORD_LENGTH ?>" autocomplete="new-password">
             </div>
-            <button type="submit" class="btn btn-primary btn-block"><?= Icon::svg('check') ?> <?= t('settings.save_password') ?></button>
+            <button type="submit" class="ui-btn ui-btn--accent ui-btn--block"><?= Icon::svg('check') ?> <?= t('settings.save_password') ?></button>
         </form>
     </div>
 </div>

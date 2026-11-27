@@ -5,48 +5,40 @@ namespace App\Controllers;
 use App\Core\Auth;
 use App\Core\Database;
 use App\Core\View;
+use App\Services\ReportPeriod;
 use App\Services\ReportService;
 
 class ReportController
 {
+    /**
+     * «Отчёты → Товары и клиенты» (этап 7.9): что продаётся, кто покупает, сравнение с прошлым периодом.
+     * «Касса за день» переехала на вкладку «Деньги» — старый адрес /reports?day=… ведёт туда же.
+     */
     public function index(): void
     {
         Auth::requirePermission('reports.view');
-        \App\Core\Privacy::zone();   // режим скрытности (этап 7.3)
-        [$from, $to] = $this->resolveRange();
-        $branchId = Auth::branchId();
-        $db = Database::connection();
-
-        $summary = $this->loadSummary($db, $branchId, $from, $to);
-
-        // Сравнение с предыдущим периодом ТОЙ ЖЕ длины — чтобы можно было
-        // сравнить день с днём, месяц с месяцем, год с годом и т.д.: какой
-        // диапазон дат ни выбери, автоматически считается такой же по длине
-        // период непосредственно перед ним.
-        [$prevFrom, $prevTo] = $this->previousPeriod($from, $to);
-        $prevSummary = $this->loadSummary($db, $branchId, $prevFrom, $prevTo);
-
-        // Касса за день (этап 3): по умолчанию сегодня, ?day=ГГГГ-ММ-ДД — другой день.
-        $day = (string) ($_GET['day'] ?? date('Y-m-d'));
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) || strtotime($day) === false) {
-            $day = date('Y-m-d');
+        if (isset($_GET['day'])) {
+            header('Location: /reports/income?' . http_build_query(array_intersect_key($_GET, array_flip(['from', 'to', 'day']))) . '#cash-day', true, 302);
+            exit;
         }
-        $reports = new ReportService($db);
+        \App\Core\Privacy::zone();   // режим скрытности (этап 7.3)
+        $period = ReportPeriod::resolve($_GET);
+        $branchId = (int) Auth::branchId();
+        $reports = new ReportService(Database::connection());
+
+        // Сравнение с предыдущим периодом ТОЙ ЖЕ длины — какой диапазон ни выбери, считается такой же по длине
+        // период непосредственно перед ним.
+        [$prevFrom, $prevTo] = ReportPeriod::previous($period['from'], $period['to']);
 
         View::render('reports/index', [
-            'day'          => $day,
-            'dayCash'      => $reports->cashBreakdown($branchId, $day, $day),
-            'dayMoves'     => $reports->cashMovements($branchId, $day),
-            'cashChart'    => $reports->cashByDay($branchId, $from, $to),
-            'from'         => $from,
-            'to'           => $to,
-            'summary'      => $summary,
+            'period'       => $period,
+            'summary'      => $reports->summary($branchId, $period['from'], $period['to']),
             'prevFrom'     => $prevFrom,
             'prevTo'       => $prevTo,
-            'prevSummary'  => $prevSummary,
-            'paymentSplit' => $this->loadPaymentMethodBreakdown($db, $branchId, $from, $to),
-            'topProducts'  => $reports->topProducts($branchId, $from, $to),
-            'topClients'   => $reports->topClients($branchId, $from, $to),
+            'prevSummary'  => $reports->summary($branchId, $prevFrom, $prevTo),
+            'paymentSplit' => $reports->cashBreakdown($branchId, $period['from'], $period['to']),
+            'topProducts'  => $reports->topProducts($branchId, $period['from'], $period['to'], 20),
+            'topClients'   => $reports->topClients($branchId, $period['from'], $period['to'], 20),
         ]);
     }
 
@@ -59,7 +51,9 @@ class ReportController
             header('Location: /reports');
             exit;
         }
-        [$from, $to] = $this->resolveRange();
+        $period = ReportPeriod::resolve($_GET);
+        $from = $period['from'];
+        $to = $period['to'];
         $branchId = Auth::branchId();
         $db = Database::connection();
 
@@ -106,51 +100,5 @@ class ReportController
         }
         fclose($out);
         exit;
-    }
-
-    /** Читает диапазон дат из GET (?from=&to=), по умолчанию — текущий календарный месяц. */
-    private function resolveRange(): array
-    {
-        $from = $_GET['from'] ?? date('Y-m-01');
-        $to   = $_GET['to'] ?? date('Y-m-d');
-
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $from)) {
-            $from = date('Y-m-01');
-        }
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $to)) {
-            $to = date('Y-m-d');
-        }
-        if ($from > $to) {
-            [$from, $to] = [$to, $from];
-        }
-
-        return [$from, $to];
-    }
-
-    private function loadSummary(\PDO $db, int $branchId, string $from, string $to): array
-    {
-        return (new ReportService($db))->summary($branchId, $from, $to);
-    }
-
-    /** Период той же длины, что и [$from, $to], но непосредственно перед ним. */
-    private function previousPeriod(string $from, string $to): array
-    {
-        $fromDate = new \DateTimeImmutable($from);
-        $toDate = new \DateTimeImmutable($to);
-        $days = $toDate->diff($fromDate)->days + 1;
-
-        $prevTo = $fromDate->modify('-1 day');
-        $prevFrom = $prevTo->modify('-' . ($days - 1) . ' days');
-
-        return [$prevFrom->format('Y-m-d'), $prevTo->format('Y-m-d')];
-    }
-
-    /**
-     * Сверка кассы за период — по журналу денег (cash_movements): сколько пришло и сколько выдано
-     * наличными и картой (продажи, первые взносы, платежи по долгу, возвраты денег клиентам).
-     */
-    private function loadPaymentMethodBreakdown(\PDO $db, int $branchId, string $from, string $to): array
-    {
-        return (new ReportService($db))->cashBreakdown($branchId, $from, $to);
     }
 }

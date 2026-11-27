@@ -533,20 +533,47 @@ try {
     ok('«Склад» 7.7 без ошибок JavaScript', jsErrors.length === before77, jsErrors.slice(before77).join(' | '));
   }
 
-  console.log('== «Доходы»: переключение периода графика');
+  console.log('== «Отчёты» (7.9): период, 4 цифры, столбики, «Чеки», «Возвраты», «Товары и клиенты»');
   await page.goto(`${BASE}/reports/income`);
-  const chartResp = page.waitForResponse((r) => r.url().includes('/dashboard/chart-data?period=year'));
-  await page.click('button[data-period=year]');
-  const cr = await chartResp;
-  const data = await cr.json();
-  ok('период «год»: данные графика пришли', cr.ok() && data && typeof data === 'object');
+  if ((await amounts()) === 'hidden') { await f8(); }
+  ok('«Деньги»: 4 цифры, «Месяц» выбран, есть «Печать» и «Excel»', (await page.locator('.rp-kpis .ui-kpi').count()) === 4
+    && (await page.locator('.rp-seg a[aria-current=page]').innerText()).trim() === 'Месяц'
+    && await page.locator('.rp-ph [data-print]').isVisible() && await page.locator('.rp-ph a[href^="/reports/export.csv"]').isVisible());
+  await Promise.all([page.waitForURL(/from=\d{4}-01-01/), page.locator('.rp-seg a').nth(3).click()]);
+  const barsN = await page.locator('.rp-bar').count();
+  ok(`«Год»: столбики по месяцам (${barsN}), «Как платили», «Лучше всего продаётся»`, barsN >= 1 && barsN <= 12
+    && (await page.locator('#rpChartH').innerText()).includes('месяц') && (await page.locator('.rp-split i').count()) >= 1
+    && (await page.locator('.rp-rows li').count()) >= 1);
+  const yearQuery = new URL(page.url()).search;
+  await page.locator('.rp-custom > summary').click();
+  await page.fill('#rpFrom', '2025-01-01');
+  await Promise.all([page.waitForURL(/from=2025-01-01/), page.locator('.rp-custom__form button[type=submit]').click()]);
+  ok('«Свой период»: даты в адресе, кнопка подсвечена', await page.locator('.rp-custom.is-on').count() === 1);
+  await page.goto(`${BASE}/reports/sales${yearQuery}`);
+  const firstReceipt = (await page.locator('.rp-table tbody tr td:first-child b').first().innerText()).trim();
+  await page.fill('.rp-filters input[name=q]', firstReceipt);
+  await Promise.all([page.waitForURL(/q=/), page.press('.rp-filters input[name=q]', 'Enter')]);
+  ok(`«Чеки»: поиск «${firstReceipt}» находит чек, есть «Чек» (печать заново)`, (await page.locator('.rp-table tbody tr').count()) >= 1
+    && ((await page.locator('.rp-table tbody tr').first().innerText()) || '').includes(firstReceipt)
+    && (await page.locator('.rp-table tbody tr').first().locator('a[href$="/receipt"]').count()) >= 1);
+  await page.goto(`${BASE}/reports/returns?from=2025-01-01`);
+  ok('«Возвраты»: 3 цифры и список за период', (await page.locator('.rp-kpis .ui-kpi').count()) === 3 && (await page.locator('.rp-table tbody tr').count()) >= 1);
+  await page.goto(`${BASE}/reports${yearQuery}`);
+  ok('«Товары и клиенты»: оба списка и сравнение', (await page.locator('.rp-rows').count()) === 2 && (await page.locator('.rp-table').count()) === 1);
+  const old = await page.goto(`${BASE}/reports?day=2026-01-05`);
+  ok('старый адрес «Касса за день» /reports?day= → «Деньги»', old?.status() === 200 && /\/reports\/income\?.*day=2026-01-05/.test(page.url())
+    && (await page.inputValue('#cashDay')) === '2026-01-05');
 
-  console.log('== Настройки: вкладки');
+  console.log('== Настройки (7.9): разделы слева, один раздел на странице');
   await page.goto(`${BASE}/settings`);
-  await page.click('a[data-tab=shop]');
-  ok('вкладка «Магазин» открывается, есть загрузка логотипа', await page.locator('#shop_logo').isVisible());
-  await page.click('a[data-tab=system]');
-  ok('вкладка «Система» открывается', await page.locator('[data-tab-panel=system]').isVisible());
+  ok('9 разделов слева у владельца', (await page.locator('.set-nav a').count()) === 9);
+  await Promise.all([page.waitForURL(/tab=shop/), page.click('.set-nav a[data-tab=shop]')]);
+  ok('«Магазин и логотип» открывается, есть загрузка логотипа, других разделов в HTML нет',
+    await page.locator('#shop_logo').isVisible() && (await page.locator('.set-pane').count()) === 1 && (await page.locator('#current_password').count()) === 0);
+  await Promise.all([page.waitForURL(/tab=system/), page.click('.set-nav a[data-tab=system]')]);
+  ok('«О программе» открывается', (await page.locator('.set-nav a[aria-current=page]').getAttribute('data-tab')) === 'system');
+  await page.goto(`${BASE}/settings?tab=notify`);
+  ok('старое имя вкладки ?tab=notify → «Telegram»', (await page.locator('.set-nav a[aria-current=page]').getAttribute('data-tab')) === 'telegram');
 
   console.log('== Тема: светлая по умолчанию, «луна» в шапке, печать светлая (7.1, 7.2)');
   const bodyBg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);

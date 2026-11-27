@@ -20,23 +20,46 @@ use App\Services\Stock;
 
 class SaleController
 {
+    /**
+     * «Отчёты → Чеки» (этап 7.9): чеки за период; поиск по номеру чека, клиенту или товару (?q=) — по всем чекам,
+     * без учёта периода, чтобы найти и старый чек. Напечатать заново и оформить возврат — со строки.
+     */
     public function index(): void
     {
         Auth::requireLogin();
         \App\Core\Privacy::zone();   // режим скрытности (этап 7.3)
         $db = Database::connection();
+        $period = \App\Services\ReportPeriod::resolve($_GET);
+        $q = trim((string) ($_GET['q'] ?? ''));
+        if (mb_strlen($q) > 100) {
+            $q = mb_substr($q, 0, 100);
+        }
 
+        $where = 's.branch_id = :b';
+        $params = ['b' => Auth::branchId()];
+        if ($q !== '') {
+            $like = '%' . addcslashes($q, '%_\\') . '%';
+            $where .= ' AND (s.receipt_number LIKE :q1 OR c.full_name LIKE :q2 OR c.phone1 LIKE :q3
+                        OR EXISTS (SELECT 1 FROM sale_items si JOIN products p ON p.id = si.product_id
+                                   WHERE si.sale_id = s.id AND (p.model LIKE :q4 OR p.barcode LIKE :q5)))';
+            $params += ['q1' => $like, 'q2' => $like, 'q3' => $like, 'q4' => $like, 'q5' => $like];
+        } else {
+            $where .= ' AND s.created_at BETWEEN :from AND :to';
+            $params += ['from' => $period['from'] . ' 00:00:00', 'to' => $period['to'] . ' 23:59:59'];
+        }
         $stmt = $db->prepare(
-            'SELECT s.*, c.full_name AS client_name
+            "SELECT s.id, s.receipt_number, s.created_at, s.sale_type, s.cash_payment_method, s.total_amount, s.status,
+                    c.id AS client_id, c.full_name AS client_name, u.full_name AS user_name
              FROM sales s
              LEFT JOIN clients c ON c.id = s.client_id
-             WHERE s.branch_id = :b
-             ORDER BY s.created_at DESC
-             LIMIT 100'
+             LEFT JOIN users u ON u.id = s.user_id
+             WHERE $where
+             ORDER BY s.created_at DESC, s.id DESC
+             LIMIT 200"
         );
-        $stmt->execute(['b' => Auth::branchId()]);
+        $stmt->execute($params);
 
-        View::render('sales/index', ['sales' => $stmt->fetchAll()]);
+        View::render('sales/index', ['sales' => $stmt->fetchAll(), 'period' => $period, 'q' => $q]);
     }
 
     public function create(): void

@@ -560,6 +560,22 @@ $sep = $reports->summary(1, '2026-09-01', '2026-09-01');
 $oct = $reports->summary(1, '2026-10-01', '2026-10-31');
 check('01.09: выручка 300 000 (возврат октября его не трогает)', same($sep['revenue'], 300000), $sep);
 check('октябрь: продажа 50 000 − возвраты 250 000 = −200 000', same($oct['revenue'], -200000), $oct);
+// Этап 7.9: столбики «Продажи по дням/месяцам» — та же формула, что summary(): сумма столбиков = «Продано» и «Прибыль».
+$autumn = $reports->summary(1, '2026-09-01', '2026-10-31');
+$dayChart = $reports->salesChart(1, '2026-09-01', '2026-10-31');
+$monthChart = $reports->salesChart(1, '2026-01-01', '2026-12-31');
+$sum = fn(array $c, string $k) => array_sum(array_column($c['bars'], $k));
+check('7.9: по дням — 61 столбик, сумма = выручка и прибыль периода', $dayChart['unit'] === 'day' && count($dayChart['bars']) === 61
+    && same($sum($dayChart, 'sold'), $autumn['revenue']) && same($sum($dayChart, 'profit'), $autumn['profit']), [$autumn, $sum($dayChart, 'sold')]);
+check('7.9: год — 12 столбиков по месяцам, сентябрь +300 000, октябрь −200 000', $monthChart['unit'] === 'month' && count($monthChart['bars']) === 12
+    && same($monthChart['bars'][8]['sold'], $sep['revenue'] + (float) $reports->summary(1, '2026-09-02', '2026-09-30')['revenue'])
+    && same($monthChart['bars'][9]['sold'], -200000), $monthChart['bars']);
+[$pf, $pt] = App\Services\ReportPeriod::previous('2026-11-01', '2026-11-26');
+check('7.9: прошлый период той же длины (01–26.11 → 06–31.10)', $pf === '2026-10-06' && $pt === '2026-10-31', [$pf, $pt]);
+$rp = App\Services\ReportPeriod::resolve(['from' => '2026-11-10', 'to' => '2026-11-01']);
+$bad = App\Services\ReportPeriod::resolve(['from' => 'x', 'to' => ['y']]);
+check('7.9: период — перепутанные даты меняются местами, мусор → текущий месяц',
+    $rp['from'] === '2026-11-01' && $rp['to'] === '2026-11-10' && $rp['key'] === 'custom' && $bad['key'] === 'month', [$rp, $bad]);
 $sched = $debts->schedules([2])[2] ?? [];
 check('старый план: график 30 000 × 3, уплаченное гасит первые платежи', array_map(fn($r) => [(float) $r['amount_due'], (float) $r['amount_paid']], $sched) === [[30000.0, 30000.0], [30000.0, 10000.0], [30000.0, 0.0]], $sched);
 $debts->refreshStatuses();

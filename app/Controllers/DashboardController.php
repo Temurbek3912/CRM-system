@@ -14,6 +14,8 @@ use PDO;
 use App\Services\DebtService;
 use App\Services\NotificationService;
 use App\Services\OverviewService;
+use App\Services\ReportPeriod;
+use App\Services\ReportService;
 
 class DashboardController
 {
@@ -197,26 +199,46 @@ class DashboardController
     }
 
     /** "Доходы" — то, что раньше было главным экраном: выручка, долги, график, должники, остатки. */
+    /**
+     * «Отчёты → Деньги» (этап 7.9, макет 13): период, 4 цифры со сравнением с прошлым периодом, столбики по дням,
+     * «как платили», «лучше всего продаётся» и касса за день. Все цифры — из ReportService, новой логики нет.
+     */
     public function overview(): void
     {
         Auth::requirePermission('reports.view');
         \App\Core\Privacy::zone();   // режим скрытности (этап 7.3)
-        $overview = new OverviewService(Database::connection());
         DebtMaintenance::refreshOverdueStatuses();
-        $branchId = Auth::branchId();
+        $branchId = (int) Auth::branchId();
+        $db = Database::connection();
+        $reports = new ReportService($db);
+        $period = ReportPeriod::resolve($_GET);
+        [$prevFrom, $prevTo] = ReportPeriod::previous($period['from'], $period['to']);
 
         // Локальная запись на диск, не сеть — можно спокойно синхронно,
         // сама решает раз в сутки ли пора (см. CloudBackup::autoRunIfDue).
         CloudBackup::autoRunIfDue();
 
+        // Касса за день (этап 3): по умолчанию сегодня, ?day=ГГГГ-ММ-ДД — другой день.
+        $day = (string) ($_GET['day'] ?? date('Y-m-d'));
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) || strtotime($day) === false) {
+            $day = date('Y-m-d');
+        }
+
         View::render('dashboard/overview', [
-            'kpi'              => $overview->kpi($branchId),
-            'chart'            => $overview->chart($branchId, 'week'),
-            'topDebtors'       => $overview->topDebtors($branchId),
-            'lowStock'         => $overview->lowStock($branchId),
-            'telegramReady'    => TelegramNotifier::isConfigured(TelegramNotifier::CLIENT)
-                                   || TelegramNotifier::isConfigured(TelegramNotifier::STAFF),
-            'backupBanner'     => $this->backupBannerState(),
+            'period'        => $period,
+            'prevFrom'      => $prevFrom,
+            'prevTo'        => $prevTo,
+            'summary'       => $reports->summary($branchId, $period['from'], $period['to']),
+            'prevSummary'   => $reports->summary($branchId, $prevFrom, $prevTo),
+            'money'         => $reports->cashBreakdown($branchId, $period['from'], $period['to']),
+            'chart'         => $reports->salesChart($branchId, $period['from'], $period['to']),
+            'topProducts'   => $reports->topProducts($branchId, $period['from'], $period['to'], 5),
+            'day'           => $day,
+            'dayCash'       => $reports->cashBreakdown($branchId, $day, $day),
+            'dayMoves'      => $reports->cashMovements($branchId, $day),
+            'telegramReady' => TelegramNotifier::isConfigured(TelegramNotifier::CLIENT)
+                               || TelegramNotifier::isConfigured(TelegramNotifier::STAFF),
+            'backupBanner'  => Auth::can('backup.download') ? $this->backupBannerState() : null,
         ]);
     }
 

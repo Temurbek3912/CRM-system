@@ -853,6 +853,39 @@ docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -e "DELETE FROM stock_m
   && [ "$(qsql0 "SELECT COALESCE(GROUP_CONCAT(product_id, ':', qty ORDER BY product_id), '') FROM product_stock")" = "$WH77" ] \
   && ok "тестовый товар и перемещения убраны; остатки демо по местам как были" || bad "после 7.7 остались следы"
 
+echo "== Этап 7.9: касса, отчёты, настройки в новом стиле"
+show_amounts "$JAR"
+Y="$(date +%Y)"
+page="$(curl -s -b "$JAR" "$BASE/reports/income?from=$Y-01-01&to=$(date +%F)")"
+[ "$(grep -o 'class="ui-kpi' <<<"$page" | wc -l)" -ge 4 ] && grep -q 'class="rp-bars"' <<<"$page" && grep -q 'rp-split' <<<"$page" \
+  && grep -q 'href="/reports/export.csv?from=' <<<"$page" && ok "«Деньги» за год: 4 цифры, столбики, «Как платили», Excel" || bad "«Деньги» за год не в новом виде"
+for p in /reports/income /reports /reports/sales /reports/returns; do
+  grep -q 'class="ui-seg rp-seg' <<<"$(curl -s -b "$JAR" "$BASE$p")" && ok "$p: период Сегодня / Неделя / Месяц / Год" || bad "$p: нет переключателя периода"
+done
+res=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" "$BASE/reports?day=$Y-01-05")
+[ "$res" = "302 $BASE/reports/income?day=$Y-01-05#cash-day" ] && ok "старый /reports?day= → «Деньги», касса за день" || bad "/reports?day= → $res"
+RC="$(qsql0 "SELECT receipt_number FROM sales ORDER BY id LIMIT 1")"
+grep -q ">$RC</b>" <<<"$(curl -s -b "$JAR" "$BASE/reports/sales?q=$RC")" && ok "«Чеки»: поиск по номеру $RC (по всем дням)" || bad "«Чеки»: не нашёл $RC"
+grep -q 'class="cs-' <<<"$(curl -s -b "$JAR" "$BASE/cash")" && ok "«Касса» в новом виде" || bad "«Касса» в старом виде"
+for tab in shop staff printer phone telegram backup privacy password system; do
+  page="$(curl -s -b "$JAR" "$BASE/settings?tab=$tab")"
+  [ "$(grep -o 'class="set-pane' <<<"$page" | wc -l)" = "1" ] && grep -q "data-tab=\"$tab\" aria-current=\"page\"" <<<"$page" \
+    && ok "Настройки → $tab: один раздел, отмечен слева" || bad "Настройки → $tab не открылся"
+done
+grep -q 'action="/settings/password"' <<<"$(curl -s -b "$JAR" "$BASE/settings?tab=profile")" && ok "старое ?tab=profile → «Мой пароль»" || bad "?tab=profile не открыл пароль"
+code="$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -g "$BASE/settings?tab[]=x")"
+[ "$code" = "200" ] && ok "?tab[]=… не ломает страницу" || bad "?tab[]= → $code"
+CJAR="$(mktemp)"
+CTOKEN="$(curl -s -b "$CJAR" -c "$CJAR" "$BASE/login" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')"
+curl -s -o /dev/null -b "$CJAR" -c "$CJAR" --data-urlencode "_csrf=$CTOKEN" --data-urlencode "username=$CASH_LOGIN" --data-urlencode "password=$CASH_PASS" "$BASE/login"
+page="$(curl -s -b "$CJAR" "$BASE/settings")"
+tabs="$(grep -o 'data-tab="[a-z]*"' <<<"$page" | tr '\n' ' ')"
+[ "$tabs" = 'data-tab="printer" data-tab="telegram" data-tab="password" ' ] && ok "кассиру видны 3 раздела настроек (без магазина, сотрудников, копий, системы)" || bad "разделы кассира: $tabs"
+page="$(curl -s -b "$CJAR" "$BASE/settings?tab=system")"
+grep -q 'data-tab="system"\|healthDataSize\|settings/activity' <<<"$page" && bad "кассир открыл «О программе»" || ok "кассир: ?tab=system → свой раздел, системы нет"
+grep -q 'export.csv' <<<"$(curl -s -b "$CJAR" "$BASE/reports/sales")" && bad "кассиру видна кнопка Excel" || ok "кассиру нет кнопки Excel (нет reports.view)"
+rm -f "$CJAR"
+
 echo "== Уборка: тестовая продажа и смена не остаются в базе"
 # Иначе каждый прогон оставлял в демо-базе чек, возврат и закрытую смену (этап 5.6). QARZ_SMOKE_KEEP=1 — оставить.
 if [ "${QARZ_SMOKE_KEEP:-0}" = "1" ]; then

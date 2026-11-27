@@ -17,19 +17,15 @@ $pageUrl = function (int $page) use ($filters): string {
     return '/settings/activity' . ($q ? '?' . http_build_query($q) : '');
 };
 ?>
-<div class="topbar">
-    <div>
-        <h1><?= t('activity.title') ?></h1>
-        <p class="topbar-sub"><?= t('activity.subtitle') ?></p>
-    </div>
-    <div class="topbar-actions">
-        <a href="/settings?tab=system" class="btn btn-ghost"><?= Icon::svg('chevron-left') ?> <?= t('nav.settings') ?></a>
-    </div>
+<div class="ui-ph set-ph">
+    <h1><?= t('activity.title') ?></h1>
+    <a href="/settings?tab=system" class="ui-btn"><?= Icon::svg('chevron-left') ?> <?= t('nav.settings') ?></a>
+    <p><?= t('activity.subtitle') ?></p>
 </div>
 
-<div class="card">
-    <form method="get" action="/settings/activity" style="display:flex; align-items:flex-end; gap:12px; flex-wrap:wrap;">
-        <div class="field" style="margin-bottom:0;">
+<div class="ui-card act-card">
+    <form method="get" action="/settings/activity" class="act-filter">
+        <div class="field">
             <label for="f_branch"><?= t('activity.branch') ?></label>
             <select id="f_branch" name="branch">
                 <option value=""><?= t('activity.all') ?></option>
@@ -38,7 +34,7 @@ $pageUrl = function (int $page) use ($filters): string {
                 <?php endforeach; ?>
             </select>
         </div>
-        <div class="field" style="margin-bottom:0;">
+        <div class="field">
             <label for="f_user"><?= t('settings.who') ?></label>
             <select id="f_user" name="user">
                 <option value=""><?= t('activity.all') ?></option>
@@ -47,7 +43,7 @@ $pageUrl = function (int $page) use ($filters): string {
                 <?php endforeach; ?>
             </select>
         </div>
-        <div class="field" style="margin-bottom:0;">
+        <div class="field">
             <label for="f_action"><?= t('settings.action') ?></label>
             <select id="f_action" name="action">
                 <option value=""><?= t('activity.all') ?></option>
@@ -56,28 +52,28 @@ $pageUrl = function (int $page) use ($filters): string {
                 <?php endforeach; ?>
             </select>
         </div>
-        <div class="field" style="margin-bottom:0;">
+        <div class="field">
             <label for="f_from"><?= t('reports.from_date') ?></label>
             <input type="date" id="f_from" name="from" value="<?= View::e($filters['from']) ?>">
         </div>
-        <div class="field" style="margin-bottom:0;">
+        <div class="field">
             <label for="f_to"><?= t('reports.to_date') ?></label>
             <input type="date" id="f_to" name="to" value="<?= View::e($filters['to']) ?>">
         </div>
-        <button type="submit" class="btn btn-primary"><?= t('reports.show') ?></button>
-        <a href="/settings/activity" class="btn btn-ghost"><?= t('activity.reset') ?></a>
+        <button type="submit" class="ui-btn ui-btn--accent"><?= t('reports.show') ?></button>
+        <a href="/settings/activity" class="ui-btn"><?= t('activity.reset') ?></a>
     </form>
 </div>
 
-<div class="card">
-    <p style="font-size:13px; color:var(--ink-secondary); margin-bottom:10px;">
+<div class="ui-card act-card">
+    <p class="rp-muted">
         <?= t('activity.found', ['n' => (int) $result['total']]) ?>
     </p>
     <?php if (!$result['rows']): ?>
-        <p style="color:var(--ink-secondary); font-size:14px;"><?= t('settings.empty_log') ?></p>
+        <p class="rp-muted"><?= t('settings.empty_log') ?></p>
     <?php else: ?>
         <div class="table-scroll">
-        <table class="data stack-sm">
+        <table class="data stack-sm rp-table">
             <thead><tr>
                 <th><?= t('settings.when') ?></th><th><?= t('settings.who') ?></th><th><?= t('activity.branch') ?></th>
                 <th><?= t('settings.action') ?></th><th><?= t('activity.object') ?></th><th><?= t('activity.details') ?></th><th>IP</th>
@@ -85,13 +81,13 @@ $pageUrl = function (int $page) use ($filters): string {
             <tbody>
             <?php foreach ($result['rows'] as $r): ?>
                 <tr>
-                    <td style="white-space:nowrap; font-size:13px;"><?= View::e($r['created_at']) ?></td>
+                    <td class="act-when"><?= View::e($r['created_at']) ?></td>
                     <td><?= View::e($r['full_name'] ?? t('settings.system')) ?></td>
                     <td><?= View::e($r['branch_name'] ?? '—') ?></td>
                     <td><?= View::e(ActivityLogService::actionLabel((string) $r['action'])) ?></td>
-                    <td style="font-size:13px;"><?= View::e((string) $r['entity_type']) ?><?= $r['entity_id'] !== null ? ' #' . (int) $r['entity_id'] : '' ?></td>
-                    <td style="font-size:13px; color:var(--ink-secondary); word-break:break-word;"><?= View::e((string) $r['details']) ?></td>
-                    <td style="font-size:12px; color:var(--ink-secondary);"><?= View::e((string) $r['ip_address']) ?></td>
+                    <td><?= View::e((string) $r['entity_type']) ?><?= $r['entity_id'] !== null ? ' #' . (int) $r['entity_id'] : '' ?></td>
+                    <td class="act-details"><?= View::e((string) $r['details']) ?></td>
+                    <td class="rp-muted"><?= View::e((string) $r['ip_address']) ?></td>
                 </tr>
             <?php endforeach; ?>
             </tbody>
@@ -99,13 +95,13 @@ $pageUrl = function (int $page) use ($filters): string {
         </div>
 
         <?php if ($result['pages'] > 1): ?>
-            <nav aria-label="<?= t('activity.pages') ?>" style="display:flex; gap:8px; align-items:center; margin-top:14px; flex-wrap:wrap;">
+            <nav aria-label="<?= t('activity.pages') ?>" class="act-pages">
                 <?php if ($result['page'] > 1): ?>
-                    <a class="btn btn-ghost" href="<?= View::e($pageUrl($result['page'] - 1)) ?>" rel="prev"><?= Icon::svg('chevron-left') ?> <?= t('activity.prev') ?></a>
+                    <a class="ui-btn" href="<?= View::e($pageUrl($result['page'] - 1)) ?>" rel="prev"><?= Icon::svg('chevron-left') ?> <?= t('activity.prev') ?></a>
                 <?php endif; ?>
-                <span style="font-size:13px; color:var(--ink-secondary);"><?= t('activity.page_of', ['page' => (int) $result['page'], 'pages' => (int) $result['pages']]) ?></span>
+                <span class="rp-muted"><?= t('activity.page_of', ['page' => (int) $result['page'], 'pages' => (int) $result['pages']]) ?></span>
                 <?php if ($result['page'] < $result['pages']): ?>
-                    <a class="btn btn-ghost" href="<?= View::e($pageUrl($result['page'] + 1)) ?>" rel="next"><?= t('activity.next') ?></a>
+                    <a class="ui-btn" href="<?= View::e($pageUrl($result['page'] + 1)) ?>" rel="next"><?= t('activity.next') ?></a>
                 <?php endif; ?>
             </nav>
         <?php endif; ?>

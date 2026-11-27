@@ -21,6 +21,7 @@ class ReturnController
         Auth::requirePermission('returns.manage');
         \App\Core\Privacy::zone();   // режим скрытности (этап 7.3)
         $db = Database::connection();
+        $period = \App\Services\ReportPeriod::resolve($_GET);   // «Отчёты → Возвраты» за период (этап 7.9)
 
         $rows = $db->prepare(
             "SELECT r.id, r.quantity, r.reason, r.created_at,
@@ -35,13 +36,13 @@ class ReturnController
              JOIN sales s ON s.id = si.sale_id
              LEFT JOIN clients c ON c.id = s.client_id
              LEFT JOIN users u ON u.id = r.user_id
-             WHERE s.branch_id = :b
+             WHERE s.branch_id = :b AND r.created_at BETWEEN :from AND :to
              ORDER BY r.created_at DESC
              LIMIT 300"
         );
-        $rows->execute(['b' => Auth::branchId()]);
+        $rows->execute(['b' => Auth::branchId(), 'from' => $period['from'] . ' 00:00:00', 'to' => $period['to'] . ' 23:59:59']);
 
-        View::render('returns/index', ['returns' => $rows->fetchAll()]);
+        View::render('returns/index', ['returns' => $rows->fetchAll(), 'period' => $period]);
     }
 
     /** Форма возврата — показывает чек с уже проданными и уже возвращёнными количествами. */
