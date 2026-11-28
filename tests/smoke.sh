@@ -31,8 +31,8 @@ show_amounts "$JAR"
 
 echo "== Страницы"
 for p in /dashboard /reports/income "/dashboard/chart-data?period=month" /clients /clients/1 /clients/create /clients/1/edit \
-         /products "/products?new=1" "/products?view=grid&sort=price&stock=low&cat=1" /products/1/edit /products/receive "/products/receive?add=1" "/products/receive/search?q=a" /products/1/barcode "/products/search?q=a" \
-         /products/categories /products/stock "/products/stock?show=all" /barcodes "/barcodes?q=a" /reports/sales /sales/create /sales/1/receipt /sales/1/return /reports/returns \
+         /products "/products?new=1" "/products?view=grid&sort=price&stock=low&cat=1" /products/1/edit /products/receive "/products/receive?add=1" "/products/receive/search?q=a" "/products/search?q=a" \
+         /products/categories /products/stock "/products/stock?show=all" /barcodes "/barcodes?pick=1,4,5&n=2" "/barcodes?receipt=999999" "/barcodes/print?p%5B1%5D=2&p%5B4%5D=1" /reports/sales /sales/create /sales/1/receipt /sales/1/return /reports/returns \
          /clients/debts "/clients/debts?status=overdue" "/clients/debts?status=paid" /reports "/reports/export.csv" /settings "/clients/search?q=a" /settings/activity \
          "/settings/activity?action=login&page=2" "/settings?tab=backup" /cash "/settings?tab=shop" /debts/mass "/debts/mass?group=week" /broadcast /dev/ui; do
   body="$(curl -s -b "$JAR" -c "$JAR" -w '\n%{http_code}' "$BASE$p")"
@@ -47,7 +47,8 @@ done
 
 echo "== Старые адреса ведут в новые места (этап 7.2)"
 for pair in "/debts?status=overdue|/clients/debts?status=overdue" "/dashboard/overview|/reports/income" "/sales|/reports/sales" \
-            "/returns|/reports/returns" "/categories|/products/categories" "/products/create|/products?new=1" "/products/1/receive|/products/receive?add=1"; do
+            "/returns|/reports/returns" "/categories|/products/categories" "/products/create|/products?new=1" "/products/1/receive|/products/receive?add=1" \
+            "/products/1/barcode|/barcodes?pick=1" "/products/4/barcode?copies=3|/barcodes?pick=4&n=3"; do
   from="${pair%%|*}"; to="${pair#*|}"
   res=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" "$BASE$from")
   [ "$res" = "302 $BASE$to" ] && ok "$from → $to" || bad "$from → $res (ожидалось 302 $to)"
@@ -130,7 +131,8 @@ grep -q "action=\"/settings/users/$CASH_ID/permissions\"" <<<"$page" && [ "$(gre
 grep -q 'staff-ownonly' <<<"$page" && ok "подпись «Только владелец, нельзя выдать»" || bad "нет подписи «только владелец»"
 # право | метод | адрес. С правом — не 403 (страница 200, у POST — 302/404 без изменений), без права — 403.
 for row in "sales.create|GET|/sales/create" "returns.manage|GET|/reports/returns" "products.receive|GET|/products/receive" \
-           "products.manage|GET|/products/categories" "labels.print|GET|/barcodes" "clients.create|GET|/clients/create" \
+           "products.manage|GET|/products/categories" "labels.print|GET|/barcodes" "labels.print|GET|/barcodes/print?p%5B1%5D=1" "labels.print|POST|/barcodes/settings" \
+           "products.manage|POST|/barcodes/generate" "clients.create|GET|/clients/create" \
            "products.receive|GET|/products/receive/search?q=a" "products.receive|POST|/products/receive" "products.manage|POST|/categories/quick" \
            "products.manage|POST|/categories/999999/update" "products.manage|POST|/products" \
            "reports.view|GET|/reports" "debts.mass_remind|GET|/debts/mass" "clients.broadcast|GET|/broadcast" \
@@ -556,7 +558,7 @@ loc=$(MSYS2_ARG_CONV_EXCL="redirect=" curl -s -o /dev/null -w '%{http_code} %{re
 case "$loc" in 302*"/clients") ok "тёмная выбрана → обратно на /clients";; *) bad "смена темы: $loc";; esac
 [ "$(qsql "SELECT theme FROM users WHERE username='$USER_LOGIN'")" = "dark" ] && ok "выбор сохранён в users.theme" || bad "users.theme не dark"
 case "$(html_theme /dashboard)" in *'data-theme="dark"'*) ok "страницы программы — тёмные";; *) bad "нет data-theme=dark на главной";; esac
-for p in /sales/1/receipt /products/1/barcode; do
+for p in /sales/1/receipt "/barcodes/print?p%5B1%5D=1"; do
   case "$(html_theme "$p")" in *data-theme*) bad "печатная $p стала тёмной";; *) ok "печатная $p — светлая";; esac
 done
 case "$(curl -s "$BASE/login" | grep -o '<html[^>]*>' | head -1)" in *data-theme*) bad "вход не светлый";; *) ok "страница входа — светлая";; esac
@@ -784,9 +786,10 @@ res=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" --data-urlen
   --data-urlencode "items[0][id]=$SP1" --data-urlencode "items[0][qty]=2" --data-urlencode "items[1][id]=999999" --data-urlencode "items[1][qty]=1" "$BASE/products/receive")
 [ "$(qsql0 "SELECT qty_in_stock FROM products WHERE id=$SP1")" = "$N1" ] && [ "$(qsql0 "SELECT COUNT(*) FROM stock_receipts WHERE id > $RC")" = "0" ] \
   && ok "приход с чужим/несуществующим товаром не проводится целиком (откат)" || bad "приход с чужим товаром частично проведён"
-grep -q "Smoke supplier" <<<"$page" && grep -q "/products/receive/$RC/labels" <<<"$page" && ok "«Последние приходы»: поставщик и наклейки на приход" || bad "нет последних приходов"
-lbl="$(curl -s -b "$JAR" "$BASE/products/receive/$RC/labels")"
-grep -q "$TAG" <<<"$lbl" && grep -q '"copies":4' <<<"$lbl" && ok "наклейки на приход: на каждый товар — сколько пришло" || bad "наклейки на приход"
+grep -q "Smoke supplier" <<<"$page" && grep -q "/barcodes?receipt=$RC" <<<"$page" && ok "«Последние приходы»: поставщик и наклейки на приход" || bad "нет последних приходов"
+[ "$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" "$BASE/products/receive/$RC/labels")" = "$BASE/barcodes?receipt=$RC" ] && ok "старый адрес наклеек прихода → «Штрихкоды»" || bad "старые наклейки прихода не ведут в «Штрихкоды»"
+lbl="$(curl -s -b "$JAR" "$BASE/barcodes?receipt=$RC")"
+grep -q "$TAG" <<<"$lbl" && grep -q "\"preset\":{[^}]*\"$SP2\":4" <<<"$lbl" && ok "наклейки на приход: товары прихода отмечены, по сколько пришло" || bad "наклейки на приход"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/products/receive/999999/labels")" = "404" ] && ok "наклейки чужого/нет прихода — 404" || bad "наклейки несуществующего прихода"
 # Уборка: тестовые товары, категории, приход, файлы фото, журнал; счётчики номеров — как были.
 for f in "$SPHOTO" "$CPHOTO"; do
@@ -865,8 +868,9 @@ code=$(MSYS2_ARG_CONV_EXCL="redirect=" curl -s -o /dev/null -w '%{http_code} %{r
   --data-urlencode "redirect=/products" "$BASE/products/$SP7/move")
 [ "$(place)" = "7/0" ] && [ "$code" = "302 $BASE/products" ] && ok "старое POST /products/{id}/move: всё со склада в магазин ($code)" || bad "старое перемещение: $(place) $code"
 B2="$(qsql0 "SELECT MAX(batch_id) FROM stock_moves")"
-lbl="$(curl -s -b "$JAR" "$BASE/products/stock/$B2/labels")"
-grep -q '"copies":7' <<<"$lbl" && ok "наклейки на перемещённое: 7 шт." || bad "наклейки на перемещение"
+[ "$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" "$BASE/products/stock/$B2/labels")" = "$BASE/barcodes?move=$B2" ] && ok "старый адрес наклеек перемещения → «Штрихкоды»" || bad "наклейки перемещения не ведут в «Штрихкоды»"
+lbl="$(curl -s -b "$JAR" "$BASE/barcodes?move=$B2")"
+grep -q "\"preset\":{\"$SP7\":7}" <<<"$lbl" && ok "наклейки на перемещённое: 7 шт." || bad "наклейки на перемещение"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/products/stock/999999/labels")" = "404" ] && ok "наклейки несуществующего перемещения — 404" || bad "наклейки чужого перемещения"
 jr="$(qsql0 "SELECT GROUP_CONCAT(CONCAT(from_loc, '>', to_loc, ':', qty) ORDER BY id) FROM stock_moves WHERE id > $MV77")"
 [ "$jr" = "shop>warehouse:3,warehouse>shop:3,shop>warehouse:5,warehouse>shop:7" ] && ok "журнал перемещений: $jr" || bad "журнал перемещений: $jr"
@@ -912,6 +916,63 @@ page="$(curl -s -b "$CJAR" "$BASE/settings?tab=system")"
 grep -q 'data-tab="system"\|healthDataSize\|settings/activity' <<<"$page" && bad "кассир открыл «О программе»" || ok "кассир: ?tab=system → свой раздел, системы нет"
 grep -q 'export.csv' <<<"$(curl -s -b "$CJAR" "$BASE/reports/sales")" && bad "кассиру видна кнопка Excel" || ok "кассиру нет кнопки Excel (нет reports.view)"
 rm -f "$CJAR"
+
+echo "== Этап 7.11: «Штрихкоды» — массовая печать наклеек"
+# Цикл прав выше сохранял настройки наклейки (POST /barcodes/settings) — начинаем с настроек по умолчанию.
+qsql0 "DELETE FROM app_settings WHERE setting_key IN ('label_size','label_fields')"
+LOG711="$(qsql0 "SELECT COALESCE(MAX(id), 0) FROM activity_log")"
+P711="$(qsql0 "SELECT COALESCE(MAX(id), 0) FROM products")"
+lbl="$(curl -s -g -b "$JAR" "$BASE/barcodes/print?p[1]=2&p[4]=2&p[5]=2")"
+[ "$(grep -o 'class="lbl"' <<<"$lbl" | wc -l)" = "6" ] && ok "печать 3 товаров × 2 наклейки — 6 наклеек" || bad "печать 3×2: $(grep -o 'class="lbl"' <<<"$lbl" | wc -l) наклеек"
+c1="$(qsql0 "SELECT barcode FROM products WHERE id=1")"
+[ "$(grep -o "data-code=\"$c1\"" <<<"$lbl" | wc -l)" = "2" ] && ok "у наклейки код товара (data-code)" || bad "нет кода товара на наклейке"
+grep -q '@page { size: 50mm 30mm; margin: 0; }' <<<"$lbl" && grep -q -- '--l-bars\|--l-name:5.4mm' <<<"$lbl" && ok "по умолчанию 50 × 30: @page по размеру наклейки, название 5,4 мм" || bad "нет @page 50×30"
+grep -q 'id="lblSheet"[^>]*data-auto-print' <<<"$lbl" && bad "без go=1 печать сама не должна открываться" || ok "без go=1 окно печати не открывается само"
+grep -q 'data-auto-print' <<<"$(curl -s -g -b "$JAR" "$BASE/barcodes/print?p[1]=1&go=1")" && ok "go=1 (кнопка «Печать» экрана) — окно печати само" || bad "go=1 не включает печать"
+lbl="$(curl -s -g -b "$JAR" "$BASE/barcodes/print?p[1]=1&size=58x40&f[]=name&f[]=price")"
+grep -q '@page { size: 58mm 40mm; margin: 0; }' <<<"$lbl" && grep -q 'class="lbl-sheet f-name f-price"' <<<"$lbl" && grep -q -- '--l-head:0mm' <<<"$lbl" \
+  && ok "58 × 40 без логотипа: своя @page, шапка 0 мм" || bad "58×40 / поля не применились"
+lbl="$(curl -s -g -b "$JAR" "$BASE/barcodes/print?p[1]=1&size=99x99&f[]=evil")"
+grep -q '@page { size: 50mm 30mm' <<<"$lbl" && grep -q 'class="lbl-sheet" ' <<<"$lbl" && ok "чужой размер → 50 × 30, неизвестные поля отброшены" || bad "size/f не проверяются"
+lbl="$(curl -s -g -b "$JAR" "$BASE/barcodes/print?p[1]=450&p[4]=100&p[999999]=3")"
+[ "$(grep -o 'class="lbl"' <<<"$lbl" | wc -l)" = "500" ] && grep -q 'только 500' <<<"$lbl" && grep -q 'без штрихкода: 1' <<<"$lbl" \
+  && ok "не больше 500 наклеек за раз; несуществующий товар пропущен" || bad "лимит 500: $(grep -o 'class="lbl"' <<<"$lbl" | wc -l)"
+# Чужой филиал: товар второго филиала не печатается и не отмечается.
+qsql0 "INSERT INTO branches (id, name) VALUES (98, 'Smoke branch 711')"
+qsql0 "INSERT INTO products (branch_id, model, barcode, sale_price, qty_in_stock) VALUES (98, 'Smoke 711 other', '2000000711005', 1000, 3)"
+PO="$(qsql0 "SELECT id FROM products WHERE barcode='2000000711005'")"
+lbl="$(curl -s -g -b "$JAR" "$BASE/barcodes/print?p[$PO]=2")"
+grep -q 'class="lbl"' <<<"$lbl" && bad "товар чужого филиала напечатан" || ok "товар чужого филиала не печатается"
+page="$(curl -s -b "$JAR" "$BASE/barcodes?pick=$PO")"
+grep -q '"preset":null' <<<"$page" && ! grep -q '2000000711005' <<<"$page" && ok "чужой товар не виден и не отмечается на экране" || bad "чужой товар виден на /barcodes"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/products/$PO/barcode")" = "404" ] && ok "старый адрес наклейки чужого товара — 404" || bad "чужой /products/{id}/barcode не 404"
+# Экран: плитки, выбор из ?pick, режимы, размеры.
+page="$(curl -s -b "$JAR" "$BASE/barcodes?pick=1,4&n=3")"
+[ "$(grep -o '<li class="bc-tile' <<<"$page" | wc -l)" = "20" ] && grep -q '"preset":{"1":3,"4":3}' <<<"$page" && grep -q 'data-mode="manual"' <<<"$page" \
+  && grep -q 'name="size" value="50x30" checked' <<<"$page" && ok "экран: 20 плиток, ?pick=1,4&n=3 отмечены по 3, размер 50 × 30" || bad "экран «Штрихкоды» не тот"
+# Настройка наклейки запоминается в настройках магазина.
+t="$(csrf /barcodes)"
+r="$(curl -s -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$t" --data-urlencode "size=58x40" --data-urlencode "f[]=name" --data-urlencode "f[]=price" --data-urlencode "f[]=bad" "$BASE/barcodes/settings")"
+[ "$(qsql0 "SELECT CONCAT(setting_value) FROM app_settings WHERE setting_key='label_size'")|$(qsql0 "SELECT setting_value FROM app_settings WHERE setting_key='label_fields'")" = "58x40|name,price" ] \
+  && grep -q 'name="size" value="58x40" checked' <<<"$(curl -s -b "$JAR" "$BASE/barcodes")" && grep -q '@page { size: 58mm 40mm' <<<"$(curl -s -g -b "$JAR" "$BASE/barcodes/print?p[1]=1")" \
+  && ok "размер и поля запоминаются для магазина ($r)" || bad "настройки наклейки не сохранились: $r"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" --data-urlencode "size=40x25" "$BASE/barcodes/settings")" = "403" ] || [ "$(qsql0 "SELECT setting_value FROM app_settings WHERE setting_key='label_size'")" = "58x40" ] \
+  && ok "без CSRF настройки не меняются" || bad "настройки наклейки без CSRF"
+qsql0 "DELETE FROM app_settings WHERE setting_key IN ('label_size','label_fields')"
+# «Создать штрихкоды»: только своим товарам без кода, код — EAN-13 200…, контрольная цифра верна.
+qsql0 "INSERT INTO products (branch_id, model, barcode, sale_price, qty_in_stock) VALUES (1, 'Smoke 711 nocode', NULL, 5000, 2), (98, 'Smoke 711 other nocode', NULL, 1, 1)"
+PN="$(qsql0 "SELECT id FROM products WHERE model='Smoke 711 nocode'")"; PN2="$(qsql0 "SELECT id FROM products WHERE model='Smoke 711 other nocode'")"
+grep -q "bc.make_codes\|без кода: 1" <<<"$(curl -s -b "$JAR" "$BASE/barcodes")" && ok "кнопка «Создать коды · без кода: 1»" || bad "нет кнопки «Создать коды»"
+t="$(csrf /barcodes)"
+loc="$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$t" "$BASE/barcodes/generate")"
+code="$(qsql0 "SELECT barcode FROM products WHERE id=$PN")"
+chk="$(python -c "c='$code';s=sum(int(d)*(3 if i%2 else 1) for i,d in enumerate(c[:12]));print(len(c)==13 and c.startswith('200') and (10-s%10)%10==int(c[12]))" 2>/dev/null)"
+[ "$chk" = "True" ] && [ "$loc" = "$BASE/barcodes?pick=$PN" ] && [ -z "$(qsql0 "SELECT COALESCE(barcode, '') FROM products WHERE id=$PN2")" ] \
+  && ok "«Создать коды»: $code (EAN-13, контрольная цифра верна), чужой филиал не тронут, товар отмечен" || bad "создание кодов: $code $loc $chk"
+qsql0 "DELETE FROM products WHERE id > $P711"; qsql0 "ALTER TABLE products AUTO_INCREMENT = 1"
+qsql0 "DELETE FROM branches WHERE id = 98"; qsql0 "ALTER TABLE branches AUTO_INCREMENT = 1"
+qsql0 "DELETE FROM activity_log WHERE id > $LOG711"; qsql0 "ALTER TABLE activity_log AUTO_INCREMENT = 1"
+[ "$(qsql0 "SELECT COUNT(*) FROM products")" = "$P711" ] || [ "$(qsql0 "SELECT COUNT(*) FROM products WHERE id > $P711")" = "0" ] && ok "уборка 7.11: тестовые товары и филиал удалены" || bad "после 7.11 остались товары"
 
 echo "== Уборка: тестовая продажа и смена не остаются в базе"
 # Иначе каждый прогон оставлял в демо-базе чек, возврат и закрытую смену (этап 5.6). QARZ_SMOKE_KEEP=1 — оставить.

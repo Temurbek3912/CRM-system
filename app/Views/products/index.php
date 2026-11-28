@@ -71,7 +71,7 @@ $actions = static function (array $p) use ($canManage, $canLabel): string {
         $h .= '<a class="ui-btn ui-btn--sm ui-btn--icon" href="/products/' . $id . '/edit" title="' . t('common.edit') . '" aria-label="' . t('common.edit') . ': ' . $name . '">' . Icon::svg('pencil') . '</a>';
     }
     if ($canLabel && !empty($p['barcode'])) {
-        $h .= '<a class="ui-btn ui-btn--sm ui-btn--icon" href="/products/' . $id . '/barcode" target="_blank" title="' . t('gd.labels') . '" aria-label="' . t('gd.labels') . ': ' . $name . '">' . Icon::svg('barcode') . '</a>';
+        $h .= '<a class="ui-btn ui-btn--sm ui-btn--icon" href="/barcodes?pick=' . $id . '" title="' . t('gd.labels') . '" aria-label="' . t('gd.labels') . ': ' . $name . '">' . Icon::svg('barcode') . '</a>';
     }
     return $h;
 };

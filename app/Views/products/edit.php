@@ -108,7 +108,7 @@ use App\Core\View;
                 </div>
                 <p class="field-hint fm-center"><?= t('products.barcode_scan_hint') ?></p>
                 <?php if (Auth::can('labels.print')): ?>
-                <a href="/products/<?= (int)$product['id'] ?>/barcode" target="_blank" class="ui-btn ui-btn--block fm-gap"><?= Icon::svg('printer') ?> <?= t('products.print_labels') ?></a>
+                <a href="/barcodes?pick=<?= (int)$product['id'] ?>" class="ui-btn ui-btn--block fm-gap"><?= Icon::svg('printer') ?> <?= t('products.print_labels') ?></a>
                 <?php endif; ?>
             <?php else: ?>
                 <p class="rp-muted"><?= t('products.no_barcode_yet') ?></p>

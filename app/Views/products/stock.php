@@ -146,7 +146,7 @@ $dirText = static fn (string $to): string => $to === 'shop' ? t('st.to_shop') : 
                         <li<?= (int) $r['batch_id'] === $done ? ' class="is-new"' : '' ?>>
                             <b><?= View::e($dirText((string) $r['to_loc'])) ?> · <?= (int) $r['qty'] ?> <?= $pcs ?></b>
                             <small><?= View::e(date('d.m H:i', strtotime((string) $r['created_at']))) ?> · <?= View::e((string) ($r['user_name'] ?? '')) ?> · <?= t('st.items', ['n' => (int) $r['line_count']]) ?></small>
-                            <?php if ($canLabel): ?><a class="ui-btn ui-btn--sm ui-btn--ghost" href="/products/stock/<?= (int) $r['batch_id'] ?>/labels" target="_blank" title="<?= t('gd.labels') ?>" aria-label="<?= t('gd.labels') ?>"><?= Icon::svg('barcode') ?></a><?php endif; ?>
+                            <?php if ($canLabel): ?><a class="ui-btn ui-btn--sm ui-btn--ghost" href="/barcodes?move=<?= (int) $r['batch_id'] ?>" title="<?= t('gd.labels') ?>" aria-label="<?= t('gd.labels') ?>"><?= Icon::svg('barcode') ?></a><?php endif; ?>
                         </li>
                     <?php endforeach; ?>
                 </ul>

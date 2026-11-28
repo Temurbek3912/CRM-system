@@ -39,6 +39,7 @@ use App\Core\TelegramNotifier;
 use App\Core\View;
 use App\Services\ActivityLogService;
 use App\Services\BackupService;
+use App\Services\LabelSettings;
 use App\Services\DebtService;
 use App\Services\FinanceException;
 use App\Services\PaymentService;
@@ -909,7 +910,7 @@ check('в образце настроек установщика нет app_debu
 $css = (string) file_get_contents(dirname(__DIR__) . '/public/assets/css/app.css');
 check('app.css не следует теме Windows (нет @media prefers-color-scheme)', !str_contains((string) preg_replace('#/\*.*?\*/#s', '', $css), 'prefers-color-scheme'));
 check('app.css: тёмная палитра только по [data-theme="dark"]', str_contains($css, '[data-theme="dark"]'));
-$printViews = ['sales/receipt', 'sales/contract', 'sales/schedule', 'cash/report', 'products/barcode_label', 'auth/login', 'auth/setup'];
+$printViews = ['sales/receipt', 'sales/contract', 'sales/schedule', 'cash/report', 'barcodes/print', 'auth/login', 'auth/setup'];
 $withTheme = [];
 foreach ($printViews as $pv) {
     $f = dirname(__DIR__) . '/app/Views/' . $pv . '.php';
@@ -1554,6 +1555,64 @@ check('удаление программы убирает ярлыки из bran
     str_contains($iss, "'brand\\shortcuts.txt'") && str_contains($iss, "CompareText(ExtractFileExt(F), '.lnk') = 0")
     && (bool) preg_match('/CurUninstallStep = usUninstall then\s+RemoveBrandShortcuts;/', $iss)
     && !preg_match('/\[UninstallDelete\][^\[]*(commonappdata|DataDir)/', $iss));
+
+// =====================================================================================================
+echo "\n== Этап 7.11: «Штрихкоды» — массовая печать наклеек\n";
+$bcSrc = (string) file_get_contents(dirname(__DIR__) . '/app/Controllers/BarcodeController.php');
+$indexSrc711 = (string) file_get_contents(dirname(__DIR__) . '/public/index.php');
+foreach (['index', 'print', 'saveSettings', 'generate'] as $fn) {
+    check("штрихкоды: {$fn} — сначала право labels.print",
+        (bool) preg_match("/function {$fn}\\(\\): void\\s*\\{\\s*Auth::requirePermission\\('labels\\.print'\\);/", $bcSrc));
+}
+check('штрихкоды: настройки наклейки — с CSRF', (bool) preg_match("/function saveSettings\\(\\): void\\s*\\{[^}]*?Csrf::requireValid\\(\\);/s", $bcSrc));
+check('«Создать коды» — ещё и products.manage, CSRF, только свой филиал и только товары без кода',
+    (bool) preg_match("/function generate\\(\\): void\\s*\\{\\s*Auth::requirePermission\\('labels\\.print'\\);\\s*Auth::requirePermission\\('products\\.manage'\\);\\s*Csrf::requireValid\\(\\);/", $bcSrc)
+    && str_contains($bcSrc, "branch_id = ? AND is_active = 1 AND (barcode IS NULL OR barcode = '')")
+    && str_contains($bcSrc, "WHERE id = :id AND branch_id = :b AND (barcode IS NULL OR barcode = '')"));
+check('печать: товары только своего филиала (p.branch_id = ?), не больше 500 наклеек',
+    str_contains($bcSrc, 'WHERE p.branch_id = ? AND p.id IN') && str_contains($bcSrc, '$left = LabelSettings::MAX_LABELS;') && LabelSettings::MAX_LABELS === 500);
+check('экран: список, приход, перемещение и ?pick — только свой филиал',
+    str_contains($bcSrc, 'WHERE p.branch_id = :b AND p.is_active = 1') && str_contains($bcSrc, 'WHERE r.id = :id AND r.branch_id = :b')
+    && str_contains($bcSrc, 'm.branch_id = :b AND p.branch_id = :b2') && str_contains($bcSrc, 'WHERE branch_id = ? AND is_active = 1 AND id IN'));
+check('адреса 7.11 в роутере', str_contains($indexSrc711, "\$router->get('/barcodes', [\$barcodes, 'index'])")
+    && str_contains($indexSrc711, "\$router->get('/barcodes/print', [\$barcodes, 'print'])")
+    && str_contains($indexSrc711, "\$router->post('/barcodes/settings', [\$barcodes, 'saveSettings'])")
+    && str_contains($indexSrc711, "\$router->post('/barcodes/generate', [\$barcodes, 'generate'])"));
+check('кассиру — по решению владельца: без права labels.print «Штрихкоды» закрыты (403)',
+    Permissions::isGrantable('labels.print') && !Permissions::allows('cashier', 'labels.print', ['labels.print' => false])
+    && Permissions::allows('manager', 'labels.print', []) && Permissions::allows('owner', 'labels.print', ['labels.print' => false]));
+$sizesOk = [];
+foreach (LabelSettings::SIZES as $key => $sz) {
+    $fixed = 2 * $sz['pad'] + $sz['head'] + 2 * $sz['gap'] + $sz['name'] + $sz['digits'] + $sz['air'] + $sz['price'];
+    $bars = $sz['h'] - $fixed;
+    $sizesOk[$key] = abs($bars - $sz['bars']) < 0.01 && $sz['air'] >= 2.0 && $sz['module'] >= 0.33 && 113 * $sz['module'] <= $sz['w'];
+}
+check('раскладка наклеек: строки + поля = высота, воздух цифры → цена ≥ 2 мм, модуль ≥ 0,33 мм, EAN-13 с полями тишины влезает',
+    !in_array(false, $sizesOk, true), $sizesOk);
+check('полосы: 50 × 30 — ≥ 9 мм, 58 × 40 — ≥ 15 мм; по умолчанию 50 × 30', LabelSettings::SIZES['50x30']['bars'] >= 9 && LabelSettings::SIZES['58x40']['bars'] >= 15
+    && LabelSettings::DEFAULT_SIZE === '50x30');
+check('поля наклейки: только известные, в постоянном порядке', LabelSettings::cleanFields(['price', 'evil', 'logo', 'price']) === ['logo', 'price']);
+check('выключенная шапка отдаёт высоту полосам (--l-head:0mm), лента 34 × 50 × 30 ≈ 1,1 м',
+    str_contains(LabelSettings::cssVars('50x30', ['name']), '--l-head:0mm;') && str_contains(LabelSettings::cssVars('50x30', ['logo']), '--l-head:3.6mm;')
+    && LabelSettings::tapeMeters('50x30', 34) === 1.1);
+$genOk = true;
+foreach ([1, 7, 123456789] as $pid) {
+    $c = \App\Core\Barcode::generateForProduct($pid);
+    $sum = 0;
+    for ($i = 0; $i < 12; $i++) {
+        $sum += (int) $c[$i] * ($i % 2 ? 3 : 1);
+    }
+    $genOk = $genOk && strlen($c) === 13 && str_starts_with($c, '200') && (10 - $sum % 10) % 10 === (int) $c[12];
+}
+check('созданный код — EAN-13 с префиксом 200 и верной контрольной цифрой', $genOk);
+$labelView = (string) file_get_contents(dirname(__DIR__) . '/app/Views/barcodes/_label.php');
+$printView = (string) file_get_contents(dirname(__DIR__) . '/app/Views/barcodes/print.php');
+check('наклейка: всё выводится через View::e, @page по размеру наклейки, без data-theme',
+    substr_count($labelView, '<?= View::e(') >= 8 && !preg_match('/<\?=\s*\$l\[/', $labelView)
+    && str_contains($printView, "@page { size: <?= \$spec['w'] ?>mm <?= \$spec['h'] ?>mm; margin: 0; }") && !str_contains($printView, 'data-theme'));
+$renderJs = (string) file_get_contents(dirname(__DIR__) . '/public/assets/js/barcode-render.js');
+check('штрихкоды без интернета: Code 128 для чужих кодов, нет внешних скриптов', str_contains($renderJs, 'function code128Values')
+    && !preg_match('#https?://(?!www\.w3\.org/2000/svg)#', $renderJs) && !str_contains($printView, 'http'));
 
 // =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {

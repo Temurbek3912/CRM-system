@@ -1,6 +1,7 @@
 <?php
 
 use App\Controllers\AuthController;
+use App\Controllers\BarcodeController;
 use App\Controllers\BroadcastController;
 use App\Controllers\CashController;
 use App\Controllers\CategoryController;
@@ -140,7 +141,12 @@ $router->get('/products/{id}/barcode', function (string $id) use ($products) {
     $products->barcodeLabel((int) $id);
 });
 $router->get('/products/search', [$products, 'search']);
-$router->get('/barcodes', [$products, 'barcodes']);
+// «Штрихкоды» (этап 7.11): массовая печать наклеек; старые /products/{id}/barcode и …/labels ведут сюда (302).
+$barcodes = new BarcodeController();
+$router->get('/barcodes', [$barcodes, 'index']);
+$router->get('/barcodes/print', [$barcodes, 'print']);
+$router->post('/barcodes/settings', [$barcodes, 'saveSettings']);
+$router->post('/barcodes/generate', [$barcodes, 'generate']);
 $router->get('/products/{id}/edit', function (string $id) use ($products) {
     $products->edit((int) $id);
 });

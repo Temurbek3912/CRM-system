@@ -13,6 +13,7 @@ use App\Core\Money;
 use App\Core\Upload;
 use App\Core\View;
 use App\Services\FinanceException;
+use App\Services\LabelSettings;
 use App\Services\Stock;
 use PDO;
 
@@ -223,7 +224,7 @@ class ProductController
         Activity::log('create', 'product', $productId, "model={$model}, barcode={$barcode}, qty={$qty}");
 
         if ($print && $qty > 0) {
-            header('Location: /products/' . $productId . '/barcode?copies=' . min(50, $qty));
+            header('Location: /barcodes?pick=' . $productId . '&n=' . min(LabelSettings::MAX_LABELS, $qty));
             exit;
         }
         $_SESSION['flash_success'] = t('gd.created', ['name' => $model]);
@@ -273,48 +274,23 @@ class ProductController
     }
 
     /** Печатная страница со штрихкодом только что созданного (или любого) товара. */
+    /**
+     * Старый адрес наклейки одного товара (до 7.11): теперь — раздел «Штрихкоды» с этим товаром (302). ?copies=N —
+     * столько наклеек (после «Сразу напечатать» и прихода одного товара), без него — по остатку. Чужой товар — 404.
+     */
     public function barcodeLabel(int $id): void
     {
         Auth::requirePermission('labels.print');
-        $db = Database::connection();
-
-        $stmt = $db->prepare('SELECT * FROM products WHERE id = :id AND branch_id = :b');
+        $stmt = Database::connection()->prepare('SELECT id FROM products WHERE id = :id AND branch_id = :b');
         $stmt->execute(['id' => $id, 'b' => Auth::branchId()]);
-        $product = $stmt->fetch();
-
-        if (!$product) {
+        if (!$stmt->fetch()) {
             http_response_code(404);
             View::render('errors/404', [], withLayout: false);
             return;
         }
-
-        $copies = max(1, min(50, (int) ($_GET['copies'] ?? 1)));
-
-        View::render('products/barcode_label', ['product' => $product, 'copies' => $copies], withLayout: false);
-    }
-
-    /**
-     * Раздел «Штрихкоды» (этап 7.2): найти товар и напечатать его наклейку — та же страница наклейки, что и из карточки
-     * товара. Выбор нескольких товаров, размер ленты и логотип — пункт 7.11.
-     */
-    public function barcodes(): void
-    {
-        Auth::requirePermission('labels.print');
-        $q = trim((string) ($_GET['q'] ?? ''));
-        $params = ['b' => Auth::branchId()];
-        $where = 'p.branch_id = :b AND p.is_active = 1';
-        if ($q !== '') {
-            $where .= ' AND (p.model LIKE :q OR p.barcode LIKE :q2)';
-            $params['q'] = '%' . $q . '%';
-            $params['q2'] = $q . '%';
-        }
-        $stmt = Database::connection()->prepare(
-            "SELECT p.id, p.model, p.barcode, p.sale_price, p.qty_in_stock, " . Stock::WH . " AS wh_qty, c.name AS category_name
-             FROM products p LEFT JOIN categories c ON c.id = p.category_id " . Stock::JOIN . "
-             WHERE {$where} ORDER BY p.model LIMIT 200"
-        );
-        $stmt->execute($params);
-        View::render('products/barcodes', ['products' => $stmt->fetchAll(), 'q' => $q]);
+        $n = isset($_GET['copies']) ? max(1, min(LabelSettings::MAX_LABELS, (int) $_GET['copies'])) : null;
+        header('Location: /barcodes?pick=' . $id . ($n !== null ? '&n=' . $n : ''));
+        exit;
     }
 
     /** JSON-поиск товара по названию или штрихкоду — используется в корзине продажи. */
@@ -502,8 +478,8 @@ class ProductController
         }
         $_SESSION['flash_success'] = t('flash.received', ['qty' => $qty]);
         // Раз товар только что приехал — почти всегда нужны наклейки: сразу на печать с нужным количеством копий.
-        FormOnce::remember('/products/' . $id . '/barcode?copies=' . min(50, $qty));
-        header('Location: /products/' . $id . '/barcode?copies=' . min(50, $qty));
+        FormOnce::remember('/barcodes?pick=' . $id . '&n=' . min(LabelSettings::MAX_LABELS, $qty));
+        header('Location: /barcodes?pick=' . $id . '&n=' . min(LabelSettings::MAX_LABELS, $qty));
         exit;
     }
 
@@ -629,7 +605,7 @@ class ProductController
         $total = array_sum(array_column($items, 'qty'));
         $_SESSION['flash_success'] = t($location === Stock::WAREHOUSE ? 'rcv.done_wh' : 'rcv.done', ['n' => $total]);
         $to = isset($_POST['print_labels']) && Auth::can('labels.print')
-            ? '/products/receive/' . $receiptId . '/labels'
+            ? '/barcodes?receipt=' . $receiptId
             : '/products/receive?done=' . $receiptId;
         FormOnce::remember($to);
         header('Location: ' . $to);
@@ -695,35 +671,19 @@ class ProductController
         return $receiptId;
     }
 
-    /** GET /products/receive/{id}/labels — наклейки на весь приход: на каждый товар столько, сколько пришло. */
+    /** GET /products/receive/{id}/labels — наклейки на весь приход: «Штрихкоды» с товарами прихода (этап 7.11, 302). */
     public function receiptLabels(int $id): void
     {
         Auth::requirePermission('labels.print');
-        $db = Database::connection();
-        $stmt = $db->prepare(
-            'SELECT p.model, p.barcode, p.sale_price, i.qty FROM stock_receipt_items i
-             JOIN stock_receipts r ON r.id = i.receipt_id JOIN products p ON p.id = i.product_id
-             WHERE r.id = :id AND r.branch_id = :b ORDER BY i.id'
-        );
+        $stmt = Database::connection()->prepare('SELECT r.id FROM stock_receipts r WHERE r.id = :id AND r.branch_id = :b');
         $stmt->execute(['id' => $id, 'b' => Auth::branchId()]);
-        $rows = $stmt->fetchAll();
-        if (!$rows) {
+        if (!$stmt->fetch()) {
             http_response_code(404);
             View::render('errors/404', [], withLayout: false);
             return;
         }
-        $items = [];
-        $left = 500; // не больше 500 наклеек за раз — столько лента и принтер всё равно не потянут одним заданием
-        foreach ($rows as $r) {
-            $n = min((int) $r['qty'], $left);
-            if ($n <= 0 || empty($r['barcode'])) {
-                continue;
-            }
-            $items[] = ['model' => (string) $r['model'], 'barcode' => (string) $r['barcode'], 'price' => View::money($r['sale_price']), 'copies' => $n];
-            $left -= $n;
-        }
-        View::render('products/barcode_label', ['product' => ['model' => t('rcv.labels_title', ['id' => $id])], 'copies' => 1, 'items' => $items,
-            'back' => '/products/receive?done=' . $id], withLayout: false);
+        header('Location: /barcodes?receipt=' . $id);
+        exit;
     }
 
     private function findOwnedProduct(PDO $db, int $id): ?array

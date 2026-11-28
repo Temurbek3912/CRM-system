@@ -23,6 +23,9 @@
 // Этап 7.6 «Товары»: новый товар в панели справа — фото (тестовый снимок 4000×3000), «+ новая категория» из списка,
 // размеры S·2, M·3 (один товар, остаток 5); категория с фото; приход сканером (было / пришло / станет, закупка, поставщик);
 // на телефоне страницы не шире экрана. Всё созданное (и файлы фото) убирается в конце.
+// Этап 7.11 «Штрихкоды»: фильтры, галочки, «по 1» / вручную, предпросмотр, размер запоминается; «Печать» 3 товаров
+// × 2 наклейки — у всех наклеек верх полос и верх цены на одной высоте (±0,2 мм), цифры → цена ≥ 2 мм, полосы
+// EAN-13 расшифровываются обратно в код товара; «Создать код»; на телефоне — итог и «Печать» внизу экрана.
 import { chromium } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -48,6 +51,7 @@ const testPayments = [];   // платежи этапа 7.5 (из панели �
 let payLogFrom = null;
 let goods76 = null;   // этап 7.6: тестовые товар, категории, приход и файлы фото — убираются в конце
 let stock77 = null;   // этап 7.7: тестовый товар «только на складе» и его перемещения — убираются в конце
+let bc711 = null;     // этап 7.11: три тестовых товара (короткое, длинное название, без кода) и настройки наклейки
 
 let passed = 0;
 let failed = 0;
@@ -419,7 +423,7 @@ try {
   ok('в строке: метка категории и размеры, «Изменить» и «Наклейки»', await page.locator(`tr[data-product="${p76[0]}"] .gd-tag`).isVisible()
     && /S, M/.test(await page.locator(`tr[data-product="${p76[0]}"] .gd-sizes`).textContent())
     && (await page.locator(`tr[data-product="${p76[0]}"] a[href="/products/${p76[0]}/edit"]`).count()) === 1
-    && (await page.locator(`tr[data-product="${p76[0]}"] a[href="/products/${p76[0]}/barcode"]`).count()) === 1);
+    && (await page.locator(`tr[data-product="${p76[0]}"] a[href="/barcodes?pick=${p76[0]}"]`).count()) === 1);
   await page.goto(`${BASE}/products?view=grid`);
   ok('вид «плитка»', (await page.locator('.gd-card').count()) > 0);
   await page.goto(`${BASE}/products?view=table`);
@@ -600,6 +604,118 @@ try {
   ok('«О программе» открывается', (await page.locator('.set-nav a[aria-current=page]').getAttribute('data-tab')) === 'system');
   await page.goto(`${BASE}/settings?tab=notify`);
   ok('старое имя вкладки ?tab=notify → «Telegram»', (await page.locator('.set-nav a[aria-current=page]').getAttribute('data-tab')) === 'telegram');
+
+  console.log('== «Штрихкоды» (7.11): фильтры, выбор, число наклеек, предпросмотр, печать 3 × 2, ровная раскладка');
+  {
+    const ean = (c12) => { let sum = 0; for (let i = 0; i < 12; i++) { sum += Number(c12[i]) * (i % 2 ? 3 : 1); } return c12 + ((10 - (sum % 10)) % 10); };
+    const codeShort = ean('200000071101');
+    const codeLong = ean('200000071102');
+    bc711 = { p: Number(sql('SELECT MAX(id) FROM products')), log: Number(sql('SELECT COALESCE(MAX(id), 0) FROM activity_log')) };
+    sql(`INSERT INTO products (branch_id, model, barcode, purchase_price, sale_price, qty_in_stock, min_stock_alert) VALUES
+      (1, 'Юбка', '${codeShort}', 0, 250000, 1, 0), (1, 'Кожаная куртка мужская на меху с капюшоном', '${codeLong}', 0, 690000, 2, 0),
+      (1, 'E2E 7.11 без кода', NULL, 0, 1000, 1, 0)`);
+    const idShort = sql(`SELECT id FROM products WHERE barcode = '${codeShort}'`);
+    const idLong = sql(`SELECT id FROM products WHERE barcode = '${codeLong}'`);
+    const idNone = sql("SELECT id FROM products WHERE model = 'E2E 7.11 без кода'");
+    const bp = await context.newPage();
+    const bcErrors = [];
+    bp.on('pageerror', (e) => bcErrors.push(String(e)));
+    bp.on('console', (m) => { if (m.type() === 'error') { bcErrors.push(m.text()); } });
+    // Окно печати в headless не нужно: считаем вызовы window.print.
+    await bp.addInitScript(() => { window.print = () => { window.__printed = (window.__printed || 0) + 1; }; });
+    await bp.goto(`${BASE}/barcodes`);
+    await bp.evaluate(() => { try { sessionStorage.clear(); } catch (e) { /* */ } });
+    await bp.goto(`${BASE}/barcodes`);
+    const tile = (id) => bp.locator(`.bc-tile[data-id="${id}"]`);
+    ok('плитки товаров; у товара без кода галочка выключена и кнопка «Создать код»', (await bp.locator('.bc-tile').count()) >= 23
+      && await tile(idNone).locator('input[data-pick]').isDisabled() && await tile(idNone).locator('form[action="/barcodes/generate"] button').isVisible());
+    await bp.fill('#bcSearch', 'юбка');
+    ok('поиск «юбка» — только юбки', await waitFor(async () => (await bp.locator('.bc-tile:visible').count()) === 2));
+    await bp.fill('#bcSearch', '');
+    await bp.click('.ui-drop[data-f="came"] > summary');
+    await bp.click('.ui-drop[data-f="came"] button[data-v="today"]');
+    ok('«Пришли: сегодня» — новые товары видны, старые демо скрыты', await tile(idShort).isVisible() && !(await tile(1).isVisible()));
+    await bp.click('.ui-drop[data-f="came"] > summary');
+    await bp.click('.ui-drop[data-f="came"] button[data-v=""]');
+    await bp.click('[data-f-nocode]');
+    ok('«Без штрихкода» — только товары без кода', await waitFor(async () => (await bp.locator('.bc-tile:visible').count()) === 1) && await tile(idNone).isVisible());
+    await bp.click('[data-f-nocode]');
+    // Выбор: щелчок по плитке и по галочке; «по 1», потом степпер → «вручную».
+    await tile(idShort).locator('.bc-tile__name').click();
+    await tile(idLong).locator('.bc-check').click();
+    await tile(4).locator('.bc-check').click();
+    await bp.click('[data-mode="one"]');
+    ok('3 товара «по 1» → «Товаров: 3 · наклеек: 3»', /3\D+3/.test(await bp.textContent('#bcSum')));
+    for (const id of [idShort, idLong, 4]) { await tile(id).locator('button[data-step="1"]').click(); }
+    ok('степпер +1 у каждого → «вручную», 3 × 2 = 6 наклеек, лента 0,2 м', /3\D+6/.test(await bp.textContent('#bcSum'))
+      && (await bp.getAttribute('[data-mode="manual"]', 'aria-pressed')) === 'true' && (await bp.textContent('#bcSumTape')).startsWith('0,2'));
+    ok('предпросмотр — первая отмеченная («Кожаная куртка…» или «Юбка»), шаги 1-2-3', /Юбка|Кожаная/.test(await bp.textContent('#bcPreview .lbl__name'))
+      && await bp.locator('[data-bc-step="1"].is-done').count() === 1 && /6/.test(await bp.textContent('[data-bc-sub="3"]')));
+    await bp.click('.bc-sizes label:has(input[value="58x40"])');
+    ok('размер 58 × 40: предпросмотр шире и запомнен в настройках магазина', await waitFor(async () => sql("SELECT setting_value FROM app_settings WHERE setting_key = 'label_size'") === '58x40')
+      && Math.abs(await bp.evaluate(() => document.querySelector('#bcPreview .lbl').offsetWidth) - 58 * 96 / 25.4) < 1);
+    await bp.click('.bc-sizes label:has(input[value="50x30"])');
+    ok('обратно 50 × 30 — запомнено', await waitFor(async () => sql("SELECT setting_value FROM app_settings WHERE setting_key = 'label_size'") === '50x30'));
+    // «Печать» → печатная страница, окно печати само, 6 наклеек.
+    await Promise.all([bp.waitForURL(/\/barcodes\/print\?/), bp.click('#bcPrint')]);
+    await bp.waitForSelector('body[data-ready]');
+    ok('«Печать» → печатная страница, окно печати открылось само один раз', await waitFor(async () => (await bp.evaluate(() => window.__printed || 0)) === 1)
+      && (await bp.locator('.lbl').count()) === 6);
+    await bp.emulateMedia({ media: 'print' });
+    const geo = await bp.evaluate(() => [...document.querySelectorAll('.lbl')].map((l) => {
+      const mm = 96 / 25.4; const r = l.getBoundingClientRect();
+      const box = (sel) => l.querySelector(sel).getBoundingClientRect();
+      const name = l.querySelector('.lbl__name span');
+      return { code: l.getAttribute('data-code'), bits: l.querySelector('.lbl__bars').getAttribute('data-bits'),
+        bars: (box('.lbl__bars').top - r.top) / mm, barsH: box('.lbl__bars').height / mm, price: (box('.lbl__price').top - r.top) / mm,
+        gap: (box('.lbl__price').top - box('.lbl__digits').bottom) / mm, w: r.width / mm, h: r.height / mm, module: Number(l.getAttribute('data-module-mm')),
+        fs: parseFloat(getComputedStyle(name).fontSize), nameH: name.getBoundingClientRect().height, boxH: box('.lbl__name').height,
+        print: getComputedStyle(l).breakAfter };
+    }));
+    await bp.emulateMedia({ media: 'screen' });
+    const spread = (k) => Math.max(...geo.map((g) => g[k])) - Math.min(...geo.map((g) => g[k]));
+    ok('наклейка 50 × 30 мм, каждая — своя страница печати', geo.every((g) => Math.abs(g.w - 50) < 0.1 && Math.abs(g.h - 30) < 0.1)
+      && geo.slice(0, -1).every((g) => g.print === 'page'), JSON.stringify(geo.map((g) => [g.w, g.h, g.print])));
+    ok(`верх полос и верх цены на одной высоте у всех (разброс ${spread('bars').toFixed(2)} / ${spread('price').toFixed(2)} мм)`, spread('bars') <= 0.2 && spread('price') <= 0.2);
+    ok(`цифры → цена ≥ 2 мм (${Math.min(...geo.map((g) => g.gap)).toFixed(2)}), полосы ≥ 9 мм, модуль ≥ 0,33 мм`,
+      geo.every((g) => g.gap >= 1.99 && g.barsH >= 9 && g.module >= 0.33));
+    const gs = geo.find((g) => g.code === codeShort); const gl = geo.find((g) => g.code === codeLong);
+    ok('короткое название крупнее длинного, длинное — в двух строках внутри блока', gs && gl && gs.fs > gl.fs && gl.nameH <= gl.boxH + 0.5);
+    // Расшифровать полосы EAN-13 (как сканер): 95 модулей, ограничители, L/G/R-таблицы, контрольная цифра.
+    const L = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011'];
+    const R = L.map((c) => c.replace(/./g, (b) => (b === '0' ? '1' : '0')));
+    const G = R.map((c) => c.split('').reverse().join(''));
+    const PAR = ['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL'];
+    const decode = (bits) => {
+      if (!bits || bits.length !== 95 || bits.slice(0, 3) !== '101' || bits.slice(45, 50) !== '01010' || bits.slice(92) !== '101') { return null; }
+      let par = ''; let left = ''; let right = '';
+      for (let i = 0; i < 6; i++) {
+        const c = bits.substr(3 + i * 7, 7);
+        if (L.includes(c)) { par += 'L'; left += L.indexOf(c); } else if (G.includes(c)) { par += 'G'; left += G.indexOf(c); } else { return null; }
+        const r = bits.substr(50 + i * 7, 7);
+        if (!R.includes(r)) { return null; }
+        right += R.indexOf(r);
+      }
+      const code = PAR.indexOf(par) + left + right;
+      return ean(code.slice(0, 12)) === code ? code : null;
+    };
+    ok('полосы расшифровываются обратно в код товара, контрольная цифра верна (эмуляция сканера)', geo.every((g) => decode(g.bits) === g.code), JSON.stringify(geo.map((g) => [g.code, decode(g.bits)])));
+    ok('на наклейке только чёрный и белый', await bp.evaluate(() => [...document.querySelectorAll('.lbl, .lbl *')].every((e) => {
+      const c = getComputedStyle(e).color; return c === 'rgb(0, 0, 0)' || c === 'rgb(255, 255, 255)'; })));
+    // «Назад» — выбор цел (sessionStorage).
+    await Promise.all([bp.waitForURL(/\/barcodes$/), bp.click('.lbl-bar a[href="/barcodes"]')]);
+    ok('«Назад» с печати — выбор и число наклеек на месте', /3\D+6/.test(await bp.textContent('#bcSum')));
+    // «Создать код» у товара без кода → код EAN-13, товар отмечен.
+    await Promise.all([bp.waitForURL(/\/barcodes\?pick=/), tile(idNone).locator('form button').click()]);
+    const made = sql(`SELECT barcode FROM products WHERE id = ${idNone}`);
+    ok(`«Создать код» → ${made}, товар отмечен`, /^200\d{10}$/.test(made) && ean(made.slice(0, 12)) === made && await tile(idNone).locator('input[data-pick]').isChecked());
+    await bp.setViewportSize({ width: 375, height: 812 });
+    await bp.goto(`${BASE}/barcodes?pick=1,4`);
+    ok('телефон: не шире экрана, внизу итог и «Печать»', await bp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+      && await bp.locator('#bcFloatPrint').isVisible() && await bp.locator('#bcFloatPrint').isEnabled());
+    await bp.close();
+    ok('«Штрихкоды» без ошибок JavaScript', bcErrors.length === 0, bcErrors.join(' | '));
+  }
 
   console.log('== Тема: светлая по умолчанию, «луна» в шапке, печать светлая (7.1, 7.2)');
   const bodyBg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -788,6 +904,13 @@ try {
       sql('ALTER TABLE products AUTO_INCREMENT = 1; ALTER TABLE stock_moves AUTO_INCREMENT = 1');
       ok('уборка 7.7: тестовый товар и перемещения удалены', sql(`SELECT COUNT(*) FROM products WHERE id > ${stock77.p}`) === '0'
         && sql(`SELECT COUNT(*) FROM stock_moves WHERE id > ${stock77.mv}`) === '0');
+    }
+    if (bc711) {
+      sql(`DELETE FROM products WHERE id > ${bc711.p}`);
+      sql(`DELETE FROM activity_log WHERE id > ${bc711.log} AND entity_type = 'product'`);
+      sql("DELETE FROM app_settings WHERE setting_key IN ('label_size', 'label_fields')");
+      sql('ALTER TABLE products AUTO_INCREMENT = 1; ALTER TABLE activity_log AUTO_INCREMENT = 1');
+      ok('уборка 7.11: тестовые товары и настройки наклейки удалены', sql(`SELECT COUNT(*) FROM products WHERE id > ${bc711.p}`) === '0');
     }
     if (logFrom !== null) {
       sql(`DELETE FROM user_permissions WHERE user_id = (SELECT id FROM users WHERE username = '${CASH_LOGIN}')`);

@@ -81,7 +81,7 @@ use App\Core\View;
                 <span><?= t('rcv.recent_line', ['n' => (int) $r['total_qty'], 'lines' => (int) $r['line_count']]) ?><?php if (($r['location'] ?? 'shop') === 'warehouse'): ?> · <?= t('rcv.recent_wh') ?><?php endif; ?><?php if (!empty($r['supplier'])): ?> · <?= View::e($r['supplier']) ?><?php endif; ?></span>
                 <?php if ($canCost): ?><b class="money"><?= View::money($r['total_cost']) ?></b><?php endif; ?>
                 <small><?= View::e((string) ($r['user_name'] ?? '')) ?></small>
-                <?php if ($canLabel): ?><a class="ui-btn ui-btn--sm" href="/products/receive/<?= (int) $r['id'] ?>/labels" target="_blank"><?= Icon::svg('barcode') ?> <?= t('gd.labels') ?></a><?php endif; ?>
+                <?php if ($canLabel): ?><a class="ui-btn ui-btn--sm" href="/barcodes?receipt=<?= (int) $r['id'] ?>"><?= Icon::svg('barcode') ?> <?= t('gd.labels') ?></a><?php endif; ?>
             </li>
         <?php endforeach; ?>
     </ul>

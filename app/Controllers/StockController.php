@@ -129,7 +129,7 @@ class StockController
         $_SESSION['flash_success'] = t($to === Stock::SHOP ? 'st.done_shop' : 'st.done_wh', ['n' => $res['qty']]);
         $sep = str_contains($back, '?') ? '&' : '?';
         $go = isset($_POST['print_labels']) && Auth::can('labels.print')
-            ? '/products/stock/' . $res['batch'] . '/labels'
+            ? '/barcodes?move=' . $res['batch']
             : $back . $sep . 'done=' . $res['batch'];
         FormOnce::remember($go);
         header('Location: ' . $go);
@@ -140,28 +140,14 @@ class StockController
     public function labels(int $batch): void
     {
         Auth::requirePermission('labels.print');
-        $stmt = Database::connection()->prepare(
-            'SELECT p.model, p.barcode, p.sale_price, m.qty FROM stock_moves m JOIN products p ON p.id = m.product_id
-             WHERE m.batch_id = :id AND m.branch_id = :b ORDER BY m.id'
-        );
+        $stmt = Database::connection()->prepare('SELECT m.id FROM stock_moves m WHERE m.batch_id = :id AND m.branch_id = :b LIMIT 1');
         $stmt->execute(['id' => $batch, 'b' => Auth::branchId()]);
-        $rows = $stmt->fetchAll();
-        if (!$rows) {
+        if (!$stmt->fetch()) {
             http_response_code(404);
             View::render('errors/404', [], withLayout: false);
             return;
         }
-        $items = [];
-        $left = 500; // как у прихода: не больше 500 наклеек одним заданием
-        foreach ($rows as $r) {
-            $n = min((int) $r['qty'], $left);
-            if ($n <= 0 || empty($r['barcode'])) {
-                continue;
-            }
-            $items[] = ['model' => (string) $r['model'], 'barcode' => (string) $r['barcode'], 'price' => View::money($r['sale_price']), 'copies' => $n];
-            $left -= $n;
-        }
-        View::render('products/barcode_label', ['product' => ['model' => t('st.labels_title', ['id' => $batch])], 'copies' => 1, 'items' => $items,
-            'back' => '/products/stock?done=' . $batch], withLayout: false);
+        header('Location: /barcodes?move=' . $batch);
+        exit;
     }
 }
