@@ -372,6 +372,58 @@ class SettingsController
         exit;
     }
 
+    /** POST /settings/printer — бумага по умолчанию для чеков, отчёта по смене и договора (этап 7.12). */
+    public function savePrinter(): void
+    {
+        Auth::requirePermission('settings.manage');
+        Csrf::requireValid();
+        $changed = \App\Services\PrintSettings::save(is_array($_POST['paper'] ?? null) ? $_POST['paper'] : []);
+        if ($changed) {
+            Activity::log('update', 'settings', null, implode(',', $changed));
+        }
+        $_SESSION['flash_success'] = t('flash.settings_saved');
+        header('Location: /settings?tab=printer');
+        exit;
+    }
+
+    /** POST /settings/labels — размер наклейки и что печатать (те же LabelSettings, что на экране «Штрихкоды»). */
+    public function saveLabels(): void
+    {
+        Auth::requirePermission('labels.print');
+        Csrf::requireValid();
+        $before = [\App\Services\LabelSettings::size(), \App\Services\LabelSettings::fields()];
+        \App\Services\LabelSettings::save((string) ($_POST['size'] ?? ''), is_array($_POST['f'] ?? null) ? $_POST['f'] : []);
+        $after = [\App\Services\LabelSettings::size(), \App\Services\LabelSettings::fields()];
+        if ($after !== $before) {
+            Activity::log('update', 'settings', null, 'label_size=' . $after[0] . ',label_fields=' . implode('+', $after[1]));
+        }
+        $_SESSION['flash_success'] = t('flash.settings_saved');
+        header('Location: /settings?tab=printer');
+        exit;
+    }
+
+    /**
+     * GET /settings/printer/test?kind=receipt|label — тестовая страница «Проверить принтер»: линейка в мм, квадрат
+     * 20 × 20 мм, штрихкод, логотип. receipt — чековый принтер (бумага как у чека, выбор внизу), label — наклейка
+     * текущего размера (@page по наклейке; право labels.print).
+     */
+    public function printerTest(): void
+    {
+        Auth::requireLogin();
+        $kind = ($_GET['kind'] ?? '') === 'label' ? 'label' : 'receipt';
+        if ($kind === 'label') {
+            Auth::requirePermission('labels.print');
+        }
+        View::render('settings/printer_test', [
+            'kind' => $kind,
+            'size' => \App\Services\LabelSettings::size(),
+            'fields' => \App\Services\LabelSettings::fields(),
+            'logo' => \App\Core\Brand::customLogo(),
+            'shop' => \App\Core\Brand::name(),
+            'initials' => \App\Core\Brand::initials(),
+        ], withLayout: false);
+    }
+
     /** Доступно любому сотруднику — проверяет, не подключился ли он сам только что через свою ссылку. */
     public function checkStaffBotNow(): void
     {

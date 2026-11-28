@@ -66,7 +66,7 @@ $sid = (int) $sale['id'];
             <div><?= View::e($T('contract.sign_buyer')) ?></div>
         </div>
     </main>
-    <?php $printDoc = 'schedule'; $printDefault = 'auto'; require __DIR__ . '/../partials/print_bar.php'; ?>
+    <?php $printDoc = 'schedule'; require __DIR__ . '/../partials/print_bar.php'; ?>
     <div class="print-actions no-print">
         <a href="/sales/<?= $sid ?>/receipt" class="btn btn-ghost"><?= Icon::svg('chevron-left') ?> <?= t('sales.receipt') ?></a>
         <a href="/sales/<?= $sid ?>/contract" class="btn btn-ghost"><?= Icon::svg('receipt') ?> <?= t('print.contract_short') ?></a>

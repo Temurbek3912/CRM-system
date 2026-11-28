@@ -1,13 +1,16 @@
 // Формат печати (partials/print_bar.php): «Авто» / 58 мм / 80 мм / A4.
 // Ставит <html data-paper="…"> (ширина документа — в CSS .print-doc) и правило @page для бумаги.
-// Выбор запоминается в браузере этого компьютера отдельно для каждого вида документа.
+// Умолчание — из настроек магазина (data-print-default, этап 7.12). Выбор на документе запоминается в браузере
+// этого компьютера отдельно для каждого вида документа и только при том же умолчании: ключ содержит умолчание,
+// поэтому смена бумаги в настройках сразу действует на всех компьютерах.
 (function () {
     'use strict';
     var bar = document.querySelector('.print-bar[data-print-doc]');
     if (!bar) { return; }
-    var key = 'qarz.paper.' + bar.getAttribute('data-print-doc');
     var allowed = ['auto', '58', '80', 'a4'];
     var fallback = bar.getAttribute('data-print-default') || 'auto';
+    if (allowed.indexOf(fallback) < 0) { fallback = 'auto'; }
+    var key = 'qarz.paper.' + bar.getAttribute('data-print-doc') + '.' + fallback;
 
     var pageStyle = document.createElement('style');
     pageStyle.id = 'printPageRule';

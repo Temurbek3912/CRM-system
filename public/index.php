@@ -311,6 +311,9 @@ $router->post('/settings/restore/rollback', [$settings, 'rollbackRestore']);
 $router->post('/settings/backup-cloud', [$settings, 'saveCloudBackup']);
 $router->post('/settings/shop', [$settings, 'saveShop']);
 $router->post('/settings/privacy', [$settings, 'savePrivacy']);   // «Скрытие сумм» (этап 7.3)
+$router->post('/settings/printer', [$settings, 'savePrinter']);   // «Принтер и наклейки» (этап 7.12)
+$router->post('/settings/labels', [$settings, 'saveLabels']);
+$router->get('/settings/printer/test', [$settings, 'printerTest']);
 $router->post('/settings/backup-cloud/run', [$settings, 'runCloudBackupNow']);
 $router->post('/settings/telegram/client', [$settings, 'saveTelegramClient']);
 $router->post('/settings/telegram/client/check', [$settings, 'checkClientBotNow']);

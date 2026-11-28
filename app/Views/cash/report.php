@@ -119,7 +119,7 @@ $cur = t('common.currency');
     <?php endif; ?>
 </main>
 
-<?php $printDoc = 'zreport'; $printDefault = 'auto'; require __DIR__ . '/../partials/print_bar.php'; ?>
+<?php $printDoc = 'zreport'; require __DIR__ . '/../partials/print_bar.php'; ?>
 <div class="print-actions no-print">
     <a href="/cash" class="btn btn-ghost"><?= Icon::svg('chevron-left') ?> <?= t('shift.title') ?></a>
 </div>

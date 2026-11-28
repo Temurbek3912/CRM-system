@@ -26,6 +26,8 @@
 // Этап 7.11 «Штрихкоды»: фильтры, галочки, «по 1» / вручную, предпросмотр, размер запоминается; «Печать» 3 товаров
 // × 2 наклейки — у всех наклеек верх полос и верх цены на одной высоте (±0,2 мм), цифры → цена ≥ 2 мм, полосы
 // EAN-13 расшифровываются обратно в код товара; «Создать код»; на телефоне — итог и «Печать» внизу экрана.
+// Этап 7.12 «Принтер и наклейки»: бумага по умолчанию из настроек → чек открывается на ней, выбор на чеке запоминается
+// до смены умолчания; тестовые страницы: линейка 200 мм, квадрат 20 × 20 мм, штрихкод, рамка и образец наклейки.
 import { chromium } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -52,6 +54,7 @@ let payLogFrom = null;
 let goods76 = null;   // этап 7.6: тестовые товар, категории, приход и файлы фото — убираются в конце
 let stock77 = null;   // этап 7.7: тестовый товар «только на складе» и его перемещения — убираются в конце
 let bc711 = null;     // этап 7.11: три тестовых товара (короткое, длинное название, без кода) и настройки наклейки
+let pr712 = null;     // этап 7.12: бумага по умолчанию (что было до прогона) и журнал
 
 let passed = 0;
 let failed = 0;
@@ -717,6 +720,88 @@ try {
     ok('«Штрихкоды» без ошибок JavaScript', bcErrors.length === 0, bcErrors.join(' | '));
   }
 
+  console.log('== «Принтер и наклейки» (7.12): бумага по умолчанию, проверка принтера');
+  {
+    pr712 = { log: Number(sql('SELECT COALESCE(MAX(id), 0) FROM activity_log')),
+      keep: sql("SELECT CONCAT(setting_key, '=', setting_value) FROM app_settings WHERE setting_key LIKE 'paper\\_%'").split('\n').filter(Boolean) };
+    sql("DELETE FROM app_settings WHERE setting_key LIKE 'paper\\_%'");
+    const pp = await context.newPage();
+    const prErrors = [];
+    pp.on('pageerror', (e) => prErrors.push(String(e)));
+    pp.on('console', (m) => { if (m.type() === 'error') { prErrors.push(m.text()); } });
+    await pp.addInitScript(() => { window.print = () => { window.__printed = (window.__printed || 0) + 1; }; });
+    await pp.goto(`${BASE}/settings?tab=printer`);
+    ok('«Принтер и наклейки»: бумага, наклейки и проверка на одной странице', await pp.locator('#prPaper input[name="paper[receipt]"][value=auto]').isChecked()
+      && await pp.locator('#prPaper input[name="paper[contract]"][value=a4]').isChecked() && await pp.locator('#prLabels').isVisible()
+      && (await pp.locator('#prTest a[href^="/settings/printer/test"]').count()) === 2);
+    await pp.click('#prPaper input[name="paper[receipt]"][value="80"] + span');
+    await Promise.all([pp.waitForNavigation(), pp.click('#prPaper button[type=submit]')]);
+    ok('чек по умолчанию 80 мм — сохранено для магазина', await waitFor(async () => sql("SELECT setting_value FROM app_settings WHERE setting_key = 'paper_receipt'") === '80')
+      && await waitFor(async () => pp.locator('#prPaper input[name="paper[receipt]"][value="80"]').isChecked()),
+      `${sql("SELECT setting_value FROM app_settings WHERE setting_key = 'paper_receipt'")} ${pp.url()} ${await pp.locator('#prPaper input:checked').evaluateAll((a) => a.map((i) => i.name + '=' + i.value).join(','))}`);
+    const paper = () => pp.evaluate(() => document.documentElement.getAttribute('data-paper'));
+    const docW = () => pp.locator('.print-doc').evaluate((el) => el.getBoundingClientRect().width * 25.4 / 96);
+    await pp.goto(`${BASE}/sales/1/receipt`);
+    ok('чек открывается на 80 мм (ширина документа 80 мм)', (await paper()) === '80' && Math.abs((await docW()) - 80) < 0.5, String(await docW()));
+    await pp.click('.print-bar label:has(input[value="58"])');
+    await pp.reload();
+    ok('выбор 58 на самом чеке запоминается на этом компьютере', (await paper()) === '58');
+    await pp.goto(`${BASE}/settings?tab=printer`);
+    await pp.click('#prPaper input[name="paper[receipt]"][value="a4"] + span');
+    await Promise.all([pp.waitForNavigation(), pp.click('#prPaper button[type=submit]')]);
+    await pp.goto(`${BASE}/sales/1/receipt`);
+    ok('умолчание поменяли на A4 — чек сразу на A4 (старый выбор компьютера не мешает)', (await paper()) === 'a4');
+    await pp.goto(`${BASE}/settings?tab=printer`);
+    await pp.click('#prPaper input[name="paper[receipt]"][value="80"] + span');
+    await Promise.all([pp.waitForNavigation(), pp.click('#prPaper button[type=submit]')]);
+
+    // Тестовая страница чекового принтера: всё в настоящих миллиметрах. Бумага — как у чека на этом компьютере;
+    // выбор 58 выше запомнен при умолчании 80 — сбрасываем, чтобы увидеть умолчание магазина.
+    await pp.evaluate(() => { try { localStorage.removeItem('qarz.paper.receipt.80'); } catch (e) { /* */ } });
+    await pp.goto(`${BASE}/settings/printer/test?kind=receipt`);
+    const ready = async () => waitFor(async () => (await pp.evaluate(() => document.body.dataset.ready)) === '1');
+    ok('проверка чекового принтера готова', await ready());
+    const geo = await pp.evaluate(() => {
+      const mm = (px) => px * 25.4 / 96;
+      const r = (sel) => document.querySelector(sel).getBoundingClientRect();
+      const bars = document.querySelector('.pt-bars');
+      return { ruler: mm(r('.pt-ruler__svg').width), sq: [mm(r('.pt-square').width), mm(r('.pt-square').height)],
+        bars: bars.getAttribute('data-bits') || '', barsW: mm(bars.getBoundingClientRect().width), barsH: mm(bars.getBoundingClientRect().height),
+        paper: document.documentElement.getAttribute('data-paper'), label: document.querySelector('[data-pt-paper]').textContent.trim(),
+        logo: !!document.querySelector('.pt-doc img.doc-logo'), dark: document.documentElement.hasAttribute('data-theme') };
+    });
+    ok('линейка 200 мм, квадрат 20 × 20 мм', Math.abs(geo.ruler - 200) < 0.3 && geo.sq.every((v) => Math.abs(v - 20) < 0.3), JSON.stringify(geo));
+    ok('штрихкод EAN-13: 95 модулей + поля, модуль 0,33 мм, высота 10 мм', geo.bars.length === 95 && Math.abs(geo.barsW - 113 * 0.33) < 0.3 && Math.abs(geo.barsH - 10) < 0.3, JSON.stringify(geo));
+    ok('бумага — из настроек (80 мм), логотип на месте, страница светлая', geo.paper === '80' && /80/.test(geo.label) && geo.logo && !geo.dark, JSON.stringify(geo));
+    ok('на тестовой странице только чёрный и белый', await pp.evaluate(() => [...document.querySelectorAll('.pt-doc *:not(img)')].every((e) => {
+      const c = getComputedStyle(e).color; return c === 'rgb(0, 0, 0)' || c === 'rgb(17, 17, 17)'; })));
+    await pp.click('.print-bar [data-print]');
+    ok('«Печать» открывает окно печати', (await pp.evaluate(() => window.__printed || 0)) === 1);
+
+    // Тестовая страница принтера наклеек: рамка ровно по наклейке и образец.
+    await pp.goto(`${BASE}/settings/printer/test?kind=label`);
+    ok('проверка принтера наклеек готова', await ready());
+    await pp.emulateMedia({ media: 'print' });
+    const lg = await pp.evaluate(() => {
+      const mm = (px) => Math.round(px * 25.4 / 96 * 100) / 100;
+      const f = document.querySelector('.pt-frame').getBoundingClientRect();
+      const l = document.querySelector('.lbl');
+      return { frame: [mm(f.width), mm(f.height)], lbl: [mm(l.getBoundingClientRect().width), mm(l.getBoundingClientRect().height)],
+        type: l.getAttribute('data-type'), brk: getComputedStyle(document.querySelector('.pt-frame')).breakAfter, bar: getComputedStyle(document.querySelector('.lbl-bar')).display };
+    });
+    await pp.emulateMedia({ media: 'screen' });
+    ok('рамка и образец 50 × 30 мм, каждая — своя страница, панель не печатается', lg.frame[0] === 50 && lg.frame[1] === 30 && lg.lbl[0] === 50 && lg.lbl[1] === 30
+      && lg.type === 'ean13' && lg.brk === 'page' && lg.bar === 'none', JSON.stringify(lg));
+    await pp.click('.lbl-bar [data-print]');
+    ok('«Печать» на наклейке открывает окно печати', await waitFor(async () => (await pp.evaluate(() => window.__printed || 0)) === 1));
+
+    await pp.setViewportSize({ width: 375, height: 812 });
+    await pp.goto(`${BASE}/settings?tab=printer`);
+    ok('телефон: «Принтер и наклейки» не шире экрана', await pp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await pp.close();
+    ok('«Принтер и наклейки» без ошибок JavaScript', prErrors.length === 0, prErrors.join(' | '));
+  }
+
   console.log('== Тема: светлая по умолчанию, «луна» в шапке, печать светлая (7.1, 7.2)');
   const bodyBg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const isLight = (rgb) => { const n = (rgb.match(/\d+/g) || []).map(Number); return n.length >= 3 && (n[0] + n[1] + n[2]) / 3 > 200; };
@@ -911,6 +996,16 @@ try {
       sql("DELETE FROM app_settings WHERE setting_key IN ('label_size', 'label_fields')");
       sql('ALTER TABLE products AUTO_INCREMENT = 1; ALTER TABLE activity_log AUTO_INCREMENT = 1');
       ok('уборка 7.11: тестовые товары и настройки наклейки удалены', sql(`SELECT COUNT(*) FROM products WHERE id > ${bc711.p}`) === '0');
+    }
+    if (pr712) {
+      sql("DELETE FROM app_settings WHERE setting_key LIKE 'paper\\_%'");
+      for (const kv of pr712.keep) {
+        const [k, v] = [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)];
+        if (/^paper_[a-z]+$/.test(k) && /^[a-z0-9]+$/.test(v)) { sql(`INSERT INTO app_settings (setting_key, setting_value) VALUES ('${k}', '${v}')`); }
+      }
+      sql(`DELETE FROM activity_log WHERE id > ${pr712.log} AND entity_type = 'settings'`);
+      sql('ALTER TABLE activity_log AUTO_INCREMENT = 1');
+      ok('уборка 7.12: бумага по умолчанию как до прогона', sql("SELECT COUNT(*) FROM app_settings WHERE setting_key LIKE 'paper\\_%'") === String(pr712.keep.length));
     }
     if (logFrom !== null) {
       sql(`DELETE FROM user_permissions WHERE user_id = (SELECT id FROM users WHERE username = '${CASH_LOGIN}')`);

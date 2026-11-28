@@ -2822,3 +2822,52 @@ main > .ui-veil { margin-top: var(--gap-md, 16px); }
   .bc-selbar .ui-seg { width: 100%; }
   .bc-selbar .ui-seg > button { flex: 1; justify-content: center; padding: 6px 4px; }
 }
+
+/* ==== Настройки → «Принтер и наклейки» и «Проверить принтер» (этап 7.12) ============================================ */
+.pr-pane { display: grid; gap: 16px; align-content: start; }
+.pr-card { display: flex; flex-direction: column; gap: 12px; }
+.pr-card .set-h, .pr-card .rp-muted { margin-bottom: 0; }
+.pr-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0; padding: 10px 0 0;
+  border: 0; border-top: 1px solid var(--line); min-width: 0; }
+.pr-row__t { float: left; display: flex; flex-direction: column; gap: 2px; padding: 0; margin: 0; min-width: 0; }
+.pr-row__t small { color: var(--muted); font-size: var(--fs-sm); }
+.pr-row .ui-seg { position: relative; }
+.pr-sect { margin: 0; padding: 0; border: 0; min-width: 0; }
+.pr-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pr-tips { margin: 0; padding-left: 1.2em; color: var(--muted); font-size: var(--fs-sm); display: grid; gap: 4px; }
+.print-bar-set { flex-basis: 100%; text-align: center; font-size: 13px; color: var(--ink-secondary, #666); }
+@media (max-width: 600px) {
+  .pr-row { flex-direction: column; align-items: stretch; }
+  .pr-row .ui-seg { width: 100%; }
+  .pr-row .privacy-choice { flex: 1; justify-content: center; }
+  .pr-row .privacy-choice span { width: 100%; justify-content: center; padding: 0 6px; }
+}
+
+/* Тестовая страница: всё в мм, только чёрный */
+.pt-doc, .pt-doc h2 { color: #000; }
+.pt-sub { text-align: center; font-size: .92em; margin-bottom: 3mm; }
+.pt-cap { margin: 3mm 0 1mm; font-size: .9em; }
+.pt-ruler { overflow: hidden; width: 100%; }
+.pt-ruler__svg, .pt-frame__svg { display: block; flex: none; }
+.pt-row { display: flex; align-items: center; gap: 3mm; margin-top: 3mm; }
+.pt-row .pt-cap { margin: 0; }
+.pt-square { flex: none; box-sizing: border-box; width: 20mm; height: 20mm; border: .3mm solid #000; }
+.pt-code { display: flex; flex-direction: column; align-items: center; }
+.pt-bars { display: block; }
+.pt-digits { font: 600 2.6mm/1.2 var(--f-body); letter-spacing: .6mm; }
+.pt-t { margin: 0; font-size: 1em; }
+.pt-t--s { font-size: .8em; }
+.pt-t--l { font-size: 1.4em; font-weight: 700; }
+.pt-black { height: 4mm; margin-top: 3mm; background: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.pt-help { max-width: 560px; font-size: 14px; color: var(--ink-secondary, #555); }
+.pt-help p { margin: 0 0 6px; }
+.pt-frame { box-sizing: border-box; position: relative; width: var(--l-w); height: var(--l-h); padding: 1mm 2mm; overflow: hidden; background: #fff; color: #000;
+  border: .3mm solid #000; display: flex; flex-direction: column; align-items: center; justify-content: space-between; font-family: var(--f-head); }
+.pt-frame__rx { width: 100%; overflow: hidden; }
+.pt-frame__size { font-size: calc(var(--l-h) * .16); line-height: 1; }
+.pt-frame__t { font-size: calc(var(--l-h) * .07); text-align: center; line-height: 1.1; }
+.lbl-page .pt-frame { box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
+@media print {
+  .lbl-page .pt-frame { box-shadow: none; break-after: page; page-break-after: always; }
+}
+.pr-card > .ui-btn { align-self: flex-start; }

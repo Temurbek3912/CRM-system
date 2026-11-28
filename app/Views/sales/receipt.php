@@ -110,7 +110,7 @@ $shop = \App\Core\ShopInfo::all();
         <p class="sub" style="margin-top:14px;"><?= t('sales.thank_you') ?></p>
     </div>
 
-    <?php $printDoc = 'receipt'; $printDefault = 'auto'; require __DIR__ . '/../partials/print_bar.php'; ?>
+    <?php $printDoc = 'receipt'; require __DIR__ . '/../partials/print_bar.php'; ?>
     <div class="print-actions no-print">
         <?php if ($plan): ?>
             <a href="/sales/<?= (int)$sale['id'] ?>/schedule" class="btn btn-ghost"><?= Icon::svg('calendar') ?> <?= t('print.schedule_title') ?></a>

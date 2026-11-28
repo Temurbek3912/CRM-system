@@ -138,7 +138,8 @@ for row in "sales.create|GET|/sales/create" "returns.manage|GET|/reports/returns
            "reports.view|GET|/reports" "debts.mass_remind|GET|/debts/mass" "clients.broadcast|GET|/broadcast" \
            "clients.delete|POST|/clients/999999/delete" "stock.move|POST|/products/999999/move" "cash.shift|POST|/cash/move" \
            "cash.pay_out|POST|/cash/payout/999999" "clients.create|POST|/clients/quick" \
-           "clients.create|POST|/clients/999999/photo" "stock.move|POST|/products/stock/move"; do
+           "clients.create|POST|/clients/999999/photo" "stock.move|POST|/products/stock/move" \
+           "labels.print|POST|/settings/labels" "labels.print|GET|/settings/printer/test?kind=label"; do
   ab="${row%%|*}"; rest="${row#*|}"; method="${rest%%|*}"; path="${rest#*|}"
   others=""; for d in $DEFAULT_PERMS; do [ "$d" != "$ab" ] && others="$others $d"; done
   # shellcheck disable=SC2086
@@ -454,7 +455,9 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/sales/999999/cont
 
 echo "== Z-отчёт на чековой ленте (этап 5.2)"
 ZSHIFT="$(sql "SELECT id FROM cash_shifts WHERE closed_at IS NOT NULL ORDER BY id DESC LIMIT 1")"
-if [ -z "$ZSHIFT" ]; then bad "нет закрытой смены для Z-отчёта"; else
+# Смена уже была открыта (её не трогаем, закрытых нет) — та же печатная страница X-отчёта.
+[ -z "$ZSHIFT" ] && ZSHIFT="${OPEN_SHIFT:-}"
+if [ -z "$ZSHIFT" ]; then bad "нет смены для Z-отчёта"; else
   body="$(curl -s -b "$JAR" -w '\n%{http_code}' "$BASE/cash/shifts/$ZSHIFT")"
   code="${body##*$'\n'}"
   [ "$code" = "200" ] && ok "Z-отчёт смены №$ZSHIFT → 200" || bad "Z-отчёт → $code"
@@ -973,6 +976,78 @@ qsql0 "DELETE FROM products WHERE id > $P711"; qsql0 "ALTER TABLE products AUTO_
 qsql0 "DELETE FROM branches WHERE id = 98"; qsql0 "ALTER TABLE branches AUTO_INCREMENT = 1"
 qsql0 "DELETE FROM activity_log WHERE id > $LOG711"; qsql0 "ALTER TABLE activity_log AUTO_INCREMENT = 1"
 [ "$(qsql0 "SELECT COUNT(*) FROM products")" = "$P711" ] || [ "$(qsql0 "SELECT COUNT(*) FROM products WHERE id > $P711")" = "0" ] && ok "уборка 7.11: тестовые товары и филиал удалены" || bad "после 7.11 остались товары"
+
+echo "== Этап 7.12: «Принтер и наклейки» — бумага по умолчанию, наклейки, проверка принтера"
+# Цикл прав выше сохранял наклейку (POST /settings/labels без полей) — начинаем с настроек по умолчанию.
+# Бумагу, если владелец её уже выбрал, запоминаем и возвращаем в конце.
+PAPER_KEEP="$(qsql0 "SELECT CONCAT(setting_key, '=', setting_value) FROM app_settings WHERE setting_key IN ('paper_receipt','paper_zreport','paper_contract')" | tr '\n' ' ')"
+qsql0 "DELETE FROM app_settings WHERE setting_key IN ('label_size','label_fields','paper_receipt','paper_zreport','paper_contract')"
+LOG712="$(qsql0 "SELECT COALESCE(MAX(id), 0) FROM activity_log")"
+page="$(curl -s -b "$JAR" "$BASE/settings?tab=printer")"
+grep -q 'action="/settings/printer"' <<<"$page" && [ "$(grep -o 'name="paper\[[a-z]*\]"' <<<"$page" | wc -l)" = "12" ] \
+  && grep -q 'name="paper\[receipt\]" value="auto" checked' <<<"$page" && grep -q 'name="paper\[contract\]" value="a4" checked' <<<"$page" \
+  && ok "владелец: бумага для чека, смены и договора (Авто / Авто / A4 по умолчанию)" || bad "нет формы бумаги по умолчанию"
+grep -q 'action="/settings/labels"' <<<"$page" && grep -q 'name="size" value="50x30" checked' <<<"$page" \
+  && grep -q '/settings/printer/test?kind=receipt' <<<"$page" && grep -q '/settings/printer/test?kind=label' <<<"$page" \
+  && ok "наклейки 50 × 30 и кнопки «Проверить принтер» в одном месте" || bad "нет наклеек или проверки принтера на экране"
+t="$(csrf "/settings?tab=printer")"
+loc="$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$t" --data-urlencode "paper[receipt]=80" \
+  --data-urlencode "paper[zreport]=58" --data-urlencode "paper[contract]=evil" --data-urlencode "paper[other]=a4" "$BASE/settings/printer")"
+[ "$(qsql0 "SELECT GROUP_CONCAT(CONCAT(setting_key, '=', setting_value) ORDER BY setting_key) FROM app_settings WHERE setting_key LIKE 'paper\_%'")" = "paper_receipt=80,paper_zreport=58" ] \
+  && [ "$loc" = "$BASE/settings?tab=printer" ] && ok "сохранено: чек 80, смена 58; чужое значение и вид отброшены" || bad "бумага не сохранилась: $loc"
+[ "$(qsql0 "SELECT COUNT(*) FROM activity_log WHERE id > $LOG712 AND details='paper_receipt=80,paper_zreport=58'")" = "1" ] && ok "в журнале: что поменяли" || bad "нет записи в журнале"
+page="$(curl -s -b "$JAR" "$BASE/settings?tab=printer")"
+grep -q 'name="paper.receipt." value="80" checked' <<<"$page" && grep -q 'name="paper.zreport." value="58" checked' <<<"$page"   && ok "после сохранения на экране отмечены 80 и 58" || bad "сохранённая бумага не отмечена на экране"
+PS="$(qsql0 "SELECT sale_id FROM installment_plans ORDER BY id LIMIT 1")"
+grep -q 'data-print-doc="receipt" data-print-default="80"' <<<"$(curl -s -b "$JAR" "$BASE/sales/$PS/receipt")" \
+  && grep -q 'data-print-doc="schedule" data-print-default="80"' <<<"$(curl -s -b "$JAR" "$BASE/sales/$PS/schedule")" \
+  && grep -q 'data-print-doc="contract" data-print-default="a4"' <<<"$(curl -s -b "$JAR" "$BASE/sales/$PS/contract")" \
+  && ok "чек и график открываются на 80 мм, договор — на A4" || bad "печатные страницы не берут бумагу из настроек"
+ZS="$(qsql0 "SELECT id FROM cash_shifts ORDER BY id DESC LIMIT 1")"
+if [ -n "$ZS" ]; then
+  grep -q 'data-print-doc="zreport" data-print-default="58"' <<<"$(curl -s -b "$JAR" "$BASE/cash/shifts/$ZS")" && ok "отчёт по смене — 58 мм" || bad "Z-отчёт не берёт бумагу"
+fi
+grep -q 'class="print-bar-set" href="/settings?tab=printer"' <<<"$(curl -s -b "$JAR" "$BASE/sales/$PS/receipt")" && ok "на чеке владельцу — ссылка «изменить в настройках»" || bad "нет ссылки на настройки на чеке"
+t="$(csrf "/settings?tab=printer")"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$t" --data-urlencode "size=58x40" --data-urlencode "f[]=name" --data-urlencode "f[]=price" "$BASE/settings/labels"
+[ "$(qsql0 "SELECT setting_value FROM app_settings WHERE setting_key='label_size'")|$(qsql0 "SELECT setting_value FROM app_settings WHERE setting_key='label_fields'")" = "58x40|name,price" ] \
+  && grep -q 'name="size" value="58x40" checked' <<<"$(curl -s -b "$JAR" "$BASE/barcodes")" \
+  && ok "наклейка 58 × 40 из настроек — та же на экране «Штрихкоды»" || bad "наклейка из настроек не сохранилась"
+for k in receipt label; do
+  body="$(curl -s -b "$JAR" -w '\n%{http_code}' "$BASE/settings/printer/test?kind=$k")"
+  code="${body##*$'\n'}"
+  if [ "$code" != "200" ] || grep -qiE '(Fatal error|Warning:|Notice:|Deprecated:)' <<<"$body"; then bad "проверка принтера $k → $code"; continue; fi
+  grep -qE '<script>|<script [^>]*>[^<]' <<<"$body" && bad "проверка принтера $k: встроенный скрипт"
+  grep -q 'data-theme' <<<"$body" && bad "проверка принтера $k: тёмная тема на печати"
+  case $k in
+    receipt) grep -q 'class="pt-ruler__svg" width="200mm"' <<<"$body" && grep -q 'class="pt-square"' <<<"$body" && grep -q 'data-code="4006381333931"' <<<"$body" \
+               && grep -q 'data-print-doc="receipt" data-print-default="80"' <<<"$body" && grep -q 'class="doc-logo"' <<<"$body" \
+               && ok "проверка чекового принтера: линейка 200 мм, квадрат, штрихкод, логотип, бумага 80" || bad "тестовая страница чека не та";;
+    label) grep -q '@page { size: 58mm 40mm; margin: 0; }' <<<"$body" && grep -q 'data-pt-frame' <<<"$body" && grep -q 'class="lbl" data-code="4006381333931"' <<<"$body" \
+               && grep -q 'class="lbl-sheet pt-lsheet f-name f-price"' <<<"$body" \
+               && ok "проверка принтера наклеек: @page 58 × 40, рамка с линейкой, образец наклейки" || bad "тестовая страница наклейки не та";;
+  esac
+done
+# Кассир: бумагу только видит; наклейки и проверка — по labels.print.
+CJAR="$(mktemp)"
+CTOKEN="$(curl -s -b "$CJAR" -c "$CJAR" "$BASE/login" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')"
+curl -s -o /dev/null -b "$CJAR" -c "$CJAR" --data-urlencode "_csrf=$CTOKEN" --data-urlencode "username=$CASH_LOGIN" --data-urlencode "password=$CASH_PASS" "$BASE/login"
+page="$(curl -s -b "$CJAR" "$BASE/settings?tab=printer")"
+! grep -q 'action="/settings/printer"' <<<"$page" && grep -q 'data-paper-now="receipt">80' <<<"$page" && grep -q 'action="/settings/labels"' <<<"$page" \
+  && ok "кассир: бумага только для чтения (80 мм), наклейки — может" || bad "кассир на «Принтер и наклейки» видит не то"
+t="$(curl -s -b "$CJAR" -c "$CJAR" "$BASE/settings?tab=printer" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')"
+code="$(curl -s -o /dev/null -w '%{http_code}' -b "$CJAR" --data-urlencode "_csrf=$t" --data-urlencode "paper[receipt]=a4" "$BASE/settings/printer")"
+[ "$code" = "403" ] && [ "$(qsql0 "SELECT setting_value FROM app_settings WHERE setting_key='paper_receipt'")" = "80" ] && ok "кассир POST /settings/printer → 403, бумага не изменилась" || bad "кассир поменял бумагу: $code"
+grep -q 'print-bar-set' <<<"$(curl -s -b "$CJAR" "$BASE/sales/$PS/receipt")" && bad "кассиру видна ссылка на настройки бумаги" || ok "кассиру на чеке ссылки на настройки нет"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b "$CJAR" "$BASE/settings/printer/test?kind=receipt")" = "200" ] && ok "кассир: проверка чекового принтера открывается" || bad "кассиру не открылась проверка принтера"
+rm -f "$CJAR"
+code="$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" --data-urlencode "paper[receipt]=a4" "$BASE/settings/printer")"
+[ "$(qsql0 "SELECT setting_value FROM app_settings WHERE setting_key='paper_receipt'")" = "80" ] && ok "без CSRF бумага не меняется ($code)" || bad "бумага изменилась без CSRF"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/settings/printer/test?kind=receipt")" = "302" ] && ok "без входа проверка принтера → вход" || bad "проверка принтера открыта без входа"
+qsql0 "DELETE FROM app_settings WHERE setting_key IN ('label_size','label_fields','paper_receipt','paper_zreport','paper_contract')"
+for kv in $PAPER_KEEP; do qsql0 "INSERT INTO app_settings (setting_key, setting_value) VALUES ('${kv%%=*}', '${kv#*=}')"; done
+qsql0 "DELETE FROM activity_log WHERE id > $LOG712"; qsql0 "ALTER TABLE activity_log AUTO_INCREMENT = 1"
+grep -q 'data-print-default="auto"' <<<"$(curl -s -b "$JAR" "$BASE/sales/$PS/receipt")" || [ -n "$PAPER_KEEP" ] && ok "уборка 7.12: настройки бумаги и наклейки возвращены" || bad "после 7.12 осталась бумага"
 
 echo "== Уборка: тестовая продажа и смена не остаются в базе"
 # Иначе каждый прогон оставлял в демо-базе чек, возврат и закрытую смену (этап 5.6). QARZ_SMOKE_KEEP=1 — оставить.

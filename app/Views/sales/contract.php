@@ -146,7 +146,7 @@ ob_start(); ?>
     </div>
 </main>
 <?php if (!$standalone): ?>
-    <?php $printDoc = 'contract'; $printDefault = 'a4'; require __DIR__ . '/../partials/print_bar.php'; ?>
+    <?php $printDoc = 'contract'; require __DIR__ . '/../partials/print_bar.php'; ?>
     <div class="print-actions no-print">
         <?php if (!empty($client['telegram_chat_id']) && TelegramNotifier::isConfigured(TelegramNotifier::CLIENT)): ?>
             <form method="post" action="/sales/<?= $sid ?>/contract/send?lang=<?= View::e($docLang) ?>" data-confirm="<?= View::e(t('print.send_confirm', ['name' => $client['full_name'] ?? ''])) ?>">

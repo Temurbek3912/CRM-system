@@ -1615,6 +1615,38 @@ check('штрихкоды без интернета: Code 128 для чужих 
     && !preg_match('#https?://(?!www\.w3\.org/2000/svg)#', $renderJs) && !str_contains($printView, 'http'));
 
 // =====================================================================================================
+echo "\n== Этап 7.12: «Принтер и наклейки» — бумага по умолчанию, проверка принтера\n";
+$setSrc712 = (string) file_get_contents(dirname(__DIR__) . '/app/Controllers/SettingsController.php');
+check('бумага по умолчанию: только settings.manage и CSRF',
+    (bool) preg_match("/function savePrinter\\(\\): void\\s*\\{\\s*Auth::requirePermission\\('settings\\.manage'\\);\\s*Csrf::requireValid\\(\\);/", $setSrc712)
+    && in_array('settings.manage', Permissions::OWNER_ONLY, true));
+check('наклейки из настроек: labels.print и CSRF (как на «Штрихкодах»)',
+    (bool) preg_match("/function saveLabels\\(\\): void\\s*\\{\\s*Auth::requirePermission\\('labels\\.print'\\);\\s*Csrf::requireValid\\(\\);/", $setSrc712));
+check('проверка принтера: после входа, наклейка — labels.print',
+    (bool) preg_match("/function printerTest\\(\\): void\\s*\\{\\s*Auth::requireLogin\\(\\);.*?if \\(\\\$kind === 'label'\\) \\{\\s*Auth::requirePermission\\('labels\\.print'\\);/s", $setSrc712));
+$indexSrc712 = (string) file_get_contents(dirname(__DIR__) . '/public/index.php');
+check('адреса 7.12 в роутере', str_contains($indexSrc712, "\$router->post('/settings/printer', [\$settings, 'savePrinter'])")
+    && str_contains($indexSrc712, "\$router->post('/settings/labels', [\$settings, 'saveLabels'])")
+    && str_contains($indexSrc712, "\$router->get('/settings/printer/test', [\$settings, 'printerTest'])"));
+$db->exec("DELETE FROM app_settings WHERE setting_key IN ('paper_receipt', 'paper_zreport', 'paper_contract')");
+$def712 = \App\Services\PrintSettings::all();
+$ch712 = \App\Services\PrintSettings::save(['receipt' => '80', 'zreport' => 'evil', 'contract' => 'a4', 'other' => '58']);
+check('бумага: по умолчанию Авто / Авто / A4; сохраняется только известное и изменённое',
+    $def712 === ['receipt' => 'auto', 'zreport' => 'auto', 'contract' => 'a4'] && $ch712 === ['paper_receipt=80']
+    && \App\Services\PrintSettings::paper('receipt') === '80' && \App\Services\PrintSettings::paper('schedule') === '80'
+    && \App\Services\PrintSettings::paper('zreport') === 'auto' && \App\Services\PrintSettings::paper('contract') === 'a4', [$def712, $ch712]);
+\App\Core\Settings::set('paper_zreport', '<script>');
+check('испорченное значение в базе → умолчание', \App\Services\PrintSettings::paper('zreport') === 'auto');
+$barSrc = (string) file_get_contents(dirname(__DIR__) . '/app/Views/partials/print_bar.php');
+$ptView = (string) file_get_contents(dirname(__DIR__) . '/app/Views/settings/printer_test.php');
+$pfJs = (string) file_get_contents(dirname(__DIR__) . '/public/assets/js/print-format.js');
+check('печатные страницы берут бумагу из настроек; выбор компьютера привязан к умолчанию',
+    str_contains($barSrc, 'PrintSettings::paper($printDoc)') && str_contains($pfJs, "'qarz.paper.' + bar.getAttribute('data-print-doc') + '.' + fallback")
+    && !preg_match("/\\\$printDefault = '/", (string) file_get_contents(dirname(__DIR__) . '/app/Views/sales/receipt.php')));
+check('тестовая страница: без data-theme, текст через View::e/t, без внешних адресов',
+    !str_contains($ptView, 'data-theme') && !preg_match('#https?://#', $ptView) && !preg_match('/<\?=\s*\$shop\b/', $ptView));
+
+// =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {
     @unlink($f);
 }
