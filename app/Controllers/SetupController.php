@@ -45,6 +45,12 @@ class SetupController
         $username = trim((string) ($_POST['username'] ?? ''));
         $password = (string) ($_POST['password'] ?? '');
         $confirm  = (string) ($_POST['password_confirm'] ?? '');
+        // Шаг «Ваш магазин» (этап 7.10): телефон и адрес для чека, логотип — по желанию.
+        $contacts = [];
+        foreach (['shop_phone', 'shop_address'] as $key) {
+            $contacts[$key] = mb_substr(trim((string) preg_replace('/[\x00-\x1F]/u', '', (string) ($_POST[$key] ?? ''))), 0, 255);
+        }
+        $old = ['full_name' => $fullName, 'username' => $username, 'shop_name' => $shopName] + $contacts;
 
         $errors = [];
         if ($shopName === '') {
@@ -64,9 +70,23 @@ class SetupController
 
         if ($errors) {
             $_SESSION['setup_errors'] = $errors;
-            $_SESSION['setup_old'] = ['full_name' => $fullName, 'username' => $username, 'shop_name' => $shopName];
+            $_SESSION['setup_old'] = $old;
             header('Location: /setup');
             exit;
+        }
+
+        // Логотип — те же проверки, что в «Настройки → Магазин и логотип» (PNG/JPG/WebP/GIF, перерисовка в PNG, SVG нет).
+        $logoUrl = null;
+        $logoFile = $_FILES['shop_logo'] ?? null;
+        if (is_array($logoFile) && ($logoFile['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            [$ok, $result] = \App\Core\Upload::logo($logoFile);
+            if (!$ok) {
+                $_SESSION['setup_errors'] = [$result];
+                $_SESSION['setup_old'] = $old;
+                header('Location: /setup');
+                exit;
+            }
+            $logoUrl = $result;
         }
 
         $db = Database::connection();
@@ -76,6 +96,7 @@ class SetupController
             $count = (int) $db->query('SELECT COUNT(*) FROM users FOR UPDATE')->fetchColumn();
             if ($count > 0) {
                 $db->rollBack();
+                self::dropLogo($logoUrl);
                 header('Location: /login');
                 exit;
             }
@@ -93,6 +114,18 @@ class SetupController
                 'INSERT INTO app_settings (setting_key, setting_value) VALUES (\'shop_name\', :v)
                  ON DUPLICATE KEY UPDATE setting_value = :v2'
             )->execute(['v' => $shopName, 'v2' => $shopName]);
+            $setting = $db->prepare(
+                'INSERT INTO app_settings (setting_key, setting_value) VALUES (:k, :v)
+                 ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)'
+            );
+            foreach ($contacts as $key => $value) {
+                if ($value !== '') {
+                    $setting->execute(['k' => $key, 'v' => $value]);
+                }
+            }
+            if ($logoUrl !== null) {
+                $setting->execute(['k' => \App\Core\Brand::SETTING_LOGO, 'v' => $logoUrl]);
+            }
 
             $db->prepare(
                 "INSERT INTO users (branch_id, full_name, username, phone, password_hash, role, is_active, created_at)
@@ -109,12 +142,15 @@ class SetupController
                 $db->rollBack();
             }
             AppLog::write('Setup failed: ' . $e->getMessage());
+            self::dropLogo($logoUrl);
             $_SESSION['setup_errors'] = [t('err.setup_failed')];
-            $_SESSION['setup_old'] = ['full_name' => $fullName, 'username' => $username, 'shop_name' => $shopName];
+            $_SESSION['setup_old'] = $old;
             header('Location: /setup');
             exit;
         }
         \App\Core\Brand::reset();
+        // Значок и название для лаунчера Windows (этап 7.10): ярлыки получат имя магазина уже при следующем запуске.
+        \App\Services\BrandIcon::sync();
 
         // Сразу входим под новым владельцем — тем же путём, что и обычный вход.
         Auth::attempt($username, $password);
@@ -122,5 +158,13 @@ class SetupController
         $_SESSION['flash_success'] = t('flash.setup_done');
         header('Location: /dashboard');
         exit;
+    }
+
+    /** Загруженный логотип не пригодился (мастер не завершился) — удалить файл. */
+    private static function dropLogo(?string $url): void
+    {
+        if (($file = \App\Core\Brand::uploadedFile($url)) !== null) {
+            @unlink($file);
+        }
     }
 }

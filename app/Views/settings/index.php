@@ -418,81 +418,131 @@ if (!isset($sections[$tab])) {
 <?php endif; ?>
 
 <?php if ($tab === 'shop'): ?>
+<?php
+// «Магазин и логотип» (этап 7.10, макет 12): название и логотип вместо «ShopBase» — в программе, на чеке, наклейке и
+// в Windows (ярлык, значок у часов: brand\shop.ico и brand.json пишет App\Services\BrandIcon при сохранении).
+$bfLogo = \App\Core\Brand::customLogo();
+$bfName = (string) \App\Core\Settings::get('shop_name', '');
+$bfRest = array_diff_key(\App\Core\ShopInfo::FIELDS, array_flip(['shop_name', 'shop_phone', 'shop_address']));
+?>
 <div class="set-pane">
-    <form method="post" action="/settings/shop" class="ui-card set-card settings-shop" enctype="multipart/form-data">
+    <form method="post" action="/settings/shop" class="settings-shop bf" enctype="multipart/form-data">
         <?= Csrf::field() ?>
-        <h2 class="set-h"><?= t('settings.brand_title') ?></h2>
-        <p class="field-hint"><?= t('settings.brand_hint') ?></p>
-        <div class="brand-setting">
-            <img src="<?= View::e(\App\Core\Brand::logoUrl()) ?>" alt="" class="brand-preview">
+        <div class="ui-card set-card bf-main">
+            <h2 class="set-h"><?= Icon::svg('tag') ?> <?= t('bf.title') ?></h2>
             <div class="field">
-                <label for="shop_logo"><?= t('settings.brand_logo') ?></label>
-                <input type="file" id="shop_logo" name="shop_logo" accept="image/png,image/jpeg,image/webp,image/gif">
-                <p class="field-hint"><?= t('settings.brand_logo_hint') ?></p>
-                <?php if (\App\Core\Brand::customLogo() !== null): ?>
-                    <label class="set-check"><input type="checkbox" name="shop_logo_remove" value="1"> <?= t('settings.brand_logo_remove') ?></label>
+                <label for="shop_name"><?= t('settings.shop_name') ?></label>
+                <input type="text" id="shop_name" name="shop_name" maxlength="100" data-bp-name value="<?= View::e($bfName) ?>" placeholder="<?= View::e($shopInfo['shop_name']) ?>" autocomplete="organization" aria-describedby="bf-name-hint">
+                <p class="field-hint" id="bf-name-hint"><?= Icon::svg('pencil') ?> <?= t('bf.name_hint') ?></p>
+            </div>
+            <div class="field">
+                <span class="bf-lbl" id="bf-logo-lbl"><?= t('settings.brand_logo') ?></span>
+                <div class="bf-logo" role="group" aria-labelledby="bf-logo-lbl">
+                    <span class="bp-mark bp-mark--64" data-bp-mark><?php if ($bfLogo !== null): ?><img src="<?= View::e($bfLogo) ?>" alt=""><?php else: ?><span class="bp-ini"><?= View::e(\App\Core\Brand::initials()) ?></span><?php endif; ?></span>
+                    <div class="bf-logo__t">
+                        <b data-bp-file data-empty="<?= View::e($bfLogo !== null ? t('bf.logo_yours') : t('bf.logo_none')) ?>"><?= $bfLogo !== null ? t('bf.logo_yours') : t('bf.logo_none') ?></b>
+                        <small><?= t('bf.logo_hint') ?></small>
+                        <div class="bf-logo__btns">
+                            <label class="ui-btn ui-btn--sm bf-file"><?= Icon::svg('camera') ?> <span><?= $bfLogo !== null ? t('bf.logo_replace') : t('bf.logo_pick') ?></span>
+                                <input type="file" id="shop_logo" name="shop_logo" accept="image/png,image/jpeg,image/webp,image/gif" data-bp-logo aria-label="<?= View::e(t('settings.brand_logo')) ?>"></label>
+                            <?php if ($bfLogo !== null): ?>
+                                <label class="ui-btn ui-btn--sm bf-remove"><input type="checkbox" name="shop_logo_remove" value="1" data-bp-remove> <?= Icon::svg('trash') ?> <span><?= t('bf.logo_remove') ?></span></label>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                </div>
+                <p class="field-hint"><?= Icon::svg('printer') ?> <?= t('bf.logo_bw') ?></p>
+            </div>
+            <div class="bf-two">
+                <div class="field">
+                    <label for="shop_phone"><?= t('bf.phone') ?></label>
+                    <input type="text" id="shop_phone" name="shop_phone" maxlength="255" value="<?= View::e($shopInfo['shop_phone']) ?>" inputmode="tel" autocomplete="tel">
+                </div>
+                <div class="field">
+                    <label for="shop_address"><?= t('bf.address') ?></label>
+                    <input type="text" id="shop_address" name="shop_address" maxlength="255" value="<?= View::e($shopInfo['shop_address']) ?>" autocomplete="street-address">
+                </div>
+            </div>
+            <div class="field bf-wide">
+                <input type="hidden" name="<?= \App\Services\BrandIcon::SETTING_SHORTCUTS ?>" value="0">
+                <label class="ui-switch ui-switch--row"><input type="checkbox" role="switch" name="<?= \App\Services\BrandIcon::SETTING_SHORTCUTS ?>" value="1"<?= \App\Services\BrandIcon::shortcutsEnabled() ? ' checked' : '' ?>><span class="ui-switch__track"></span> <?= t('bf.shortcuts') ?></label>
+                <p class="field-hint"><?= t('bf.shortcuts_hint') ?></p>
+            </div>
+            <button type="submit" class="ui-btn ui-btn--accent ui-btn--lg bf-save"><?= Icon::svg('check') ?> <?= t('common.save') ?></button>
+        </div>
+
+        <div class="ui-card set-card">
+            <h2 class="set-h"><?= Icon::svg('eye') ?> <?= t('bf.preview') ?></h2>
+            <?php $bpName = $bfName !== '' ? $bfName : $shopInfo['shop_name']; $bpLogo = $bfLogo; $bpSub = $shopInfo['shop_address']; ?>
+            <?php require __DIR__ . '/../partials/brand_preview.php'; ?>
+            <details class="bf-honest">
+                <summary><?= t('bf.honest_title') ?></summary>
+                <p><?= t('bf.honest_text') ?></p>
+            </details>
+        </div>
+
+        <div class="ui-card set-card">
+            <h2 class="set-h"><?= Icon::svg('store') ?> <?= t('bf.more') ?></h2>
+            <p class="field-hint"><?= t('settings.shop_contacts_hint') ?></p>
+            <?php foreach ($bfRest as $key => $labelKey): ?>
+                <?php if ($key === 'shop_legal_name'): ?>
+                    <h3 class="bf-h3"><?= t('settings.shop_requisites') ?></h3>
+                    <p class="field-hint"><?= t('settings.shop_requisites_hint') ?></p>
                 <?php endif; ?>
-            </div>
-        </div>
-        <h2 class="set-h"><?= t('settings.shop_contacts') ?></h2>
-        <p class="field-hint"><?= t('settings.shop_contacts_hint') ?></p>
-        <?php foreach (\App\Core\ShopInfo::FIELDS as $key => $labelKey): ?>
-            <?php if ($key === 'shop_legal_name'): ?>
-                <h2 class="set-h"><?= t('settings.shop_requisites') ?></h2>
-                <p class="field-hint"><?= t('settings.shop_requisites_hint') ?></p>
-            <?php endif; ?>
+                <div class="field">
+                    <label for="<?= $key ?>"><?= t($labelKey) ?></label>
+                    <input type="text" id="<?= $key ?>" name="<?= $key ?>" maxlength="255" value="<?= View::e($shopInfo[$key]) ?>">
+                </div>
+            <?php endforeach; ?>
+            <h3 class="bf-h3"><?= t('settings.regional_title') ?></h3>
+            <p class="field-hint"><?= t('settings.regional_hint') ?></p>
             <div class="field">
-                <label for="<?= $key ?>"><?= t($labelKey) ?></label>
-                <input type="text" id="<?= $key ?>" name="<?= $key ?>" maxlength="255" value="<?= View::e($key === 'shop_name' ? (string) \App\Core\Settings::get('shop_name', '') : $shopInfo[$key]) ?>"<?= $key === 'shop_name' ? ' placeholder="' . View::e($shopInfo['shop_name']) . '"' : '' ?>>
+                <label for="currency_label"><?= t('settings.currency_label') ?></label>
+                <input type="text" id="currency_label" name="currency_label" maxlength="12" value="<?= View::e((string) \App\Core\Settings::get('currency_label', '')) ?>" placeholder="<?= View::e(\App\Core\I18n::defaultCurrency()) ?>">
             </div>
-        <?php endforeach; ?>
-        <h2 class="set-h"><?= t('settings.regional_title') ?></h2>
-        <p class="field-hint"><?= t('settings.regional_hint') ?></p>
-        <div class="field">
-            <label for="currency_label"><?= t('settings.currency_label') ?></label>
-            <input type="text" id="currency_label" name="currency_label" maxlength="12" value="<?= View::e((string) \App\Core\Settings::get('currency_label', '')) ?>" placeholder="<?= View::e(\App\Core\I18n::defaultCurrency()) ?>">
-        </div>
-        <div class="field">
-            <label for="timezone"><?= t('settings.timezone') ?></label>
-            <select id="timezone" name="timezone">
-                <?php $tzNow = \App\Core\Clock::zone(); ?>
-                <?php foreach (\App\Core\Clock::CHOICES as $tz): ?>
-                    <option value="<?= View::e($tz) ?>"<?= $tz === $tzNow ? ' selected' : '' ?>><?= View::e(\App\Core\Clock::label($tz)) ?></option>
-                <?php endforeach; ?>
-            </select>
-            <p class="field-hint"><?= t('settings.timezone_hint') ?></p>
-        </div>
-        <h2 class="set-h"><?= t('settings.contract_text') ?></h2>
-        <p class="field-hint"><?= View::e(t('settings.contract_text_hint', ['items' => '{items}', 'schedule' => '{schedule}'])) ?></p>
-        <details class="contract-placeholders">
-            <summary><?= t('settings.contract_placeholders') ?></summary>
-            <ul>
-                <?php foreach (array_merge(\App\Core\ContractTemplate::PLACEHOLDERS, ['items', 'schedule']) as $ph): ?>
-                    <li><code>{<?= $ph ?>}</code> — <?= t('contract.ph_' . $ph) ?></li>
-                <?php endforeach; ?>
-            </ul>
-        </details>
-        <?php foreach (['ru' => 'settings.contract_ru', 'uz' => 'settings.contract_uz'] as $cLang => $cLabel): ?>
-            <?php $cKey = \App\Core\ContractTemplate::settingKey($cLang); ?>
             <div class="field">
-                <label for="<?= $cKey ?>"><?= t($cLabel) ?></label>
-                <textarea id="<?= $cKey ?>" name="<?= $cKey ?>" rows="8" maxlength="<?= \App\Core\ContractTemplate::MAX_LENGTH ?>"><?= View::e((string) \App\Core\Settings::get($cKey, '')) ?></textarea>
-                <details class="contract-sample">
-                    <summary><?= t('settings.contract_sample') ?></summary>
-                    <textarea rows="8" readonly aria-label="<?= t('settings.contract_sample') ?>"><?= View::e(\App\Core\ContractTemplate::defaultText($cLang)) ?></textarea>
-                </details>
+                <label for="timezone"><?= t('settings.timezone') ?></label>
+                <select id="timezone" name="timezone">
+                    <?php $tzNow = \App\Core\Clock::zone(); ?>
+                    <?php foreach (\App\Core\Clock::CHOICES as $tz): ?>
+                        <option value="<?= View::e($tz) ?>"<?= $tz === $tzNow ? ' selected' : '' ?>><?= View::e(\App\Core\Clock::label($tz)) ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <p class="field-hint"><?= t('settings.timezone_hint') ?></p>
             </div>
-        <?php endforeach; ?>
-        <h2 class="set-h"><?= t('settings.shop_credit') ?></h2>
-        <div class="field">
-            <label for="creditLimitDefault"><?= t('rating.default_limit') ?></label>
-            <input type="text" inputmode="decimal" data-money id="creditLimitDefault" name="credit_limit_default" value="<?= View::e(View::moneyInput($creditLimitDefault, true)) ?>">
-            <p class="field-hint"><?= t('rating.default_limit_hint') ?></p>
+            <h3 class="bf-h3"><?= t('settings.contract_text') ?></h3>
+            <p class="field-hint"><?= View::e(t('settings.contract_text_hint', ['items' => '{items}', 'schedule' => '{schedule}'])) ?></p>
+            <details class="contract-placeholders">
+                <summary><?= t('settings.contract_placeholders') ?></summary>
+                <ul>
+                    <?php foreach (array_merge(\App\Core\ContractTemplate::PLACEHOLDERS, ['items', 'schedule']) as $ph): ?>
+                        <li><code>{<?= $ph ?>}</code> — <?= t('contract.ph_' . $ph) ?></li>
+                    <?php endforeach; ?>
+                </ul>
+            </details>
+            <?php foreach (['ru' => 'settings.contract_ru', 'uz' => 'settings.contract_uz'] as $cLang => $cLabel): ?>
+                <?php $cKey = \App\Core\ContractTemplate::settingKey($cLang); ?>
+                <div class="field">
+                    <label for="<?= $cKey ?>"><?= t($cLabel) ?></label>
+                    <textarea id="<?= $cKey ?>" name="<?= $cKey ?>" rows="8" maxlength="<?= \App\Core\ContractTemplate::MAX_LENGTH ?>"><?= View::e((string) \App\Core\Settings::get($cKey, '')) ?></textarea>
+                    <details class="contract-sample">
+                        <summary><?= t('settings.contract_sample') ?></summary>
+                        <textarea rows="8" readonly aria-label="<?= t('settings.contract_sample') ?>"><?= View::e(\App\Core\ContractTemplate::defaultText($cLang)) ?></textarea>
+                    </details>
+                </div>
+            <?php endforeach; ?>
+            <h3 class="bf-h3"><?= t('settings.shop_credit') ?></h3>
+            <div class="field">
+                <label for="creditLimitDefault"><?= t('rating.default_limit') ?></label>
+                <input type="text" inputmode="decimal" data-money id="creditLimitDefault" name="credit_limit_default" value="<?= View::e(View::moneyInput($creditLimitDefault, true)) ?>">
+                <p class="field-hint"><?= t('rating.default_limit_hint') ?></p>
+            </div>
+            <p class="field-hint"><?= t('rating.explain') ?></p>
+            <button type="submit" class="ui-btn ui-btn--accent"><?= Icon::svg('check') ?> <?= t('common.save') ?></button>
         </div>
-        <p class="field-hint"><?= t('rating.explain') ?></p>
-        <button type="submit" class="ui-btn ui-btn--accent"><?= Icon::svg('check') ?> <?= t('common.save') ?></button>
     </form>
 </div>
+<script src="/assets/js/pages/brand-preview.js"></script>
 <?php endif; ?>
 
 <?php if ($tab === 'printer'): ?>

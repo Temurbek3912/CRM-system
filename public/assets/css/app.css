@@ -638,9 +638,6 @@ input:focus, select:focus, textarea:focus {
 .login-brand img { max-width: 168px; max-height: 120px; object-fit: contain; position: relative; z-index: 1; }
 .login-brand .brand-name { position: relative; z-index: 1; color: #fff; font-weight: 700; font-size: 20px; margin-top: 10px; overflow-wrap: anywhere; }
 /* Логотип магазина в настройках (этап 6) */
-.brand-setting { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
-.brand-setting .field { flex: 1 1 240px; }
-.brand-preview { width: 96px; height: 96px; object-fit: contain; border: 1px solid var(--border); border-radius: 8px; background: #fff; padding: 6px; }
 .login-brand .tagline { position: relative; z-index: 1; }
 .login-brand .tagline h2 { color: #fff; font-size: 21px; max-width: 20ch; }
 .login-brand .tagline p { color: #dcc0d5; font-size: 14px; max-width: 30ch; }
@@ -2601,3 +2598,76 @@ main > .ui-veil { margin-top: var(--gap-md, 16px); }
   .fm-acts > .ui-btn { flex: 1 1 auto; }
   .fm-remind-head form, .fm-remind-head form .ui-btn { width: 100%; margin-left: 0; }
 }
+
+/* ==== Этап 7.10: «Магазин и логотип» (макет 12) — форма bf-*, предпросмотр bp-* (настройки и мастер) ==== */
+.bf { display: flex; flex-direction: column; gap: var(--gap-md); min-width: 0; }
+.bf-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 18px; align-items: start; }
+.bf-main > .set-h, .bf-main > .bf-save { grid-column: 1 / -1; }
+.bf-main > .bf-save { justify-self: start; }
+.bf-main .field-hint svg { width: 15px; height: 15px; vertical-align: -2px; color: var(--muted); }
+.bf-lbl { display: block; margin-bottom: 6px; font-weight: 600; }
+.bf-logo { display: flex; gap: 14px; align-items: flex-start; }
+.bf-logo__t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bf-logo__t b { overflow-wrap: anywhere; }
+.bf-logo__t small { color: var(--muted); }
+.bf-logo__btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.bf-file, .bf-remove { position: relative; overflow: hidden; cursor: pointer; }
+.bf-file input { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.bf-file:focus-within, .bf-remove:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.bf-remove input { position: absolute; left: 0; top: 0; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.bf-remove:has(input:checked) { border-color: var(--bad); color: var(--bad); background: var(--bad-soft); }
+.bf-two { display: contents; }
+.bf-h3 { margin: 16px 0 6px; font: 700 var(--fs-md, 16px)/1.3 var(--f-head); }
+.bf-honest { margin-top: 12px; color: var(--muted); font-size: var(--fs-sm); }
+.bf-honest summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+.bf-honest p { margin: 6px 0 0; }
+
+.bp-mark { display: inline-grid; place-items: center; flex: none; overflow: hidden; border-radius: 22%; background: #6d2c5e; color: #fff; }
+.bp-mark img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
+.bp-ini { font: 800 1em/1 var(--f-head); letter-spacing: -.02em; }
+.bp-mark--64 { width: 64px; height: 64px; font-size: 26px; }
+.bp-mark--40 { width: 40px; height: 40px; font-size: 16px; }
+.bp-mark--16 { width: 16px; height: 16px; font-size: 7px; border-radius: 4px; }
+.bp-mark--12 { width: 12px; height: 12px; font-size: 5.5px; border-radius: 3px; }
+.bp-mark--bw { background: #000; filter: grayscale(1) contrast(1.4); }
+
+.bp { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: 12px; }
+.bp-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0; padding: 12px; border-radius: 14px; background: var(--sunk); }
+.bp-card figcaption { color: var(--muted); font: 600 12px/1.3 var(--f-head); }
+.bp-menu { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.bp-menu__t { display: flex; flex-direction: column; min-width: 0; }
+.bp-menu__t b, .bp-menu__t small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bp-menu__t small { color: var(--muted); font-size: 12px; }
+.bp-win { overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.bp-win__tab { display: flex; align-items: center; gap: 6px; padding: 7px 8px; background: var(--sunk); border-bottom: 1px solid var(--line); font-size: 12px; }
+.bp-win__t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bp-win__x { color: var(--muted); font-size: 11px; }
+.bp-win__body { height: 46px; background: linear-gradient(var(--surface), var(--surface)) padding-box; }
+.bp-desk { position: relative; display: flex; flex-direction: column; justify-content: space-between; min-height: 132px; padding: 10px 8px 0; border-radius: 10px; overflow: hidden;
+  background: linear-gradient(160deg, #2f6f93, #1d3f5a); color: #fff; }
+.bp-desk__sc { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 84px; font-size: 11px; line-height: 1.2; text-align: center; text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
+.bp-desk__sc span[data-bp-text] { max-width: 84px; overflow-wrap: anywhere; }
+.bp-desk__tip { align-self: flex-end; max-width: 100%; margin: 6px 0 4px; padding: 4px 8px; border-radius: 6px; background: #fff; color: #1b2733; font-size: 11px; box-shadow: 0 2px 6px rgba(0, 0, 0, .3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bp-desk__bar { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin: 0 -8px; padding: 5px 10px; background: rgba(10, 18, 26, .85); font-size: 11px; }
+.bp-label { width: 150px; height: 90px; margin: 0 auto; padding: 4px 6px; display: grid; grid-template-rows: 11px 18px 1fr 9px 13px; border-radius: 4px; background: #fff; color: #000; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); font-family: var(--f-body); }
+.bp-label__top { display: flex; justify-content: center; align-items: center; gap: 4px; min-width: 0; }
+.bp-label__shop { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 800 8px/1 var(--f-head); text-transform: uppercase; letter-spacing: .03em; }
+.bp-label__name { display: flex; align-items: center; justify-content: center; text-align: center; font-size: 8px; line-height: 1.1; overflow: hidden; }
+.bp-label__bars { margin: 1px 8px 0; background: repeating-linear-gradient(90deg, #000 0 1px, #fff 1px 2px, #000 2px 4px, #fff 4px 5px, #000 5px 6px, #fff 6px 8px); }
+.bp-label__code { text-align: center; font: 7px/9px monospace; letter-spacing: .08em; }
+.bp-label__price { text-align: right; font: 800 10px/13px var(--f-head); }
+
+/* Мастер первого запуска: шаги и предпросмотр в узкой панели */
+.setup-step { margin: 18px 0 8px; font: 700 15px/1.3 var(--f-head); }
+.setup-form .bp { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 8px; }
+.setup-form .bf-logo { margin-bottom: 4px; }
+
+@media (max-width: 760px) {
+  .bf-main { grid-template-columns: minmax(0, 1fr); }
+  .bf-main > .bf-save { justify-self: stretch; }
+}
+@media (max-width: 420px) {
+  .setup-form .bp { grid-template-columns: minmax(0, 1fr); }
+}
+.bf-wide { grid-column: 1 / -1; }
+.settings-shop.bf { max-width: none; }

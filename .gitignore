@@ -41,3 +41,6 @@ storage/run/
 
 # Браузерный прогон (tests/e2e): зависимости ставит npm install
 node_modules/
+
+# Значок и название магазина для лаунчера Windows (этап 7.10) — создаёт программа
+storage/brand/

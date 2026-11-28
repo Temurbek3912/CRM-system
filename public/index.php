@@ -62,6 +62,15 @@ $router->get('/manifest.json', function () {
     echo json_encode(\App\Core\Brand::manifest(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 });
 
+// -- Квадрат с инициалами магазина (этап 7.10): логотип, пока свой не загружен. Без входа — нужен на странице входа.
+$router->get('/brand/mark.svg', function () {
+    header('Content-Type: image/svg+xml; charset=utf-8');
+    header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'");
+    header('X-Content-Type-Options: nosniff');
+    header('Cache-Control: public, max-age=86400');
+    echo \App\Core\Brand::markSvg();
+});
+
 // -- Мастер первого запуска (только пока в базе нет ни одного сотрудника) ----
 $setup = new SetupController();
 $router->get('/setup', [$setup, 'show']);

@@ -573,7 +573,29 @@ try {
   ok('9 разделов слева у владельца', (await page.locator('.set-nav a').count()) === 9);
   await Promise.all([page.waitForURL(/tab=shop/), page.click('.set-nav a[data-tab=shop]')]);
   ok('«Магазин и логотип» открывается, есть загрузка логотипа, других разделов в HTML нет',
-    await page.locator('#shop_logo').isVisible() && (await page.locator('.set-pane').count()) === 1 && (await page.locator('#current_password').count()) === 0);
+    await page.locator('.bf-file').isVisible() && (await page.locator('#shop_logo').count()) === 1 && (await page.locator('.set-pane').count()) === 1 && (await page.locator('#current_password').count()) === 0);
+
+  console.log('== «Магазин и логотип» (7.10): предпросмотр меняется на лету (ничего не сохраняем)');
+  const bpTexts = () => page.locator('.bp [data-bp-text]').allTextContents();
+  ok('предпросмотр: меню, окно, рабочий стол со значком у часов, наклейка', (await page.locator('.bp .bp-card').count()) === 4
+    && (await bpTexts()).every((t) => t.trim() === shop));
+  await page.fill('#shop_name', 'Лавка «Ромашка»');
+  ok('ввели название — оно сразу в меню, окне, ярлыке, подсказке у часов и на наклейке', (await bpTexts()).length >= 5
+    && (await bpTexts()).every((t) => t.trim() === 'Лавка «Ромашка»'));
+  const hadLogo = (await page.locator('.bf-remove').count()) === 1;
+  if (hadLogo) {
+    await page.click('.bf-remove');
+    ok('«Убрать» логотип → везде квадрат с инициалами «ЛР»', (await page.locator('[data-bp-mark] img').count()) === 0
+      && (await page.locator('[data-bp-mark] .bp-ini').allTextContents()).every((t) => t === 'ЛР'));
+  } else {
+    ok('без логотипа — квадрат с инициалами «ЛР»', (await page.locator('[data-bp-mark] .bp-ini').allTextContents()).every((t) => t === 'ЛР'));
+  }
+  await page.setInputFiles('#shop_logo', { name: 'logo.png', mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') });
+  ok('выбрали файл логотипа — предпросмотр с картинкой и имя файла', (await page.locator('.bp [data-bp-mark] img').count()) === 5
+    && ((await page.locator('[data-bp-file]').textContent()) || '').trim() === 'logo.png');
+  await page.goto(`${BASE}/settings?tab=shop`);
+  ok('без «Сохранить» ничего не поменялось', ((await page.locator('#shop_name').inputValue()) || (await page.locator('#shop_name').getAttribute('placeholder'))) === shop);
   await Promise.all([page.waitForURL(/tab=system/), page.click('.set-nav a[data-tab=system]')]);
   ok('«О программе» открывается', (await page.locator('.set-nav a[aria-current=page]').getAttribute('data-tab')) === 'system');
   await page.goto(`${BASE}/settings?tab=notify`);

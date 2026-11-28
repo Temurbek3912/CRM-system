@@ -510,7 +510,34 @@ ct="$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "$BASE$NEW_LOGO")"
 case "$ct" in "200 image/png"*) ok "логотип отдаётся: $ct";; *) bad "логотип $NEW_LOGO → $ct";; esac
 curl -s -b "$JAR" "$BASE/dashboard" | grep -q "rel=\"icon\" type=\"image/png\" href=\"$NEW_LOGO\"" && ok "favicon = логотип магазина" || bad "favicon не сменился"
 curl -s -b "$JAR" "$BASE/sales/1/receipt" | grep -q "class=\"receipt-logo\"" && ok "чек: логотип магазина" || bad "на чеке нет логотипа"
+echo "== Этап 7.10: значок и название магазина для Windows (brand/shop.ico, brand.json)"
+# Файлы пишет программа при сохранении «Магазин и логотип»: в Docker — storage/brand (в Windows лаунчер задаёт QARZ_BRAND_DIR).
+brand_php() { docker compose exec -T app php -r "require 'app/autoload.php'; $1" 2>/dev/null | tr -d '\r'; }
+ico="$(brand_php '$f = App\Services\BrandIcon::parse((string) @file_get_contents("storage/brand/shop.ico")); echo $f === null ? "bad" : implode(",", array_map(fn($x) => $x[0], $f));')"
+[ "$ico" = "16,24,32,48,64,256" ] && ok "сохранили PNG-логотип → brand/shop.ico: валидный ICO, 6 кадров ($ico)" || bad "brand/shop.ico: '$ico'"
+bj="$(brand_php '$j = json_decode((string) @file_get_contents("storage/brand/brand.json"), true); echo is_array($j) ? ($j["custom"] ? "1" : "0") . "|" . $j["name"] . "|" . $j["icon"] . "|" . $j["fingerprint"] : "none";')"
+FP1="${bj##*|}"
+case "$bj" in "1|$SHOP|shop.ico|"?*) ok "brand.json: название «$SHOP», значок shop.ico, отпечаток $FP1";; *) bad "brand.json: '$bj'";; esac
+# Название (латиницей: кириллица в аргументах curl из Git Bash портится) — отпечаток меняется, ярлык без запрещённых символов.
+TOKEN="$(csrf "/settings?tab=shop")"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$TOKEN" --data-urlencode 'shop_name=Smoke: Shop/Test*' --data-urlencode "brand_shortcuts=0" "$BASE/settings/shop"
+bj2="$(brand_php '$j = json_decode((string) @file_get_contents("storage/brand/brand.json"), true); echo $j["name"] . "|" . $j["shortcut"] . "|" . ($j["shortcuts"] ? "on" : "off") . "|" . $j["fingerprint"];')"
+[ "${bj2%|*}" = "Smoke: Shop/Test*|Smoke Shop Test|off" ] && [ "${bj2##*|}" != "$FP1" ] && ok "новое название → brand.json обновлён, имя ярлыка «Smoke Shop Test», выключатель ярлыков сохранён, отпечаток другой" || bad "brand.json после смены названия: '$bj2'"
+# Убрали логотип → квадрат с инициалами в шапке, на входе и в значке Windows.
+TOKEN="$(csrf "/settings?tab=shop")"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$TOKEN" --data-urlencode "shop_logo_remove=1" --data-urlencode "brand_shortcuts=1" "$BASE/settings/shop"
+curl -s "$BASE/login" | grep -q 'src="/brand/mark.svg?v=' && ok "без логотипа на входе — квадрат с инициалами (/brand/mark.svg)" || bad "на входе нет квадрата с инициалами"
+mk="$(curl -s -D - "$BASE/brand/mark.svg?v=1" | tr -d '\r')"
+grep -q '^Content-Type: image/svg+xml' <<<"$mk" && grep -q "default-src 'none'" <<<"$mk" && grep -q '>ST</text>' <<<"$mk" && ok "/brand/mark.svg: SVG без входа, инициалы «ST», CSP default-src 'none'" || bad "/brand/mark.svg: $(head -c 300 <<<"$mk")"
+grep -q '<script\|onload' <<<"$mk" && bad "в mark.svg есть скрипт" || ok "в mark.svg нет скриптов"
+bj3="$(brand_php '$j = json_decode((string) @file_get_contents("storage/brand/brand.json"), true); $f = App\Services\BrandIcon::parse((string) @file_get_contents("storage/brand/shop.ico")); echo $j["icon"] . "|" . ($j["shortcuts"] ? "on" : "off") . "|" . ($f === null ? 0 : count($f));')"
+[ "$bj3" = "shop.ico|on|6" ] && ok "без логотипа brand/shop.ico — из инициалов (6 кадров), ярлыки снова включены" || bad "без логотипа: '$bj3'"
+curl -s -b "$JAR" "$BASE/settings?tab=shop" | grep -q 'data-bp-name' && ok "«Магазин и логотип»: форма с предпросмотром" || bad "нет предпросмотра на «Магазин и логотип»"
+
 # Возвращаем демо-логотип, загруженный файл удаляем.
+# Название — как было (7.10), файлы для Windows в Docker убираем (в демо их нет).
+if [ "$SHOP" = "ShopBase" ]; then sql "DELETE FROM app_settings WHERE setting_key IN ('shop_name','brand_shortcuts')"; else sql "UPDATE app_settings SET setting_value='$SHOP' WHERE setting_key='shop_name'"; sql "DELETE FROM app_settings WHERE setting_key='brand_shortcuts'"; fi
+docker compose exec -T app rm -rf storage/brand
 if [ -n "$OLD_LOGO" ]; then sql "UPDATE app_settings SET setting_value='$OLD_LOGO' WHERE setting_key='shop_logo'"; else sql "DELETE FROM app_settings WHERE setting_key='shop_logo'"; fi
 case "$NEW_LOGO" in /uploads/brand/logo_*.png) docker compose exec -T app rm -f "public$NEW_LOGO";; esac
 rm -rf "$LOGO_TMP"

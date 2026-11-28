@@ -36,6 +36,16 @@ final class Paths
         return self::fromEnv('QARZ_UPLOADS_DIR') !== null;
     }
 
+    /**
+     * Файлы для Windows (этап 7.10): brand/shop.ico и brand/brand.json — их читает лаунчер, чтобы ярлыки, трей и окно
+     * «Запускаем…» были с названием и значком магазина. В desktop-версии лаунчер задаёт QARZ_BRAND_DIR
+     * (<папка данных>\brand), иначе — storage/brand.
+     */
+    public static function brand(): string
+    {
+        return self::fromEnv('QARZ_BRAND_DIR') ?? self::storage() . '/brand';
+    }
+
     private static function fromEnv(string $name): ?string
     {
         $value = getenv($name);

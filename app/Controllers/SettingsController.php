@@ -159,6 +159,7 @@ class SettingsController
                 if ($changed) {
                     Activity::log('update', 'settings', null, implode(',', $changed));
                 }
+                \App\Services\BrandIcon::sync(); // название могло уже сохраниться
                 $_SESSION['flash_error'] = $result;
                 header('Location: /settings?tab=shop');
                 exit;
@@ -172,8 +173,19 @@ class SettingsController
         if (in_array('shop_logo', $changed, true) && ($oldFile = \App\Core\Brand::uploadedFile($oldLogo)) !== null) {
             @unlink($oldFile);
         }
+        // Обновлять ли ярлыки Windows названием и значком магазина (этап 7.10; выключатель в форме, по умолчанию — да).
+        if (array_key_exists(\App\Services\BrandIcon::SETTING_SHORTCUTS, $_POST)) {
+            $on = (string) $_POST[\App\Services\BrandIcon::SETTING_SHORTCUTS] === '1';
+            if ($on !== \App\Services\BrandIcon::shortcutsEnabled()) {
+                Settings::set(\App\Services\BrandIcon::SETTING_SHORTCUTS, $on ? null : '0');
+                $changed[] = \App\Services\BrandIcon::SETTING_SHORTCUTS;
+            }
+        }
         \App\Core\Brand::reset();
         \App\Core\I18n::resetCurrency();
+        // Значок и название для лаунчера Windows (brand\shop.ico, brand\brand.json) — при каждом сохранении: дёшево,
+        // и заодно чинит папку, если её удалили.
+        \App\Services\BrandIcon::sync();
         if ($changed) {
             Activity::log('update', 'settings', null, implode(',', $changed));
         }

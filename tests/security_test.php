@@ -762,7 +762,8 @@ check('название из настроек — Brand::name()', Brand::name() 
 check('{shop} в текстах ботов подставляется сам (ru и uz)', str_contains(I18n::tIn('ru', 'tg.client.reminder_default', ['name' => 'Али']), 'Лавка «Ромашка»')
     && str_contains(I18n::tIn('uz', 'tg.client.overdue', ['name' => 'Ali', 'remaining' => '1', 'cur' => 'x']), 'Лавка «Ромашка»'));
 check('явно переданный shop важнее', str_contains(I18n::tIn('ru', 'tg.bot.menu', ['shop' => 'Другой']), 'Другой'));
-check('manifest — название и значок магазина', Brand::manifest()['name'] === 'Лавка «Ромашка»' && Brand::manifest()['icons'][0]['src'] === Brand::DEFAULT_ICON);
+check('manifest — название магазина и квадрат с инициалами (без логотипа значка «ShopBase» нет, 7.10)', Brand::manifest()['name'] === 'Лавка «Ромашка»'
+    && Brand::manifest()['icons'][0]['src'] === Brand::markUrl() && Brand::logoUrl() === Brand::markUrl() && Brand::iconType() === 'image/svg+xml');
 
 // Нигде в программе не зашит чужой магазин.
 $hard = [];
@@ -849,7 +850,7 @@ foreach (['/uploads/brand/../../config/config.php', '/uploads/brand/x.php', 'htt
         check('чужой/опасный адрес логотипа отброшен: ' . $badUrl, false);
     }
 }
-check('чужие и опасные адреса логотипа в настройках не используются (подставляется значок программы)', Brand::logoUrl() === Brand::DEFAULT_LOGO);
+check('чужие и опасные адреса логотипа в настройках не используются (подставляются инициалы магазина)', Brand::customLogo() === null && Brand::logoUrl() === Brand::markUrl());
 check('файл старого логотипа находится для удаления, чужой путь — нет', Brand::uploadedFile($url) !== null && Brand::uploadedFile('/uploads/brand/../x.png') === null);
 
 // Роутер desktop-версии отдаёт загрузки из папки данных, но только картинки и только из неё.
@@ -1411,6 +1412,103 @@ check('миграция 018: product_stock, stock_moves, приход с мес�
     && str_contains($mig18, 'CREATE TABLE IF NOT EXISTS stock_moves') && str_contains($mig18, 'ALTER TABLE stock_receipts ADD COLUMN location')
     && str_contains($mig18, "WHERE location = 'warehouse' AND qty_in_stock > 0"));
 check('переводы 7.7 ru и uz', I18n::t('st.panel') !== 'st.panel' && I18n::t('err.sale_in_warehouse') !== 'err.sale_in_warehouse' && I18n::t('rcv.to_wh') !== 'rcv.to_wh');
+
+// =====================================================================================================
+echo "\n== Этап 7.10: название и значок магазина для Windows (BrandIcon, brand.json, квадрат с инициалами)\n";
+use App\Services\BrandIcon;
+
+check('инициалы: «Made in Moda» → MM, «Лавка «Ромашка»» → ЛР, одно слово — одна буква, без букв — «?»',
+    Brand::initials('Made in Moda') === 'MM' && Brand::initials('Лавка «Ромашка»') === 'ЛР' && Brand::initials('zara') === 'Z'
+    && Brand::initials('7 Kun') === '7K' && Brand::initials('«»!!') === '?');
+$db->exec("DELETE FROM app_settings WHERE setting_key IN ('shop_name', 'shop_logo', 'brand_shortcuts')");
+Settings::set('shop_name', '<script>alert(1)</script> "Q&A" Shop');
+Brand::reset();
+$markSvg = Brand::markSvg();
+$markXml = @simplexml_load_string($markSvg);
+check('/brand/mark.svg: из названия в SVG попадают только буквы инициалов — ни тегов, ни кавычек; SVG разбирается',
+    $markXml !== false && !str_contains($markSvg, '<script') && !str_contains($markSvg, 'alert') && !str_contains($markSvg, 'onload')
+    && (string) $markXml->text === Brand::initials(), $markSvg);
+check('адрес квадрата меняется вместе с инициалами (браузер не держит старый)', Brand::markUrl() !== (function () {
+    Settings::set('shop_name', 'Другое Имя');
+    Brand::reset();
+    return Brand::markUrl();
+})());
+check('/brand/mark.svg в роутере: без входа, свой CSP default-src \'none\', nosniff', str_contains($indexSrc, "\$router->get('/brand/mark.svg'")
+    && str_contains($indexSrc, "Content-Security-Policy: default-src 'none'") && str_contains($indexSrc, 'X-Content-Type-Options: nosniff'));
+
+putenv('QARZ_BRAND_DIR=' . $tmpDir . '/brandenv');
+check('Paths::brand(): из QARZ_BRAND_DIR (лаунчер — <данные>\\brand), иначе storage/brand', Paths::brand() === str_replace('\\', '/', $tmpDir) . '/brandenv');
+putenv('QARZ_BRAND_DIR');
+check('Paths::brand() по умолчанию — storage/brand', Paths::brand() === Paths::storage() . '/brand');
+
+$brandDir = $tmpDir . '/brand710';
+Settings::set('shop_name', 'Лавка «Ромашка»');
+$b1 = BrandIcon::write($brandDir);
+$ico1 = BrandIcon::parse((string) file_get_contents($brandDir . '/shop.ico'));
+check('название без логотипа → shop.ico из инициалов: валидный ICO, кадры 16/24/32/48/64/256 в PNG', $ico1 !== null
+    && array_map(fn($f) => $f[0] . 'x' . $f[1], $ico1) === ['16x16', '24x24', '32x32', '48x48', '64x64', '256x256']);
+$bj1 = json_decode((string) file_get_contents($brandDir . '/brand.json'), true);
+check('brand.json: только название, имя ярлыка, значок, отпечаток, выключатель, версия — без секретов', is_array($bj1)
+    && array_keys($bj1) === ['version', 'custom', 'name', 'shortcut', 'icon', 'fingerprint', 'shortcuts', 'updated_at']
+    && $bj1['custom'] === true && $bj1['name'] === 'Лавка «Ромашка»' && $bj1['icon'] === 'shop.ico' && $bj1['shortcuts'] === true && $bj1 == $b1, $bj1);
+$b2 = BrandIcon::write($brandDir);
+check('то же название ещё раз — тот же отпечаток (ярлыки не пересоздаются зря)', $b2['fingerprint'] === $b1['fingerprint']);
+Settings::set('shop_name', 'Лавка «Василёк»');
+Settings::set(BrandIcon::SETTING_SHORTCUTS, '0');
+$b3 = BrandIcon::write($brandDir);
+check('новое название — новый отпечаток; выключатель ярлыков попадает в brand.json', $b3['fingerprint'] !== $b1['fingerprint'] && $b3['shortcuts'] === false);
+Settings::set(BrandIcon::SETTING_SHORTCUTS, null);
+
+// Логотип: кадры из картинки, широкая вписывается в квадрат с прозрачными полями (не обрезается).
+$wide = $tmpDir . '/wide710.png';
+$im = imagecreatetruecolor(400, 100);
+imagefilledrectangle($im, 0, 0, 400, 100, imagecolorallocate($im, 200, 30, 30));
+imagepng($im, $wide);
+$frames = BrandIcon::frames($wide, 'X');
+$f256 = imagecreatefromstring($frames[5]);
+$corner = imagecolorat($f256, 0, 0);
+$center = imagecolorat($f256, 128, 128);
+check('логотип → кадры значка: широкий вписан в квадрат (поля прозрачные, середина — логотип)', count($frames) === 6
+    && (($corner >> 24) & 0x7F) === 127 && (($center >> 16) & 0xFF) > 150 && (($center >> 24) & 0x7F) === 0);
+$logoFp = BrandIcon::write($brandDir)['fingerprint'];
+check('ICO из PNG-кадров: упаковка и разбор сходятся; не-PNG кадр и мусор — отказ', count(BrandIcon::parse(BrandIcon::ico($frames)) ?? []) === 6
+    && BrandIcon::parse('not an icon') === null && BrandIcon::parse("\0\0\1\0\1\0" . str_repeat("\0", 16)) === null
+    && (function () { try { BrandIcon::ico(['GIF89a']); return false; } catch (\InvalidArgumentException $e) { return true; } })());
+
+// Ничего не задано — brand.json «не своё», shop.ico удаляется: лаунчер оставит значок программы.
+$db->exec("DELETE FROM app_settings WHERE setting_key IN ('shop_name', 'shop_logo')");
+$b4 = BrandIcon::write($brandDir);
+check('название и логотип не заданы → custom=false, без shop.ico (лаунчер берёт значок программы)', $b4['custom'] === false && $b4['icon'] === ''
+    && !is_file($brandDir . '/shop.ico') && $b4['name'] === Brand::name() && $logoFp !== $b4['fingerprint']);
+check('имя ярлыка: без \\ / : * ? " < > |, без точек по краям, не длиннее 60; запретные имена Windows → ShopBase',
+    BrandIcon::shortcutName('A/B: "c"*? <d>|.') === 'A B c d' && BrandIcon::shortcutName('con') === 'ShopBase' && BrandIcon::shortcutName(' ... ') === 'ShopBase'
+    && mb_strlen(BrandIcon::shortcutName(str_repeat('Я', 100))) === 60 && BrandIcon::shortcutName('Made in Moda') === 'Made in Moda');
+check('сбой записи значка не ломает сохранение настроек (sync ловит ошибку)', (function () use ($tmpDir) {
+    file_put_contents($tmpDir . '/notadir', 'x');
+    putenv('QARZ_BRAND_DIR=' . $tmpDir . '/notadir');
+    putenv('QARZ_STORAGE_DIR=' . $tmpDir . '/storage710'); // запись в журнал — не в настоящий storage/logs
+    $r = BrandIcon::sync();
+    putenv('QARZ_BRAND_DIR');
+    putenv('QARZ_STORAGE_DIR');
+    foreach (glob($tmpDir . '/storage710/logs/*') ?: [] as $f) {
+        @unlink($f);
+    }
+    @rmdir($tmpDir . '/storage710/logs');
+    @rmdir($tmpDir . '/storage710');
+    return $r === null;
+})());
+$settingsSrc = (string) file_get_contents(dirname(__DIR__) . '/app/Controllers/SettingsController.php');
+$setupSrc = (string) file_get_contents(dirname(__DIR__) . '/app/Controllers/SetupController.php');
+check('«Магазин и логотип» (только settings.manage + CSRF) и мастер пишут brand-файлы; мастер берёт логотип через Upload::logo (SVG нет)',
+    (bool) preg_match("/function saveShop\(\): void\s*\{\s*Auth::requirePermission\('settings.manage'\);\s*Csrf::requireValid\(\);/", $settingsSrc)
+    && substr_count($settingsSrc, 'BrandIcon::sync()') === 2 && str_contains($setupSrc, 'Upload::logo($logoFile)') && str_contains($setupSrc, 'BrandIcon::sync()'));
+check('make_icon.php (значок программы для установщика) упаковывает ICO тем же кодом', str_contains((string) file_get_contents(dirname(__DIR__) . '/installer/tools/make_icon.php'), 'BrandIcon::ico($frames)'));
+check('переводы 7.10 ru и uz', I18n::tIn('uz', 'bf.title') !== 'bf.title' && I18n::tIn('ru', 'bp.tray_tip') !== 'bp.tray_tip' && I18n::tIn('uz', 'setup.step_shop') !== 'setup.step_shop');
+foreach ([$brandDir . '/shop.ico', $brandDir . '/brand.json', $wide, $tmpDir . '/notadir'] as $f) {
+    @unlink($f);
+}
+@rmdir($brandDir);
+Brand::reset();
 
 // =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {

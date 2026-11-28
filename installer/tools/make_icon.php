@@ -57,17 +57,11 @@ function drawFrame(int $size): string
     return (string) ob_get_clean();
 }
 
-$sizes = [16, 24, 32, 48, 64, 256];
+// Упаковка ICO — общая с программой: так же собирается значок магазина для ярлыков (этап 7.10, App\Services\BrandIcon).
+require dirname(__DIR__, 2) . '/app/autoload.php';
+$sizes = \App\Services\BrandIcon::SIZES;
 $frames = array_map('drawFrame', $sizes);
-
-$ico = pack('vvv', 0, 1, count($sizes));
-$offset = 6 + 16 * count($sizes);
-foreach ($sizes as $i => $size) {
-    $dim = $size >= 256 ? 0 : $size;
-    $ico .= pack('CCCCvvVV', $dim, $dim, 0, 0, 1, 32, strlen($frames[$i]), $offset);
-    $offset += strlen($frames[$i]);
-}
-$ico .= implode('', $frames);
+$ico = \App\Services\BrandIcon::ico($frames);
 
 $root = dirname(__DIR__, 2);
 file_put_contents($root . '/installer/launcher/app_icon.ico', $ico);
