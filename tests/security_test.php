@@ -1510,6 +1510,51 @@ foreach ([$brandDir . '/shop.ico', $brandDir . '/brand.json', $wide, $tmpDir . '
 @rmdir($brandDir);
 Brand::reset();
 
+echo "\n== Этап 7.10b: магазин и логотип в Windows (лаунчер, ярлыки, удаление)\n";
+// brand_sync.php — то, что лаунчер зовёт при каждом запуске (старые установки без brand-файлов).
+$syncDir = $tmpDir . '/brandsync';
+$syncOut = [];
+$syncCode = 1;
+exec('QARZ_BRAND_DIR=' . escapeshellarg($syncDir) . ' ' . escapeshellarg(PHP_BINARY) . ' '
+    . escapeshellarg(dirname(__DIR__) . '/scripts/brand_sync.php') . ' 2>&1', $syncOut, $syncCode);
+$syncJson = is_file($syncDir . '/brand.json') ? json_decode((string) file_get_contents($syncDir . '/brand.json'), true) : null;
+check('scripts/brand_sync.php пишет brand.json (и shop.ico, если название/логотип заданы) в QARZ_BRAND_DIR, код 0',
+    $syncCode === 0 && is_array($syncJson) && isset($syncJson['fingerprint'], $syncJson['shortcut'])
+    && (!$syncJson['custom'] || BrandIcon::parse((string) @file_get_contents($syncDir . '/shop.ico')) !== null));
+$fp1 = $syncJson['fingerprint'] ?? '';
+exec('QARZ_BRAND_DIR=' . escapeshellarg($syncDir) . ' ' . escapeshellarg(PHP_BINARY) . ' '
+    . escapeshellarg(dirname(__DIR__) . '/scripts/brand_sync.php') . ' 2>&1', $syncOut, $syncCode);
+$syncJson2 = json_decode((string) @file_get_contents($syncDir . '/brand.json'), true);
+check('повторный запуск brand_sync.php — тот же отпечаток (ярлыки не пересоздаются каждый раз)', $fp1 !== '' && ($syncJson2['fingerprint'] ?? '') === $fp1);
+check('brand_sync.php — только из командной строки', str_contains((string) file_get_contents(dirname(__DIR__) . '/scripts/brand_sync.php'), "PHP_SAPI !== 'cli'"));
+foreach (glob($syncDir . '/*') ?: [] as $f) {
+    @unlink($f);
+}
+@rmdir($syncDir);
+
+$launch = (string) file_get_contents(dirname(__DIR__) . '/installer/launcher/launch.ps1');
+$iss = (string) file_get_contents(dirname(__DIR__) . '/installer/shopbase.iss');
+check('лаунчер: QARZ_BRAND_DIR = <данные>\\brand, папка создаётся при запуске',
+    str_contains($launch, "\$BrandDir   = Join-Path \$DataDir 'brand'") && str_contains($launch, '$env:QARZ_BRAND_DIR   = $BrandDir')
+    && (bool) preg_match('/function Get-DataSubdirs \{[^}]*\$BrandDir\)/s', $launch));
+check('лаунчер: brand_sync.php после setup.php, затем Read-Brand и ярлыки; сбой ярлыков не ломает запуск',
+    (bool) preg_match('/setup\.out\.log.*?Sync-Brand\s+Read-Brand.*?Update-ShortcutsSafe/s', $launch)
+    && (bool) preg_match('/function Update-ShortcutsSafe \{\s*try \{ Update-Shortcuts \} catch/', $launch));
+check('лаунчер: трей, окно «Запускаем…» и сообщения — с названием магазина, без «ShopBase» в тексте',
+    str_contains($launch, "\$script:BrandName + ' работает'") && str_contains($launch, '$f.Text = $script:BrandName')
+    && str_contains($launch, 'MessageBox]::Show($Text, $script:BrandName') && !str_contains($launch, "'Открыть окно ShopBase'")
+    && !str_contains($launch, "'ShopBase работает'") && str_contains($launch, 'Substring(0, 60)'));
+check('лаунчер: ярлыки по отпечатку, имя из brand.json shortcut, значок — копия shop.ico, список в shortcuts.txt, SHChangeNotify',
+    str_contains($launch, "\$old.Fingerprint -ne \$fp") && str_contains($launch, '$b.shortcut') && str_contains($launch, "'shortcut-' + \$fp + '.ico'")
+    && str_contains($launch, "'fingerprint=' + \$fp") && str_contains($launch, 'SHChangeNotify(0x08000000') && str_contains($launch, 'WScript.Shell'));
+check('лаунчер: старые «ShopBase.lnk» установщика убираются; выключатель brand_shortcuts уважается',
+    str_contains($launch, "(Join-Path \$Desktop 'ShopBase.lnk')") && str_contains($launch, "'Остановить ShopBase'")
+    && str_contains($launch, "\$b.PSObject.Properties['shortcuts'] -and (-not \$b.shortcuts)"));
+check('удаление программы убирает ярлыки из brand\\shortcuts.txt (только .lnk), папку данных не стирает',
+    str_contains($iss, "'brand\\shortcuts.txt'") && str_contains($iss, "CompareText(ExtractFileExt(F), '.lnk') = 0")
+    && (bool) preg_match('/CurUninstallStep = usUninstall then\s+RemoveBrandShortcuts;/', $iss)
+    && !preg_match('/\[UninstallDelete\][^\[]*(commonappdata|DataDir)/', $iss));
+
 // =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {
     @unlink($f);

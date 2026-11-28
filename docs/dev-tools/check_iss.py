@@ -41,7 +41,8 @@ FLAGS = {
 BUILTIN_CM = {'CreateDesktopIcon', 'AdditionalIcons', 'LaunchProgram', 'UninstallProgram', 'ProgramOnTheWeb',
               'AssocFileExtension', 'CreateQuickLaunchIcon', 'AutoStartProgram', 'NameAndVersion', 'AssocingFileExtension'}
 KNOWN_CONST = {'app', 'tmp', 'sys', 'group', 'autodesktop', 'autoprograms', 'userdesktop', 'localappdata', 'win',
-               'cm', 'src', 'sd', 'pf', 'autopf', 'commonappdata', 'userappdata', 'userdocs', 'cf', 'dao', 'fonts'}
+               'cm', 'src', 'sd', 'pf', 'autopf', 'commonappdata', 'userappdata', 'userdocs', 'cf', 'dao', 'fonts',
+               'userstartup', 'userprograms', 'autostartup', 'commonprograms', 'commonstartup', 'commondesktop'}
 
 
 def split_params(line, with_end=False):

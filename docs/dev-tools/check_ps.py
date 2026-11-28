@@ -8,7 +8,8 @@
      комментариев (# и <# … #>), ${имя} и экранирования обратной кавычкой.
   2. Опечатки в именах команд: каждое имя вида Глагол-Существительное должно быть либо функцией,
      объявленной в этом же файле, либо из списка известных команд (KNOWN ниже).
-  3. Вызовы собственных функций до их объявления (в скрипте PowerShell функцию нужно объявить ДО вызова).
+  3. Вызовы собственных функций до их объявления с верхнего уровня скрипта (там функцию нужно объявить ДО
+     вызова; внутри тела другой функции вызов ищется при выполнении — так можно).
   4. Конструкции только для PowerShell 7 (&&, ||, ??, ?.), которых нет в Windows PowerShell 5.1.
   5. Присваивание автоматическим переменным ($Pid, $Args, $Host, $Error, $Input, $Home, $Matches).
   6. Файл с не-ASCII (русский текст) без UTF-8 BOM: PowerShell 5.1 прочитает его как ANSI и сломается.
@@ -23,7 +24,7 @@ KNOWN = set('''
 Get-Item Get-Content Set-Content Add-Content Test-Path New-Item Remove-Item Move-Item Copy-Item
 Join-Path Split-Path Start-Process Stop-Process Get-Process Start-Sleep Get-Date New-Object Add-Type
 Write-Host Get-ChildItem Sort-Object Select-Object Where-Object ConvertTo-Json ConvertFrom-Json
-Get-CimInstance Get-ItemProperty Out-Null Write-Output Write-Error Start-Transcript Get-FileHash
+Get-CimInstance Get-ItemProperty Out-Null Write-Output Write-Error Start-Transcript Get-FileHash Get-Command Out-Host
 '''.split())
 
 PS7_ONLY = [(re.compile(r'&&'), '&&'), (re.compile(r'\|\|'), '||'), (re.compile(r'\?\?'), '??'), (re.compile(r'\?\.'), '?.')]
@@ -203,9 +204,25 @@ def check(path):
     names_in_code = [(m.group(0), code.count('\n', 0, m.start()) + 1)
                      for m in re.finditer(r'(?<![\w$.\\/-])[A-Z][a-z]+-[A-Z][A-Za-z]+(?![\w-])', code)]
     declared_lines = set(defined.values())
+    # Тела функций: вызов ВНУТРИ функции ищется при её выполнении, поэтому функция может звать ту, что объявлена
+    # ниже. Раньше объявления нельзя звать только с верхнего уровня скрипта (там команды выполняются по порядку).
+    bodies = []
+    for m in re.finditer(r'(?im)^\s*function\s+[A-Za-z][\w-]*[^{]*\{', code):
+        depth, j = 1, m.end()
+        while j < len(code) and depth:
+            if code[j] == '{':
+                depth += 1
+            elif code[j] == '}':
+                depth -= 1
+            j += 1
+        bodies.append((code.count('\n', 0, m.start()) + 1, code.count('\n', 0, j) + 1))
+
+    def in_body(ln):
+        return any(a <= ln <= b for a, b in bodies)
+
     for name, ln in names_in_code:
         if name in defined:
-            if ln < defined[name] and ln not in declared_lines:
+            if ln < defined[name] and ln not in declared_lines and not in_body(ln):
                 errors.append(f'{path}:{ln}: функция {name} вызывается раньше, чем объявлена (строка {defined[name]})')
         elif name not in KNOWN and not re.match(r'(?i)^(Add|Remove|New|Set|Get|Write|Test|Start|Stop|Wait)-(Type|Item|Object)$', name):
             errors.append(f'{path}:{ln}: неизвестная команда {name} (опечатка? или добавьте в KNOWN)')

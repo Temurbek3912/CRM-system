@@ -12,7 +12,9 @@
 ;    - ярлыки ShopBase.exe в меню «Пуск» и на рабочем столе, по желанию — автозапуск при входе в Windows;
 ;    - ДАННЫЕ (база, фото, логотип, копии, config.php) лежат отдельно — в C:\ProgramData\ShopBase; установщик
 ;      и удаление их не трогают, поэтому обновление и переустановка данные не теряют;
-;    - при обновлении сначала останавливает работающую программу (с копией базы).
+;    - при обновлении сначала останавливает работающую программу (с копией базы);
+;    - этап 7.10b: ярлыки «ShopBase» лаунчер потом заменяет ярлыками с названием магазина (список —
+;      <данные>\brand\shortcuts.txt); удаление программы убирает и их (RemoveBrandShortcuts).
 ;  Файл сохранён в UTF-8 с BOM — иначе кириллица в Inno Setup портится.
 ; ===========================================================================
 
@@ -186,8 +188,37 @@ begin
   end;
 end;
 
+// Этап 7.10b: лаунчер переименовывает ярлыки по названию магазина («Made in Moda.lnk» вместо «ShopBase.lnk»), и
+// Inno Setup о них не знает. Их список — в <данные>\brand\shortcuts.txt (первая строка — отпечаток, дальше пути
+// .lnk); удаляем только файлы .lnk из него и опустевшие папки внутри «Пуска». Остальное в папке данных не трогаем.
+procedure RemoveBrandShortcuts;
+var
+  Lines: TArrayOfString;
+  I: Integer;
+  ListFile, F, Dir, Progs: String;
+begin
+  ListFile := AddBackslash(DataDir('')) + 'brand\shortcuts.txt';
+  if not LoadStringsFromFile(ListFile, Lines) then
+    Exit;
+  Progs := AddBackslash(ExpandConstant('{userprograms}'));
+  for I := 0 to GetArrayLength(Lines) - 1 do
+  begin
+    F := Trim(Lines[I]);
+    if (CompareText(ExtractFileExt(F), '.lnk') = 0) and FileExists(F) then
+    begin
+      DeleteFile(F);
+      Dir := ExtractFileDir(F);
+      if (Pos(Lowercase(Progs), Lowercase(AddBackslash(Dir))) = 1) and (CompareText(AddBackslash(Dir), Progs) <> 0) then
+        RemoveDir(Dir);
+    end;
+  end;
+  DeleteFile(ListFile);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
+  if CurUninstallStep = usUninstall then
+    RemoveBrandShortcuts;
   if (CurUninstallStep = usPostUninstall) and (not UninstallSilent) then
     MsgBox(FmtMessage(CustomMessage('DataKept'), [DataDir('')]), mbInformation, MB_OK);
 end;
