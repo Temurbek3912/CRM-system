@@ -9,6 +9,7 @@ use App\Controllers\ClientController;
 use App\Controllers\DashboardController;
 use App\Controllers\DebtController;
 use App\Controllers\DevController;
+use App\Controllers\DeviceController;
 use App\Controllers\ProductController;
 use App\Controllers\ReportController;
 use App\Controllers\ReturnController;
@@ -18,6 +19,7 @@ use App\Controllers\SetupController;
 use App\Controllers\StockController;
 use App\Core\Auth;
 use App\Core\Csrf;
+use App\Core\DeviceGate;
 use App\Core\I18n;
 use App\Core\Router;
 
@@ -36,6 +38,9 @@ header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
 header("Content-Security-Policy: script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
 header('Permissions-Policy: camera=(self), microphone=(), geolocation=()');
+
+// Этап 7.14: по сети — только разрешённые устройства. До сеанса и маршрутов: чужое устройство не доходит даже до входа.
+DeviceGate::enforce();
 
 Auth::start();
 I18n::init();
@@ -317,6 +322,22 @@ $router->post('/settings/privacy', [$settings, 'savePrivacy']);   // «Скры�
 $router->post('/settings/printer', [$settings, 'savePrinter']);   // «Принтер и наклейки» (этап 7.12)
 $router->post('/settings/labels', [$settings, 'saveLabels']);
 $router->get('/settings/printer/test', [$settings, 'printerTest']);
+// «Доступ с телефона» (этап 7.14): выключатель, новые устройства, «Разрешить / Отключить».
+$devices = new DeviceController();
+$router->post('/settings/lan', [$devices, 'saveLan']);
+$router->get('/settings/devices/pending', [$devices, 'pending']);
+$router->post('/settings/devices/{id}/allow', function (string $id) use ($devices) {
+    $devices->allow((int) $id);
+});
+$router->post('/settings/devices/{id}/block', function (string $id) use ($devices) {
+    $devices->block((int) $id);
+});
+$router->post('/settings/devices/{id}/rename', function (string $id) use ($devices) {
+    $devices->rename((int) $id);
+});
+$router->post('/settings/devices/{id}/delete', function (string $id) use ($devices) {
+    $devices->delete((int) $id);
+});
 $router->post('/settings/backup-cloud/run', [$settings, 'runCloudBackupNow']);
 $router->post('/settings/telegram/client', [$settings, 'saveTelegramClient']);
 $router->post('/settings/telegram/client/check', [$settings, 'checkClientBotNow']);

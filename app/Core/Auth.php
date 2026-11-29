@@ -16,6 +16,9 @@ class Auth
     /** Тайм-аут бездействия по умолчанию (решение владельца: 30 минут для всех ролей). Меняется в config: session_idle_minutes. */
     public const IDLE_MINUTES_DEFAULT = 30;
 
+    /** Фоновые опросы страницы: не продлевают ни сеанс, ни показ сумм («сколько осталось»; новые устройства, 7.14). */
+    public const PASSIVE_PATHS = ['/session/status', '/settings/devices/pending'];
+
     public static function idleTimeoutSeconds(): int
     {
         return max(1, (int) Config::get('session_idle_minutes', self::IDLE_MINUTES_DEFAULT)) * 60;
@@ -78,6 +81,12 @@ class Auth
         if (!self::check()) {
             return;
         }
+        // Сеанс с другого устройства (этап 7.14): подсмотренный или старый номер сеанса ничего не открывает.
+        if (!DeviceGate::sessionMatches($_SESSION)) {
+            self::clearSession();
+            $_SESSION['login_error'] = I18n::t('auth.session_revoked');
+            return;
+        }
         $last = isset($_SESSION['last_activity']) ? (int) $_SESSION['last_activity'] : null;
         if (self::isIdleExpired($last, time(), self::idleTimeoutSeconds())) {
             $userId = (int) $_SESSION['user_id'];
@@ -92,8 +101,8 @@ class Auth
         $path = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?? '';
         // Режим скрытности (этап 7.3): автоскрытие сумм по простою — до отметки активности этого запроса.
         Privacy::onRequest((string) $path);
-        // Опрос «сколько осталось» (/session/status) — не работа сотрудника: сеанс он не продлевает.
-        if ($path === '/session/status') {
+        // Фоновый опрос — не работа сотрудника: сеанс он не продлевает.
+        if (in_array($path, self::PASSIVE_PATHS, true)) {
             return;
         }
         $_SESSION['last_activity'] = time();
@@ -287,6 +296,7 @@ class Auth
         $_SESSION['pw_sig'] = self::passwordSignature((string) $user['password_hash']);
         $_SESSION['weak_password'] = $weakPassword;
         $_SESSION['login_mark'] = bin2hex(random_bytes(8));
+        $_SESSION['device_id'] = DeviceGate::deviceId();   // 0 — компьютер магазина (этап 7.14)
         // Главная всегда открывается скрытой (этап 7.3): новый вход — суммы спрятаны, даже если сеанс был старый.
         Privacy::hide();
 

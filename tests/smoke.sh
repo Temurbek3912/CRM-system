@@ -1051,6 +1051,18 @@ grep -q 'data-print-default="auto"' <<<"$(curl -s -b "$JAR" "$BASE/sales/$PS/rec
 
 echo "== Этап 7.13: вход «Владелец / Сотрудник», PIN, «этот компьютер»"
 LOG713="$(qsql0 "SELECT COALESCE(MAX(id),0) FROM activity_log")"
+# С 7.14 по сети до входа доходит только разрешённое устройство. Проверки ниже смотрят, что и ему имена и PIN закрыты:
+# включаем доступ и заводим тестовое устройство (ключ — только в этом прогоне), потом всё возвращаем (lan_reset).
+DEV_FROM="$(qsql0 "SELECT COALESCE(MAX(id),0) FROM devices")"
+LAN_WAS="$(qsql0 "SELECT COALESCE(MAX(setting_value),'') FROM app_settings WHERE setting_key='lan_enabled'")"
+lan_reset() {
+  qsql0 "DELETE FROM devices WHERE id > $DEV_FROM"; qsql0 "ALTER TABLE devices AUTO_INCREMENT = 1"
+  qsql0 "DELETE FROM app_settings WHERE setting_key='lan_enabled'"
+  [ -z "$LAN_WAS" ] || qsql0 "INSERT INTO app_settings (setting_key, setting_value) VALUES ('lan_enabled', '$LAN_WAS')"
+}
+LANKEY="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+qsql0 "INSERT INTO devices (name, status, claimed, key_hash, decided_at) VALUES ('smoke', 'allowed', 1, '$(printf '%s' "$LANKEY" | sha256sum | cut -d' ' -f1)', NOW())"
+qsql0 "REPLACE INTO app_settings (setting_key, setting_value) VALUES ('lan_enabled', '1')"
 P_ID="$(qsql0 "SELECT id FROM users WHERE username='$CASH_LOGIN'")"
 P_NAME="$(qsql0 "SELECT full_name FROM users WHERE id=$P_ID")"
 O_ID="$(qsql0 "SELECT id FROM users WHERE username='$USER_LOGIN'")"
@@ -1066,7 +1078,7 @@ grep -q "$P_NAME" <<<"$page" && grep -q 'u=other' <<<"$page" && ! grep -q "\"$CA
 curl -s "$BASE/login?as=staff&u=$P_ID" | grep -q 'name="password"' && ok "без PIN у сотрудника поле пароля" || bad "нет поля пароля у сотрудника"
 hdr_bad=""
 for h in "X-Forwarded-For: 127.0.0.1" "X-Real-IP: 127.0.0.1" "Forwarded: for=127.0.0.1" "Host: 192.168.1.10:8080" "Host: evil.example"; do
-  page="$(curl -s -H "$h" "$BASE/login?as=staff&u=$P_ID")"
+  page="$(curl -s -b "device_key=$LANKEY" -H "$h" "$BASE/login?as=staff&u=$P_ID")"
   { grep -q "$P_NAME" <<<"$page" || grep -q 'login-person\|login-role' <<<"$page" || ! grep -q 'id="username"' <<<"$page"; } && hdr_bad="$hdr_bad [$h]"
 done
 [ -z "$hdr_bad" ] && ok "с чужим Host и заголовком посредника — только логин и пароль, имён нет" || bad "имена видны:$hdr_bad"
@@ -1102,6 +1114,7 @@ grep -q 'name="pin"' <<<"$page" && ! grep -q 'name="password"' <<<"$page" && cur
 
 try_login() {  # [-H заголовок] поля… → куда перенаправили
   local jar tok; jar="$(mktemp)"
+  printf 'localhost\tFALSE\t/\tFALSE\t0\tdevice_key\t%s\n' "$LANKEY" > "$jar"
   tok="$(curl -s -b "$jar" -c "$jar" "$BASE/login" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')"
   curl -s -o /dev/null -w '%{redirect_url}' -b "$jar" -c "$jar" --data-urlencode "_csrf=$tok" --data-urlencode "as=staff" "$@" "$BASE/login"
   rm -f "$jar"
@@ -1114,11 +1127,11 @@ case "$(try_login --data-urlencode "user_id=$O_ID" --data-urlencode "password=$U
 [ "$(qsql0 "SELECT pin_failed + failed_logins FROM users WHERE id=$P_ID")" = "0" ] && ok "отказы по сети попыток не тратят" || bad "счётчики ошибок выросли"
 
 # Настоящий запрос не с этого компьютера: соседний контейнер сети Docker (как телефон в сети), Host подделан.
-lan="$(docker compose exec -T bot php <<'PHP' 2>/dev/null | tr -d '\r'
+lan="$(docker compose exec -T -e LANKEY="$LANKEY" bot php <<'PHP' 2>/dev/null | tr -d '\r'
 <?php
 $go = function (string $path, ?array $post, string $cookie): array {
     $ctx = stream_context_create(['http' => ['ignore_errors' => true, 'follow_location' => 0, 'method' => $post === null ? 'GET' : 'POST',
-        'header' => "Host: localhost\r\nCookie: $cookie\r\nContent-Type: application/x-www-form-urlencoded\r\n", 'content' => http_build_query($post ?? [])]]);
+        'header' => "Host: localhost\r\nCookie: device_key=" . getenv('LANKEY') . "; $cookie\r\nContent-Type: application/x-www-form-urlencoded\r\n", 'content' => http_build_query($post ?? [])]]);
     $body = (string) file_get_contents('http://app:8000' . $path, false, $ctx);
     return [$body, implode("\n", $http_response_header)];
 };
@@ -1146,6 +1159,126 @@ curl -s -b "$JAR" "$BASE/products/search?ids=1,2" | grep -q '"qty_in_stock"' && 
 qsql0 "UPDATE users SET pin_hash=NULL, pin_failed=0, pin_locked_until=NULL WHERE id=$P_ID"
 qsql0 "DELETE FROM activity_log WHERE id > $LOG713 AND action IN ('login','pin_set','pin_removed','pin_locked')"; qsql0 "ALTER TABLE activity_log AUTO_INCREMENT = 1"
 [ "$(qsql0 "SELECT COUNT(*) FROM users WHERE pin_hash IS NOT NULL OR pin_failed > 0")" = "$PIN_KEEP" ] && ok "уборка 7.13: тестового PIN нет" || bad "после 7.13 остался PIN"
+
+echo "== Этап 7.14: доступ с телефона — заявка, «Разрешить», вход, «Отключить»"
+# «Телефон» — запрос с адресом сети в Host: такой запрос программа не считает этим компьютером, а адрес соединения
+# (шлюз Docker) — частный. Порт при этом открыт только на 127.0.0.1. Ниже — ещё и настоящий сосед по сети Docker.
+lan_reset                                   # тестовое устройство блока 7.13 больше не нужно
+LOG714="$(qsql0 "SELECT COALESCE(MAX(id),0) FROM activity_log")"
+NET_JSON="storage/net/lan.json"; NET_KEEP=""; [ -f "$NET_JSON" ] && { NET_KEEP="$(mktemp)"; cp "$NET_JSON" "$NET_KEEP"; }
+PJAR="$(mktemp)"
+PHONE_UA="Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile Safari"
+ph() { curl -s -b "$PJAR" -c "$PJAR" -A "$PHONE_UA" -H "Host: 192.168.50.10:8080" -H "Accept: text/html" "$@"; }
+jcsrf() { curl -s -b "$1" -c "$1" "$BASE/sales/create" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//'; }
+owner_post() { local p="$1"; shift; curl -s -w ' %{http_code}' -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$(jcsrf "$JAR")" --data-urlencode "ajax=1" "$@" "$BASE$p"; }
+page="$(ph -w '\n%{http_code}' "$BASE/login")"
+[ "${page##*$'\n'}" = "403" ] && grep -q 'data-device-state="off"' <<<"$page" && ! grep -q 'id="username"' <<<"$page" && [ "$(qsql0 "SELECT COUNT(*) FROM devices WHERE id > $DEV_FROM")" = "0" ] \
+  && ok "по умолчанию выключено: по сети 403 без входа, заявок нет" || bad "выключенный доступ: ${page##*$'\n'}"
+codes=""
+for f in /assets/css/app.css /uploads/products/demo_1.jpg /assets/js/app.js /manifest.json /brand/mark.svg; do codes="$codes$(ph -o /dev/null -w '%{http_code} ' "$BASE$f")"; done
+[ "$codes" = "403 403 403 403 403 " ] && [ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/assets/css/app.css")" = "200" ] && ok "стили, фото, manifest по сети закрыты, на этом компьютере открыты" || bad "файлы по сети: $codes"
+
+CJAR="$(mktemp)"
+CTOKEN="$(curl -s -b "$CJAR" -c "$CJAR" "$BASE/login" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')"
+curl -s -o /dev/null -b "$CJAR" -c "$CJAR" --data-urlencode "_csrf=$CTOKEN" --data-urlencode "username=$CASH_LOGIN" --data-urlencode "password=$CASH_PASS" "$BASE/login"
+CTOKEN="$(jcsrf "$CJAR")"
+codes=""
+for p in /settings/lan /settings/devices/1/allow /settings/devices/1/block /settings/devices/1/rename /settings/devices/1/delete; do
+  codes="$codes$(curl -s -o /dev/null -w '%{http_code} ' -b "$CJAR" --data-urlencode "_csrf=$CTOKEN" --data-urlencode "on=1" "$BASE$p")"
+done
+codes="$codes$(curl -s -o /dev/null -w '%{http_code}' -b "$CJAR" "$BASE/settings/devices/pending")"
+[ "$codes" = "403 403 403 403 403 403" ] && ok "кассиру всё про устройства — 403" || bad "кассир и устройства: $codes"
+codes=""
+for p in /settings/lan /settings/devices/1/allow /settings/devices/1/block /settings/devices/1/rename /settings/devices/1/delete; do
+  codes="$codes$(curl -s -o /dev/null -w '%{http_code} ' -b "$JAR" --data-urlencode "on=1" "$BASE$p")"
+done
+[ "$codes" = "419 419 419 419 419 " ] && [ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/settings/devices/pending")" = "401" ] && ok "без CSRF — 419, заявки без входа — 401" || bad "CSRF: $codes"
+rm -f "$CJAR"
+
+out="$(owner_post /settings/lan --data-urlencode "on=1")"
+grep -q '"ok":true.* 200$' <<<"$out" && [ "$(qsql0 "SELECT setting_value FROM app_settings WHERE setting_key='lan_enabled'")" = "1" ] && grep -q '"enabled": true' storage/net/lan.json \
+  && ok "владелец включил: настройка и storage/net/lan.json" || bad "включение: $out"
+curl -s -b "$JAR" "$BASE/dashboard" | grep -q 'id="deviceAsk"' && ok "у владельца на этом компьютере есть окно заявок" || bad "нет окна заявок"
+
+# Фоновые запросы заявку не создают, страница — создаёт.
+curl -s -o /dev/null -H "Host: 192.168.50.10:8080" "$BASE/dashboard"; ph -o /dev/null -H "Sec-Fetch-Dest: image" "$BASE/x"; ph -o /dev/null -d "a=1" "$BASE/login"
+[ "$(qsql0 "SELECT COUNT(*) FROM devices WHERE id > $DEV_FROM")" = "0" ] && ok "картинка, скрипт и POST заявку не создают" || bad "лишняя заявка"
+page="$(ph -D - "$BASE/login")"
+CODE="$(grep -o 'id="deviceCode">[0-9]*' <<<"$page" | grep -o '[0-9]*$')"
+SHOP="$(curl -s "$BASE/login" | grep -o '<div class="brand-name">[^<]*' | head -1 | sed 's/.*>//')"
+grep -q ' 403 ' <<<"$page" && [ ${#CODE} = 4 ] && grep -qi 'set-cookie: device_key=[a-f0-9]\{64\};.*httponly.*samesite=lax' <<<"$page" && ! grep -qi 'set-cookie: PHPSESSID' <<<"$page" \
+  && ok "новый телефон: 403, страница ожидания, 4 цифры, ключ HttpOnly, сеанса нет" || bad "страница ожидания: код «$CODE»"
+{ [ -n "$SHOP" ] && grep -qF "$SHOP" <<<"$page"; } || grep -q 'id="username"\|app.css' <<<"$page" && bad "на странице ожидания лишнее" || ok "названия магазина и входа на странице ожидания нет"
+ph -H "Accept-Language: uz" "$BASE/" | grep -q '<html lang="uz">' && ph "$BASE/?lang=uz" | grep -q "ruxsatini kutyapmiz" && ok "страница ожидания на узбекском" || bad "страница ожидания не на uz"
+[ "$(qsql0 "SELECT COUNT(*) FROM devices WHERE id > $DEV_FROM")" = "1" ] && ok "обновление страницы новых заявок не создаёт" || bad "заявок больше одной"
+grep -q '"pending"' <<<"$(ph "$BASE/device/status")" && [ "$(ph -o /dev/null -w '%{http_code}' "$BASE/assets/css/app.css")" = "403" ] \
+  && [ "$(ph -o /dev/null -w '%{http_code}' "$BASE/assets/js/device-wait.js")" = "200" ] && ok "ждём: статус pending, файлы закрыты, скрипт ожидания открыт" || bad "статус ожидания не тот"
+DEV_ID="$(qsql0 "SELECT MAX(id) FROM devices")"
+grep -q "\"id\":$DEV_ID,\"name\":\"iPhone\",\"code\":\"$CODE\"" <<<"$(curl -s -b "$JAR" "$BASE/settings/devices/pending")" && ok "у владельца — та же заявка с теми же цифрами" || bad "заявки у владельца нет"
+out="$(owner_post "/settings/devices/$DEV_ID/allow" --data-urlencode "code=0000")"
+grep -q '"ok":false.* 409$' <<<"$out" && ok "«Разрешить» с чужими цифрами — 409" || bad "чужие цифры: $out"
+OLD_KEY="$(grep device_key "$PJAR" | awk '{print $NF}')"
+out="$(owner_post "/settings/devices/$DEV_ID/allow" --data-urlencode "code=$CODE")"
+grep -q '"ok":true.* 200$' <<<"$out" && ok "владелец разрешил" || bad "разрешение: $out"
+[ "$(ph -o /dev/null -w '%{http_code}' "$BASE/assets/css/app.css")" = "403" ] && [ "$(ph -o /dev/null -w '%{http_code}' "$BASE/login")" = "302" ] \
+  && [ "$(qsql0 "SELECT claimed FROM devices WHERE id=$DEV_ID")" = "1" ] && ok "обмен ключа: до него файлы закрыты, открытие страницы меняет ключ" || bad "ключ не обменян"
+NEW_KEY="$(grep device_key "$PJAR" | awk '{print $NF}')"
+[ -n "$NEW_KEY" ] && [ "$NEW_KEY" != "$OLD_KEY" ] && [ "$(qsql0 "SELECT key_hash FROM devices WHERE id=$DEV_ID")" = "$(printf '%s' "$NEW_KEY" | sha256sum | cut -d' ' -f1)" ] \
+  && ok "выдан новый ключ, в базе только его sha256" || bad "ключ не сменился"
+code="$(curl -s -b "device_key=$OLD_KEY" -H "Host: 192.168.50.10:8080" "$BASE/device/status")"
+grep -q '"new"' <<<"$code" && ok "временный ключ больше не действует" || bad "временный ключ жив: $code"
+page="$(ph "$BASE/login?as=staff")"
+grep -q 'id="username"' <<<"$page" && ! grep -q 'login-person\|login-role' <<<"$page" && [ "$(ph -o /dev/null -w '%{http_code}' "$BASE/assets/css/app.css")" = "200" ] \
+  && ok "разрешённый телефон: логин и пароль, имён нет, файлы открыты" || bad "вход на разрешённом телефоне не тот"
+PTOKEN="$(grep -o 'name="_csrf" value="[^"]*"' <<<"$page" | head -1 | sed 's/.*value="//;s/"$//')"
+loc="$(ph -o /dev/null -w '%{redirect_url}' --data-urlencode "_csrf=$PTOKEN" --data-urlencode "username=$USER_LOGIN" --data-urlencode "password=$USER_PASS" "$BASE/login")"
+case "$loc" in */dashboard) ok "владелец вошёл с телефона";; *) bad "вход с телефона: $loc";; esac
+page="$(ph "$BASE/settings?tab=phone")"
+PTOKEN="$(grep -o 'name="_csrf" value="[^"]*"' <<<"$page" | head -1 | sed 's/.*value="//;s/"$//')"
+grep -q "/settings/devices/$DEV_ID/block" <<<"$page" && ! grep -q 'id="deviceAsk"\|/allow"' <<<"$page" \
+  && [ "$(ph -o /dev/null -w '%{http_code}' --data-urlencode "_csrf=$PTOKEN" --data-urlencode "ajax=1" --data-urlencode "code=$CODE" "$BASE/settings/devices/$DEV_ID/allow")" = "403" ] \
+  && [ "$(ph -o /dev/null -w '%{http_code}' --data-urlencode "_csrf=$PTOKEN" --data-urlencode "ajax=1" --data-urlencode "on=1" "$BASE/settings/lan")" = "403" ] \
+  && [ "$(ph -o /dev/null -w '%{http_code}' "$BASE/settings/devices/pending")" = "403" ] \
+  && ok "с телефона владелец не может ни включить, ни разрешить (403)" || bad "с телефона можно открыть доступ"
+SID="$(grep PHPSESSID "$PJAR" | awk '{print $NF}')"
+[ "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "PHPSESSID=$SID" "$BASE/dashboard")" = "302 $BASE/login" ] && ok "сеанс телефона на другом устройстве не действует" || bad "сеанс телефона сработал не на нём"
+# После этой проверки сеанс закрыт — входим снова и отключаем устройство.
+PTOKEN="$(ph "$BASE/login" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')"
+ph -o /dev/null --data-urlencode "_csrf=$PTOKEN" --data-urlencode "username=$CASH_LOGIN" --data-urlencode "password=$CASH_PASS" "$BASE/login"
+was="$(ph -o /dev/null -w '%{http_code}' "$BASE/sales/create")"
+out="$(owner_post "/settings/devices/$DEV_ID/block")"
+now="$(ph -w '\n%{http_code}' "$BASE/sales/create")"
+[ "$was" = "200" ] && grep -q '"ok":true' <<<"$out" && [ "${now##*$'\n'}" = "403" ] && grep -q 'data-device-state="blocked"' <<<"$now" && [ "$(ph -o /dev/null -w '%{http_code}' "$BASE/assets/css/app.css")" = "403" ] \
+  && ok "«Отключить» — следующий же запрос вошедшего кассира 403" || bad "после «Отключить»: было $was, стало ${now##*$'\n'}"
+ph -o /dev/null -X POST "$BASE/device/request"
+[ "$(qsql0 "SELECT status FROM devices WHERE id=$DEV_ID")" = "blocked" ] && ok "сразу попросить снова нельзя (10 минут)" || bad "отключённое устройство сразу попросилось"
+
+# Настоящий сосед по сети (контейнер bot): без ключа, с подделанными заголовками и из-под чужого Host.
+lan="$(docker compose exec -T bot php <<'PHP' 2>/dev/null | tr -d '\r'
+<?php
+$out = [];
+foreach ([['/login', 'Host: localhost'], ['/dashboard', "Host: 127.0.0.1:8080\r\nX-Forwarded-For: 127.0.0.1\r\nX-Real-IP: 127.0.0.1"],
+          ['/assets/css/app.css', 'Host: localhost'], ['/uploads/products/demo_1.jpg', 'Host: localhost'], ['/UPLOADS/../assets/js/app.js', 'Host: localhost'],
+          ['/setup', 'Host: localhost'], ['/settings/backup.sql', 'Host: localhost']] as [$path, $head]) {
+    $ctx = stream_context_create(['http' => ['ignore_errors' => true, 'follow_location' => 0, 'header' => $head . "\r\n"]]);
+    $body = (string) file_get_contents('http://app:8000' . $path, false, $ctx);
+    $out[] = explode(' ', $http_response_header[0])[1] . (strlen($body) > 200 ? '!' : '');
+}
+echo implode(' ', $out);
+PHP
+)"
+[ "$lan" = "403 403 403 403 403 403 403" ] && ok "сосед по сети с Host: localhost и X-Forwarded-For — везде 403" || bad "сосед по сети: «$lan»"
+out="$(owner_post /settings/lan --data-urlencode "on=0")"
+grep -q '"ok":true' <<<"$out" && grep -q '"enabled": false' storage/net/lan.json && grep -q '"off"' <<<"$(ph "$BASE/device/status")" && ok "выключили — по сети снова закрыто всем" || bad "выключение: $out"
+[ "$(qsql0 "SELECT GROUP_CONCAT(DISTINCT action ORDER BY action) FROM activity_log WHERE id > $LOG714 AND (action LIKE 'lan\_%' OR action LIKE 'device\_%')")" = "device_allow,device_block,lan_off,lan_on" ] \
+  && ok "включение, разрешение, отключение — в журнале" || bad "в журнале не всё про устройства"
+owner_post "/settings/devices/$DEV_ID/delete" >/dev/null
+rm -f "$PJAR"
+lan_reset
+if [ -n "$NET_KEEP" ]; then mv "$NET_KEEP" "$NET_JSON"; else rm -f "$NET_JSON"; fi
+qsql0 "DELETE FROM activity_log WHERE id > $LOG714 AND (action = 'login' OR action LIKE 'lan\_%' OR action LIKE 'device\_%')"; qsql0 "ALTER TABLE activity_log AUTO_INCREMENT = 1"
+[ "$(qsql0 "SELECT COUNT(*) FROM devices WHERE id > $DEV_FROM")" = "0" ] && [ "$(qsql0 "SELECT COALESCE(MAX(setting_value),'') FROM app_settings WHERE setting_key='lan_enabled'")" = "$LAN_WAS" ] \
+  && ok "уборка 7.14: тестовых устройств нет, выключатель как был" || bad "после 7.14 остались следы"
 
 echo "== Уборка: тестовая продажа и смена не остаются в базе"
 # Иначе каждый прогон оставлял в демо-базе чек, возврат и закрытую смену (этап 5.6). QARZ_SMOKE_KEEP=1 — оставить.

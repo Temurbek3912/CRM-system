@@ -14,6 +14,17 @@
 $public = realpath(__DIR__ . '/../public');
 $path = rawurldecode((string) parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH));
 
+// Этап 7.14: файлы (стили, фото товаров, логотип) по сети — только разрешённому устройству. Страницы проверяет
+// сам index.php. Проверяем всё, что ниже отдаётся мимо index.php: загрузки и любые файлы из public.
+require __DIR__ . '/../app/autoload.php';
+$asFile = str_starts_with($path, '/uploads/') || (!str_ends_with(strtolower($path), '.php') && is_file($public . $path));
+if ($asFile && !\App\Core\DeviceGate::fileAllowed($path)) {
+    http_response_code(403);
+    header('Content-Type: text/plain; charset=utf-8');
+    header('Cache-Control: no-store');
+    return true;
+}
+
 // Фото клиентов (бывают снимки паспортов) веб-сервер сам не отдаёт, даже если файл остался в старой папке
 // public/uploads/clients: только маршрут /uploads/clients/{file} с проверкой входа (ClientController::photo).
 $isClientPhoto = str_starts_with(strtolower(str_replace('\\', '/', $path)), '/uploads/clients/');

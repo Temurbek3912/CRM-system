@@ -4,6 +4,7 @@
  *   form[data-confirm="текст"]        — спросить подтверждение перед отправкой
  *   [data-autosubmit]                 — отправить форму поля при изменении (change)
  *   [data-print]                      — кнопка «Печать»
+ *   [data-copy="текст"]              — скопировать (data-copied — сообщение «Скопировано»)
  *   [data-href="/адрес"]              — строка таблицы, по клику открывающая адрес (ссылки и кнопки внутри — как обычно)
  *   [data-beacon="/адрес"]            — фоновый POST с CSRF-токеном (уведомления в Telegram), ответ не ждём
  *   [data-tabs] a[data-tab] + [data-tab-panel] — вкладки
@@ -169,6 +170,13 @@
         var t = e.target;
         if (!t || !t.closest) { return; }
         if (t.closest('[data-print]')) { e.preventDefault(); window.print(); return; }
+        var copy = t.closest('[data-copy]');
+        if (copy && navigator.clipboard) {          // по http с телефона буфера нет — адрес и так виден рядом
+            navigator.clipboard.writeText(copy.getAttribute('data-copy')).then(function () {
+                if (window.QP && QP.toast) { QP.toast(copy.getAttribute('data-copied') || '', 'success'); }
+            }).catch(function () { /* нет разрешения */ });
+            return;
+        }
         var row = t.closest('[data-href]');
         if (row && !t.closest('a, button, input, select, textarea, label')) { window.location = row.getAttribute('data-href'); }
     });

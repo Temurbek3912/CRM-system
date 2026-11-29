@@ -51,7 +51,7 @@ final class Privacy
 
     /**
      * Каждый запрос (Auth::start): если суммы показаны и запросов не было дольше срока автоскрытия — спрятать;
-     * иначе отметить активность. Опрос /session/status — не работа сотрудника, активность не продлевает.
+     * иначе отметить активность. Фоновый опрос (Auth::PASSIVE_PATHS) — не работа сотрудника, активность не продлевает.
      */
     public static function onRequest(string $path): void
     {
@@ -64,7 +64,7 @@ final class Privacy
             self::hide();
             return;
         }
-        if ($path !== '/session/status') {
+        if (!in_array($path, Auth::PASSIVE_PATHS, true)) {
             $_SESSION['amounts_seen_at'] = time();
         }
     }

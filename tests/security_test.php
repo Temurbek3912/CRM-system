@@ -1927,6 +1927,246 @@ $_POST = $post713;
 $_SERVER = $srv713;
 $_SESSION = $sess713;
 
+echo "\n== Этап 7.14: доступ с телефона — только разрешённые устройства\n";
+use App\Core\DeviceGate;
+use App\Core\Devices;
+use App\Services\LanAccess;
+
+$bad714 = array_filter(['10.0.0.1', '10.255.255.255', '172.16.0.1', '172.31.255.254', '192.168.1.50', '169.254.7.7', '::ffff:192.168.1.5'], fn($ip) => !DeviceGate::isPrivateAddress($ip));
+$open714 = array_filter(['9.255.255.255', '11.0.0.1', '172.15.255.255', '172.32.0.1', '192.167.1.1', '192.169.0.1', '169.253.1.1', '169.255.0.1', '8.8.8.8', '100.64.0.1',
+    '127.0.0.1', '0.0.0.0', '::1', 'fe80::1', 'fd00::1', '::ffff:8.8.8.8', '', 'x', '192.168.1', '192.168.1.5, 8.8.8.8', "192.168.1.5\n", ' 192.168.1.5', '3232235777'], [DeviceGate::class, 'isPrivateAddress']);
+check('частные адреса 10/8, 172.16/12, 192.168/16, 169.254/16 — и только они (границы, IPv6, мусор)', $bad714 === [] && $open714 === [], [$bad714, $open714]);
+
+$srv714 = $_SERVER;
+$cookie714 = $_COOKIE;
+$sess714 = $_SESSION ?? [];
+putenv('QARZ_NET_DIR=' . $tmpDir . '/net');
+@mkdir($tmpDir . '/net', 0755, true);
+$from = function (string $ip, string $host = '192.168.1.10:8000', array $more = [], mixed $key = null) use ($srv714): string {
+    $_SERVER = array_diff_key($srv714, ['HTTP_X_FORWARDED_FOR' => 1]) + [];
+    $_SERVER['REMOTE_ADDR'] = $ip;
+    $_SERVER['HTTP_HOST'] = $host;
+    $_SERVER = $more + $_SERVER;
+    $_COOKIE = $key === null ? [] : [DeviceGate::COOKIE => $key];
+    return DeviceGate::state()[0];
+};
+$db->exec('DELETE FROM devices');
+$db->exec("DELETE FROM app_settings WHERE setting_key = 'lan_enabled'");
+check('по умолчанию выключено: по сети — «выключено», на этом компьютере — как раньше',
+    $from('192.168.1.50') === 'off' && $from('127.0.0.1', 'localhost:8000') === 'local' && $from('::1', '[::1]:8000') === 'local');
+$early = Devices::request('192.168.1.50', 'iPhone');
+Devices::allow((int) $early['device']['id'], $early['device']['code']);
+$earlyKey = (string) Devices::claim((array) Devices::byKey($early['key']));
+check('выключено — не пускаем даже разрешённое устройство', $from('192.168.1.50', key: $earlyKey) === 'off' && !DeviceGate::fileAllowed('/assets/css/app.css'));
+$db->exec('DELETE FROM devices');
+
+LanAccess::set(true);
+$lanFile = fn(): mixed => json_decode((string) file_get_contents($tmpDir . '/net/lan.json'), true)['enabled'] ?? null;
+check('включено: настройка и net/lan.json для лаунчера', LanAccess::enabled() && $lanFile() === true && !is_file($tmpDir . '/net/lan.json.tmp'));
+check('без ключа по сети — «новое», файлы закрыты, кроме скрипта страницы ожидания', $from('192.168.1.50') === 'new'
+    && !DeviceGate::fileAllowed('/assets/css/app.css') && !DeviceGate::fileAllowed('/uploads/products/demo_1.jpg') && !DeviceGate::fileAllowed('/assets/js/app.js')
+    && DeviceGate::fileAllowed('/assets/js/device-wait.js') && !DeviceGate::fileAllowed('/assets/js/../js/device-wait.js'));
+check('не частный адрес — «чужой», какие бы заголовки ни прислали', $from('8.8.8.8') === 'foreign' && $from('8.8.8.8', 'localhost') === 'foreign'
+    && $from('8.8.8.8', '192.168.1.10') === 'foreign' && $from('2001:db8::5') === 'foreign'
+    && $from('8.8.8.8', 'localhost', ['HTTP_X_FORWARDED_FOR' => '192.168.1.5', 'HTTP_X_REAL_IP' => '127.0.0.1', 'HTTP_CLIENT_IP' => '10.0.0.1', 'HTTP_FORWARDED' => 'for=127.0.0.1']) === 'foreign');
+check('127.0.0.1 через посредника или с чужим Host (туннель, DNS rebinding) — тоже «чужой»',
+    $from('127.0.0.1', 'evil.example') === 'foreign' && $from('127.0.0.1', 'localhost', ['HTTP_X_FORWARDED_FOR' => '192.168.1.5']) === 'foreign'
+    && $from('127.0.0.1', '192.168.1.10:8000') === 'foreign');
+check('сосед по сети с Host: localhost этим компьютером не становится', $from('192.168.1.50', 'localhost:8000') === 'new' && $from('192.168.1.50', '127.0.0.1') === 'new');
+
+$ua = fn(string $s): array => Devices::describe($s);
+check('имя устройства по User-Agent', $ua('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)') === ['phone', 'iPhone']
+    && $ua('Mozilla/5.0 (Linux; Android 13; SM-A515F Build/TP1A) AppleWebKit Chrome/120 Mobile') === ['phone', 'Android · SM-A515F']
+    && $ua('Mozilla/5.0 (Linux; Android 10; K) Chrome/130') === ['phone', 'Android']
+    && $ua('Mozilla/5.0 (Windows NT 10.0; Win64) Chrome/130 Safari/537 Edg/130') === ['computer', 'Windows · Edge'] && $ua('') === ['computer', '']
+    && !preg_match('/[<>]/', $ua('Android 1; <script>alert(1)</script>' . str_repeat('я', 200))[1]));
+
+$req = Devices::request('192.168.1.50', 'iPhone');
+$dev = $req['device'];
+$raw = rows($db, 'SELECT * FROM devices WHERE id = ' . (int) $dev['id'])[0];
+check('заявка: ключ 64 знака, в базе только sha256, четыре цифры', preg_match('/^[a-f0-9]{64}$/', $req['key']) === 1
+    && $raw['key_hash'] === hash('sha256', $req['key']) && !str_contains(json_encode($raw), $req['key']) && preg_match('/^[1-9]\d{3}$/', $raw['code']) === 1);
+check('временный ключ ничего не открывает: состояние «ждём», файлы закрыты', $from('192.168.1.50', key: $req['key']) === 'pending' && !DeviceGate::fileAllowed('/assets/css/app.css'));
+check('чужой, испорченный и «хитрый» ключ — «новое устройство»', $from('192.168.1.50', key: str_repeat('a', 64)) === 'new' && $from('192.168.1.50', key: $raw['key_hash']) === 'new'
+    && $from('192.168.1.50', key: ['x' => 1]) === 'new' && $from('192.168.1.50', key: "' OR 1=1 -- ") === 'new' && $from('192.168.1.50', key: $req['key'] . "\n") === 'new');
+$id714 = (int) $dev['id'];
+$wrong = $raw['code'] === '9999' ? '9998' : '9999';
+check('«Разрешить» с другими цифрами не срабатывает (заявку сменили)', !Devices::allow($id714, $wrong) && !Devices::allow($id714, '') && $from('192.168.1.50', key: $req['key']) === 'pending');
+check('ключ до разрешения не обменять', Devices::claim((array) Devices::byKey($req['key'])) === null);
+check('«Разрешить» с верными цифрами', Devices::allow($id714, $raw['code']) && !Devices::allow($id714, $raw['code']));
+check('разрешено, но ключ ещё не обменян — файлы закрыты', $from('192.168.1.50', key: $req['key']) === 'allowed' && !DeviceGate::fileAllowed('/assets/css/app.css'));
+$row714 = (array) Devices::byKey($req['key']);
+$key714 = Devices::claim($row714);
+$second = Devices::claim($row714);
+check('постоянный ключ выдаётся один раз, временный после этого не действует', is_string($key714) && $second === null && $key714 !== $req['key']
+    && $from('192.168.1.50', key: $req['key']) === 'new' && $from('192.168.1.50', key: $key714) === 'allowed' && DeviceGate::fileAllowed('/assets/css/app.css'));
+check('ключ с чужого (не частного) адреса не действует', $from('8.8.8.8', key: $key714) === 'foreign' && !DeviceGate::fileAllowed('/assets/css/app.css'));
+
+// Разрешённое устройство — не «этот компьютер» (7.13).
+$from('192.168.1.50', 'localhost', [], $key714);
+$_SESSION = [];
+$pinTry = Auth::attemptPin(2, '7413');
+check('разрешённому телефону имена сотрудников и PIN не открываются', !LocalAccess::isThisComputer() && StaffLogin::people() === [] && StaffLogin::find(2) === null
+    && $pinTry[0] === false && !isset($_SESSION['user_id']));
+$ownerSess714 = ['user_id' => 1, 'branch_id' => 1, 'role' => 'owner', 'full_name' => 'Владелец', 'lang' => 'ru'];
+$_SESSION = $ownerSess714;
+$watch = \App\Controllers\DeviceController::watching();
+$phoneTab = $page($ownerSess714, '/settings?tab=phone', function () { $_GET = ['tab' => 'phone']; (new \App\Controllers\SettingsController())->index(); $_GET = []; });
+$askPhone = Devices::request('192.168.1.60', 'Android');
+$phoneTab2 = $page($ownerSess714, '/settings?tab=phone', function () { $_GET = ['tab' => 'phone']; (new \App\Controllers\SettingsController())->index(); $_GET = []; });
+check('владелец с телефона: окна заявок и кнопки «Разрешить» нет, «Отключить» и «Выключить» есть', $watch === false && !str_contains($phoneTab2, 'id="deviceAsk"')
+    && !str_contains($phoneTab2, '/allow"') && str_contains($phoneTab2, "/settings/devices/{$id714}/block") && str_contains($phoneTab, 'name="on" value="0"') && !str_contains($phoneTab, 'name="on" value="1"'));
+check('ключей и их хешей в «Настройках» нет', !str_contains($phoneTab2, (string) $key714) && !str_contains($phoneTab2, hash('sha256', (string) $key714)) && !str_contains($phoneTab2, $askPhone['key']));
+$from('127.0.0.1', 'localhost:8000');
+$_SESSION = $ownerSess714;
+$watchOwner = \App\Controllers\DeviceController::watching();
+$pcTab = $page($ownerSess714, '/settings?tab=phone', function () { $_GET = ['tab' => 'phone']; (new \App\Controllers\SettingsController())->index(); $_GET = []; });
+$_SESSION = ['user_id' => 2, 'branch_id' => 1, 'role' => 'cashier', 'full_name' => 'Кассир'];
+$watchCash = \App\Controllers\DeviceController::watching();
+$cashTab = $page($_SESSION, '/settings?tab=phone', function () { $_GET = ['tab' => 'phone']; (new \App\Controllers\SettingsController())->index(); $_GET = []; });
+check('на компьютере магазина: владелец видит заявку, цифры и «Разрешить»; кассир — ничего', $watchOwner && !$watchCash && str_contains($pcTab, 'id="deviceAsk"')
+    && str_contains($pcTab, 'value="' . $askPhone['device']['code'] . '"') && str_contains($pcTab, '/allow"') && !str_contains($cashTab, 'dev-row') && !str_contains($cashTab, 'deviceAsk'));
+Devices::block((int) $askPhone['device']['id']);
+
+// Сеанс привязан к устройству.
+$setId = function (int $v): void {
+    (new ReflectionProperty(DeviceGate::class, 'deviceId'))->setValue(null, $v);
+};
+$setId(0);
+$localOk = DeviceGate::sessionMatches([]) && DeviceGate::sessionMatches(['device_id' => 0]) && !DeviceGate::sessionMatches(['device_id' => 5]);
+$setId(5);
+$_SESSION = [];
+@Auth::attempt('owner', 'owner-pass-1');
+check('сеанс действует только на своём устройстве (старый, без метки, — на компьютере магазина)', $localOk && !DeviceGate::sessionMatches([])
+    && DeviceGate::sessionMatches(['device_id' => 5]) && !DeviceGate::sessionMatches(['device_id' => 6]) && ($_SESSION['device_id'] ?? null) === 5, $_SESSION['device_id'] ?? null);
+$setId(0);
+$_SESSION = [];
+$_SESSION['last_activity'] = $_SESSION['amounts_seen_at'] = time() - 60;
+$_SESSION['amounts_shown'] = true;
+Privacy::onRequest('/settings/devices/pending');
+$seenQuiet = time() - (int) $_SESSION['amounts_seen_at'] >= 59;
+Privacy::onRequest('/dashboard');
+check('опрос заявок не продлевает ни показ сумм, ни сеанс', $seenQuiet && time() - (int) $_SESSION['amounts_seen_at'] < 5 && in_array('/settings/devices/pending', Auth::PASSIVE_PATHS, true));
+
+// Отключение, повторная просьба, ограничения.
+check('«Отключить» действует сразу: следующий запрос закрыт, файлы тоже', Devices::block($id714) && $from('192.168.1.50', key: $key714) === 'blocked' && !DeviceGate::fileAllowed('/assets/css/app.css'));
+check('сразу попросить снова нельзя', Devices::requestAgain((array) Devices::byKey($key714), '192.168.1.50') === null);
+$db->exec("UPDATE devices SET decided_at = NOW() - INTERVAL 11 MINUTE WHERE id = {$id714}");
+$stale = (array) Devices::byKey($key714);
+$again714 = Devices::requestAgain($stale, '192.168.1.50');
+$db->exec("UPDATE devices SET code = '4321' WHERE id = {$id714}");
+check('через 10 минут — новая заявка с новым временным ключом; старый ключ мёртв, дважды по одной строке нельзя', is_string($again714) && $again714 !== $key714
+    && $from('192.168.1.50', key: $key714) === 'new' && $from('192.168.1.50', key: $again714) === 'pending' && Devices::requestAgain($stale, '192.168.1.50') === null);
+check('старыми цифрами новую заявку не разрешить', !Devices::allow($id714, $raw['code'] === '4321' ? '4322' : $raw['code']));
+$db->exec('DELETE FROM devices');
+$a = Devices::request('192.168.1.70', 'iPhone');
+Devices::block((int) $a['device']['id']);
+check('отклонили новое устройство — с этого адреса 10 минут заявок нет (очистка cookie не помогает), с других можно', Devices::ipCooling('192.168.1.70') && !Devices::ipCooling('192.168.1.71'));
+check('работавшее и отключённое устройство адрес не закрывает', (function () use ($db) {
+    $d = Devices::request('192.168.1.72', 'iPhone');
+    Devices::allow((int) $d['device']['id'], $d['device']['code']);
+    Devices::claim((array) Devices::byKey($d['key']));
+    Devices::block((int) $d['device']['id']);
+    return !Devices::ipCooling('192.168.1.72');
+})());
+$db->exec('DELETE FROM devices');
+$perIp = 0;
+for ($i = 0; $i < 6; $i++) {
+    $perIp += Devices::request('192.168.1.80', 'x') !== null ? 1 : 0;
+}
+$total = $perIp;
+for ($i = 0; $i < 20; $i++) {
+    $total += Devices::request('192.168.2.' . ($i + 1), 'x') !== null ? 1 : 0;
+}
+$codes = array_column(Devices::pending(), 'code');
+check('не больше 3 заявок с адреса и 10 всего, цифры у всех разные', $perIp === Devices::MAX_PENDING_PER_IP && $total === Devices::MAX_PENDING && count(array_unique($codes)) === 10, [$perIp, $total]);
+$old = rows($db, 'SELECT id, code FROM devices ORDER BY id LIMIT 1')[0];
+$db->exec('UPDATE devices SET requested_at = NOW() - INTERVAL 31 MINUTE');
+$expired = Devices::pending() === [] && !Devices::allow((int) $old['id'], $old['code']);
+$fresh = Devices::request('192.168.1.80', 'iPhone');
+check('через 30 минут заявки просрочены: не видны, не разрешаются, место освобождается', $expired && $fresh !== null && (int) val($db, 'SELECT COUNT(*) FROM devices') === 1);
+Devices::allow((int) $fresh['device']['id'], $fresh['device']['code']);
+$db->exec('UPDATE devices SET decided_at = NOW() - INTERVAL 25 HOUR');
+check('разрешение, которое за сутки не забрали, сгорает', $from('192.168.1.80', key: $fresh['key']) === 'new' && Devices::all() === []);
+$db->exec('DELETE FROM devices');
+$n714 = Devices::request('192.168.1.90', 'iPhone');
+$nid = (int) $n714['device']['id'];
+check('имя: обрезается, без < > и управляющих символов; пустое не принято; убрать из списка можно только отключённое',
+    Devices::rename($nid, "  Телефон <b>\x07 Нигоры  " . str_repeat('я', 100)) && mb_strlen((string) Devices::find($nid)['name']) === Devices::NAME_MAX
+    && !preg_match('/[<>\x00-\x1F]/', (string) Devices::find($nid)['name']) && !Devices::rename($nid, " \n ") && !Devices::rename(999999, 'x')
+    && !Devices::delete($nid) && Devices::block($nid) && Devices::delete($nid));
+
+// Копия данных.
+$keep = Devices::request('192.168.1.91', 'iPhone');
+Devices::allow((int) $keep['device']['id'], $keep['device']['code']);
+$keepKey = (string) Devices::claim((array) Devices::byKey($keep['key']));
+$svc714 = new BackupService($db);
+$dump714 = $svc714->export('x');
+check('копия данных: без устройств и без выключателя сети', !str_contains($dump714, 'INSERT INTO `devices`') && !str_contains($dump714, 'lan_enabled') && !in_array('devices', $svc714->tables(), true));
+expectError('копия с таблицей devices не принимается (подсунутый ключ)', 'backup.unknown_table',
+    fn() => $svc714->validate($dump714 . "\nINSERT INTO `devices` (`name`, `status`, `key_hash`) VALUES ('x', 'allowed', '" . hash('sha256', str_repeat('a', 64)) . "');\n"));
+Devices::block((int) $keep['device']['id']);
+$svc714->restore($dump714 . "\nINSERT INTO `app_settings` (`setting_key`, `setting_value`) VALUES ('lan_enabled', '0');\n", 'owner');
+check('восстановление старой копии не возвращает доступ отключённому и не трогает выключатель', LanAccess::enabled() && $from('192.168.1.91', key: $keepKey) === 'blocked');
+
+// Что сообщил лаунчер.
+$statusFile = $tmpDir . '/net/status.json';
+$put = fn(mixed $v) => file_put_contents($statusFile, is_string($v) ? $v : json_encode($v));
+$none = LanAccess::status();
+$put("\xEF\xBB\xBF" . json_encode(['version' => 1, 'listening' => true, 'port' => 8000, 'addresses' => [['ip' => '192.168.1.50', 'name' => 'Wi-Fi', 'network' => 'private'],
+    ['ip' => '8.8.8.8'], ['ip' => '10.0.0.5', 'name' => 'Ethernet', 'network' => 'public'], 'x', ['ip' => ['a']]], 'firewall' => 'missing', 'error' => 'E']));
+$st714 = LanAccess::status();
+$ad714 = LanAccess::addresses($st714);
+check('status.json лаунчера: BOM, только частные адреса, тип сети, брандмауэр', $none === null && $st714['listening'] && $st714['firewall'] === 'missing' && $st714['error'] === 'E'
+    && array_column($ad714, 'url') === ['http://192.168.1.50:8000/', 'http://10.0.0.5:8000/'] && array_column($ad714, 'network') === ['private', 'public'], $ad714);
+$junk = [];
+foreach (['', 'x', '[]', '{"version":2,"listening":true}', 'null'] as $j) {
+    $put($j);
+    $junk[] = LanAccess::status();
+}
+$put(['version' => 1, 'listening' => true, 'port' => '8000; x', 'addresses' => 'x']);
+check('испорченный status.json — как будто его нет; без порта адреса не показываем', array_filter($junk) === [] && LanAccess::status()['listening'] === false && LanAccess::addresses(LanAccess::status()) === []);
+LanAccess::set(false);
+check('выключили: lan.json = false, настройки нет, по сети снова «выключено»', $lanFile() === false && val($db, "SELECT setting_value FROM app_settings WHERE setting_key = 'lan_enabled'") === null
+    && $from('192.168.1.50', key: $keepKey) === 'off');
+
+// device_approval = false — только явное значение в config.
+$cfgProp = new ReflectionProperty(\App\Core\Config::class, 'data');
+$cfg714 = $cfgProp->getValue();
+$opens = [];
+foreach ([false, 0, '', null, 'false', true] as $v) {
+    $cfgProp->setValue(null, ['device_approval' => $v] + $cfg714);
+    $opens[] = $from('8.8.8.8') === 'open';
+}
+$cfgProp->setValue(null, $cfg714);
+check('проверку устройств выключает только явное device_approval = false', $opens === [true, false, false, false, false, false] && $from('8.8.8.8') === 'foreign', $opens);
+$confFiles = '';
+foreach (['docker/config.docker.php', 'scripts/setup.php', 'installer/launcher/launch.ps1', 'docker-compose.yml'] as $f) {
+    $confFiles .= (string) file_get_contents(dirname(__DIR__) . '/' . $f);
+}
+check('установщик и Docker проверку устройств не выключают', !str_contains($confFiles, 'device_approval'));
+$front = (string) file_get_contents(dirname(__DIR__) . '/public/index.php');
+$router714 = (string) file_get_contents(dirname(__DIR__) . '/scripts/router.php');
+check('проверка стоит раньше сеанса и маршрутов, а для файлов — раньше их отдачи', strpos($front, 'DeviceGate::enforce()') < strpos($front, 'Auth::start()')
+    && strpos($router714, 'fileAllowed($path)') < strpos($router714, 'readfile(') && strpos($router714, 'fileAllowed($path)') < strpos($router714, 'return false'));
+$db->exec('RENAME TABLE devices TO devices_off');
+$db->exec("REPLACE INTO app_settings (setting_key, setting_value) VALUES ('lan_enabled', '1')");
+$noTable = null;
+try {
+    $from('192.168.1.50', key: $keepKey);
+} catch (\PDOException $e) {
+    $noTable = DeviceGate::fileAllowed('/assets/css/app.css');
+}
+check('нет таблицы devices — по сети закрыто, этот компьютер работает', $noTable === false && $from('127.0.0.1', 'localhost') === 'local');
+$db->exec('RENAME TABLE devices_off TO devices');
+@unlink($statusFile);
+@unlink($tmpDir . '/net/lan.json');
+@rmdir($tmpDir . '/net');
+putenv('QARZ_NET_DIR');
+$_SERVER = $srv714;
+$_COOKIE = $cookie714;
+$_SESSION = $sess714;
+
 // =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {
     @unlink($f);

@@ -29,8 +29,11 @@ final class BackupService
 {
     public const FORMAT = 2;
 
-    /** Служебные таблицы, которые не выгружаются и не заменяются. */
-    private const SKIP_TABLES = ['schema_migrations'];
+    /**
+     * Таблицы, которые не выгружаются и не заменяются. devices (этап 7.14) — ключи телефонов этого компьютера: старая
+     * или чужая копия не должна вернуть доступ отключённому устройству.
+     */
+    private const SKIP_TABLES = ['schema_migrations', 'devices'];
 
     /** Колонки-секреты: в файл не попадают. */
     private const SECRET_COLUMNS = ['users' => ['password_hash', 'telegram_key', ...self::PIN_COLUMNS]];
@@ -43,6 +46,7 @@ final class BackupService
         'telegram_client_bot_token', 'telegram_staff_bot_token',
         'telegram_client_update_offset', 'telegram_staff_update_offset',
         'backup_cloud_folder', 'backup_cloud_last_at',
+        'lan_enabled',   // доступ по сети включают на каждом компьютере отдельно (этап 7.14)
     ];
 
     /** Хеш, с которым войти нельзя: password_verify() для него всегда false. */

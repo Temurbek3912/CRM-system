@@ -46,6 +46,16 @@ final class Paths
         return self::fromEnv('QARZ_BRAND_DIR') ?? self::storage() . '/brand';
     }
 
+    /**
+     * Обмен с лаунчером Windows про доступ по сети (этап 7.14): net/lan.json пишет программа («включено»),
+     * net/status.json — лаунчер (адреса, тип сети, брандмауэр). Формат — App\Services\LanAccess. В desktop-версии
+     * лаунчер задаёт QARZ_NET_DIR (<папка данных>\net), иначе — storage/net.
+     */
+    public static function net(): string
+    {
+        return self::fromEnv('QARZ_NET_DIR') ?? self::storage() . '/net';
+    }
+
     private static function fromEnv(string $name): ?string
     {
         $value = getenv($name);

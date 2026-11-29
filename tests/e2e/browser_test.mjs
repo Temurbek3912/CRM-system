@@ -31,11 +31,15 @@
 // Этап 7.13 «Вход»: плитки «Владелец / Сотрудник», владелец задаёт кассиру PIN, кассир входит плиткой по PIN, набирает
 // корзину, «Сменить пользователя» → владелец (корзина пуста) → снова кассир (корзина вернулась), выход; PIN убирается.
 // Просто ушли со страницы или обновили её — корзина не возвращается; нажали «Оформить» после конца сеанса — вернётся.
+// Этап 7.14 «Доступ с телефона»: владелец включает доступ (адрес и QR), «телефон» (375 px) видит 4 цифры ожидания, окно
+// заявки приходит владельцу прямо в «Продать» и корзину не сбивает, «Разрешить» → на телефоне сам открывается вход без
+// имён → продажа с телефона → «Отключить» → доступа сразу нет. Телефон — это имя phone.test, которое браузер ведёт на
+// 127.0.0.1: для программы адрес в Host не localhost, значит, это не её компьютер. Порт в сеть не открывается.
 import { chromium } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { writeFileSync, unlinkSync, existsSync } from 'node:fs';
+import { writeFileSync, unlinkSync, existsSync, readFileSync, mkdirSync } from 'node:fs';
 
 const BASE = process.argv[2] || process.env.QARZ_E2E_BASE || 'http://localhost:8080';
 const LOGIN = process.env.QARZ_SMOKE_USER || 'nishonova';
@@ -58,6 +62,7 @@ let goods76 = null;   // этап 7.6: тестовые товар, катего
 let stock77 = null;   // этап 7.7: тестовый товар «только на складе» и его перемещения — убираются в конце
 let bc711 = null;     // этап 7.11: три тестовых товара (короткое, длинное название, без кода) и настройки наклейки
 let pinCashier = null;   // этап 7.13: кому задан тестовый PIN — убирается в конце
+let lan714 = null;    // этап 7.14: устройства, выключатель, журнал и net/*.json до прогона
 let pr712 = null;     // этап 7.12: бумага по умолчанию (что было до прогона) и журнал
 
 let passed = 0;
@@ -66,7 +71,7 @@ const ok = (title, cond, details = '') => {
   if (cond) { passed++; console.log(`  [OK]  ${title}`); } else { failed++; console.log(`  [FAIL] ${title} ${details}`); }
 };
 
-const browser = await chromium.launch({ channel: CHANNEL, headless: true });
+const browser = await chromium.launch({ channel: CHANNEL, headless: true, args: ['--host-resolver-rules=MAP phone.test 127.0.0.1'] });
 const context = await browser.newContext({ viewport: { width: 1366, height: 840 }, locale: 'ru-RU', colorScheme: 'dark' });
 const page = await context.newPage();
 const jsErrors = [];
@@ -1052,8 +1057,11 @@ try {
   await sw13.click('.shell-user > summary');
   await Promise.all([sw13.waitForURL(/\/login$/), sw13.click('.shell-user .logout-link')]);
   ok('кассир вышел → экран входа', (await sw13.locator('.login-role').count()) === 2);
-  const spoofed = await (await sw13.request.get(`${BASE}/login?as=staff`, { headers: { 'X-Forwarded-For': '127.0.0.1' } })).text();
-  ok('через посредника имён нет — только логин и пароль', !spoofed.includes('login-person') && !spoofed.includes(cashName) && spoofed.includes('id="username"'));
+  // С 7.14 такой запрос не доходит и до входа (доступ по сети выключен). Что имён нет и у разрешённого устройства — smoke 7.13.
+  const spoofed = await sw13.request.get(`${BASE}/login?as=staff`, { headers: { 'X-Forwarded-For': '127.0.0.1', Accept: 'text/html' } });
+  const spoofedHtml = await spoofed.text();
+  ok('через посредника — 403 «Доступ выключен»: ни имён, ни входа', spoofed.status() === 403 && spoofedHtml.includes('data-device-state="off"')
+    && !spoofedHtml.includes('login-person') && !spoofedHtml.includes(cashName) && !spoofedHtml.includes('id="username"'));
   await sw13.setViewportSize({ width: 375, height: 812 });
   const fits13 = [];
   for (const q of ['', '?as=owner', '?as=staff', `?as=staff&u=${cashId}`, '?as=staff&u=other']) {
@@ -1068,6 +1076,137 @@ try {
   page.once('dialog', (d) => d.accept());
   await Promise.all([page.waitForNavigation(), page.click('.staff-pin__row form:has(input[name=remove]) button')]);
   ok('владелец убрал PIN', sql(`SELECT pin_hash IS NULL FROM users WHERE id = ${cashId}`) === '1' && await page.locator('.alert-success').isVisible());
+
+  console.log('== Доступ с телефона (7.14): включить, заявка, «Разрешить», вход и продажа с телефона, «Отключить»');
+  {
+    const NET = path.join(ROOT, 'storage', 'net');
+    const keepFile = (f) => (existsSync(path.join(NET, f)) ? readFileSync(path.join(NET, f)) : null);
+    lan714 = {
+      from: sql('SELECT COALESCE(MAX(id), 0) FROM devices'), log: sql('SELECT COALESCE(MAX(id), 0) FROM activity_log'),
+      was: sql("SELECT COALESCE(MAX(setting_value), '') FROM app_settings WHERE setting_key = 'lan_enabled'"),
+      net: NET, files: { 'lan.json': keepFile('lan.json'), 'status.json': keepFile('status.json') },
+    };
+    mkdirSync(NET, { recursive: true });
+    const launcherSays = (v) => writeFileSync(path.join(NET, 'status.json'), JSON.stringify({ version: 1, ...v }));
+    const PHONE = BASE.replace(/\/\/[^:/]+/, '//phone.test');
+    const phoneCtx = await browser.newContext({ viewport: { width: 375, height: 812 }, locale: 'ru-RU', hasTouch: true,
+      userAgent: 'Mozilla/5.0 (Linux; Android 13; SM-A515F) AppleWebKit/537.36 Chrome/130.0 Mobile Safari/537.36' });
+    const phone = await phoneCtx.newPage();
+    phone.on('pageerror', (e) => jsErrors.push(`телефон ${phone.url()}: ${e.message}`));
+    const until = async (fn, ms = 12000) => { for (let t = 0; t < ms; t += 200) { if (await fn()) { return true; } await page.waitForTimeout(200); } return false; };
+    const wide = (p) => p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+
+    let r14 = await phone.goto(`${PHONE}/login`);
+    ok('доступ выключен: на телефоне 403 «Доступ с телефона выключен», входа нет', r14?.status() === 403
+      && (await phone.locator('[data-device-state=off]').count()) === 1 && (await phone.locator('input').count()) === 0);
+    await page.goto(`${BASE}/settings?tab=phone`);
+    ok('настройки: доступ выключен, адреса и окна заявок нет', (await page.locator('#lanQr').count()) === 0 && (await page.locator('#deviceAsk').count()) === 0);
+    await Promise.all([page.waitForNavigation(), page.click('.net-toggle button[name=on][value="1"]')]);
+    ok('включили: состояние и lan.json для лаунчера', await page.locator('.net-toggle.is-on').isVisible()
+      && JSON.parse(readFileSync(path.join(NET, 'lan.json'), 'utf8')).enabled === true);
+    launcherSays({ listening: false, port: 0, addresses: [], firewall: 'unknown', error: '' });
+    await page.reload();
+    ok('лаунчер ещё не слушает сеть — «Включаем доступ», QR нет', (await page.locator('.net-wait').count()) === 1 && (await page.locator('#lanQr').count()) === 0);
+    launcherSays({ listening: true, port: 8000, addresses: [{ ip: '192.168.1.50', name: 'Wi-Fi', network: 'public' }], firewall: 'missing', error: '' });
+    await page.reload();
+    ok('сеть общедоступная и брандмауэр закрыт — два предупреждения', (await page.locator('.net-checks .ui-chip--bad').count()) === 2);
+    launcherSays({ listening: true, port: 8000, addresses: [{ ip: '192.168.1.50', name: 'Wi-Fi', network: 'private' }], firewall: 'ok', error: '' });
+    await page.reload();
+    ok('адрес крупно и QR на той же странице', (await page.locator('#lanAddress').textContent()) === '192.168.1.50:8000'
+      && await page.locator('#lanQr svg').isVisible() && (await page.locator('#lanQr').getAttribute('data-qr')) === 'http://192.168.1.50:8000/');
+    ok('«Частная сеть» и «Брандмауэр разрешает» — зелёные, про шифрование предупреждение есть',
+      (await page.locator('.net-checks .ui-chip--ok').count()) === 2 && (await page.locator('.net-checks .ui-chip--warn').count()) === 1);
+
+    // Владелец в это время продаёт: окно заявки не должно сбить корзину.
+    await page.goto(`${BASE}/sales/create`);
+    await page.fill('#productSearch', sql('SELECT barcode FROM products WHERE id = 4'));
+    await page.press('#productSearch', 'Enter');
+    await page.locator('#cartBody .qtyInput').first().waitFor({ timeout: 5000 });
+    r14 = await phone.goto(`${PHONE}/`);
+    const code14 = ((await phone.locator('#deviceCode').textContent()) || '').trim();
+    const html14 = await phone.content();
+    ok('новый телефон: 403, «Ждём разрешения владельца» и 4 цифры; названия магазина и входа нет', r14?.status() === 403 && /^\d{4}$/.test(code14)
+      && !html14.includes(shop) && (await phone.locator('input[type=password]').count()) === 0 && !(await wide(phone)));
+    await phone.reload();
+    ok('обновили страницу — те же цифры, вторая заявка не появилась', ((await phone.locator('#deviceCode').textContent()) || '').trim() === code14
+      && sql(`SELECT COUNT(*) FROM devices WHERE id > ${lan714.from}`) === '1');
+    ok('ключ телефона недоступен скриптам (HttpOnly)', !(await phone.evaluate(() => document.cookie)).includes('device_key'));
+    ok('у владельца в «Продать» появилось окно с именем и теми же цифрами', await until(() => page.locator('#deviceAsk').isVisible())
+      && ((await page.locator('[data-ask-code]').textContent()) || '').trim() === code14
+      && ((await page.locator('[data-ask-name]').textContent()) || '').includes('SM-A515F'));
+    // Окно появляется само: оно не должно закрывать поиск и «Оформить», а «Позже» прячет его только до новой заявки.
+    const free14 = await page.evaluate(() => ['#productSearch', '#saleSubmit', '#cartBody .qtyInput'].filter((s) => {
+      const r = document.querySelector(s).getBoundingClientRect();
+      return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('#deviceAsk');
+    }));
+    ok('окно не закрывает поиск, корзину и «Оформить», фокус остался в поиске', free14.length === 0
+      && (await page.evaluate(() => document.activeElement?.id)) === 'productSearch', free14.join(', '));
+    await page.reload();
+    await page.locator('#deviceAsk').waitFor({ state: 'visible', timeout: 12000 });
+    ok('только что появившееся окно первую секунду не нажимается', await page.locator('#deviceAsk button[data-ask-do=allow]').isDisabled()
+      && await until(() => page.locator('#deviceAsk button[data-ask-do=allow]').isEnabled(), 3000));
+    await page.click('#deviceAsk [data-ask-later]');
+    await page.waitForTimeout(6000);
+    ok('«Позже»: окно спряталось и не возвращается, заявка ждёт', !(await page.locator('#deviceAsk').isVisible())
+      && sql(`SELECT COUNT(*) FROM devices WHERE id > ${lan714.from} AND status = 'pending'`) === '1');
+    await page.evaluate(() => sessionStorage.removeItem('qarz.device_later'));
+    await page.reload();
+    await page.fill('#productSearch', sql('SELECT barcode FROM products WHERE id = 4'));
+    await page.press('#productSearch', 'Enter');
+    await page.locator('#cartBody .qtyInput').first().waitFor({ timeout: 5000 });
+    await page.locator('#deviceAsk').waitFor({ state: 'visible', timeout: 12000 });
+    await page.click('#deviceAsk button[data-ask-do=allow]');
+    ok('«Разрешить»: окно закрылось, сообщение есть, корзина на месте', await until(() => page.locator('.toast-stack .alert-success').isVisible())
+      && !(await page.locator('#deviceAsk').isVisible()) && page.url().endsWith('/sales/create') && (await page.locator('#cartBody .qtyInput').count()) === 1);
+    ok('на телефоне сам открылся вход: логин и пароль, без имён и плиток', await until(async () => /\/login$/.test(phone.url()) && (await phone.locator('#username').count()) === 1)
+      && (await phone.locator('.login-person, .login-role').count()) === 0);
+    await phone.goto(`${PHONE}/login?as=staff`);
+    ok('и по прямому адресу имён нет', (await phone.locator('.login-person, .login-role').count()) === 0 && await phone.locator('#username').isVisible());
+    await phone.fill('#username', CASH_LOGIN);
+    await phone.fill('#password', CASH_PASS);
+    await Promise.all([phone.waitForURL(/\/dashboard/), phone.click('form[action="/login"] button[type=submit]')]);
+    ok('кассир вошёл с телефона, суммы скрыты, окна заявок у него нет', (await amounts(phone)) === 'hidden' && (await phone.locator('#deviceAsk').count()) === 0);
+    await phone.goto(`${PHONE}/sales/create`);
+    await phone.fill('#productSearch', sql('SELECT barcode FROM products WHERE id = 4'));
+    await phone.press('#productSearch', 'Enter');
+    await phone.locator('#cartBody .qtyInput').first().waitFor({ timeout: 5000 });
+    await Promise.all([phone.waitForURL(/\/sales\/\d+\/receipt/, { timeout: 10000 }), phone.click('#saleSubmit')]);
+    const sale14 = (phone.url().match(/sales\/(\d+)\/receipt/) || [])[1] || null;
+    if (sale14) { uiSales.push(sale14); }
+    ok('продажа с телефона проведена — чек открылся', sale14 !== null && sql(`SELECT COUNT(*) FROM sales WHERE id = ${Number(sale14)}`) === '1');
+
+    const id14 = sql(`SELECT MAX(id) FROM devices`);
+    await page.goto(`${BASE}/settings?tab=phone`);
+    const row14 = page.locator(`[data-device="${id14}"]`);
+    await row14.locator('.dev-rename > summary').click();
+    await page.fill(`#devName${id14}`, 'Телефон <b>кассы</b>');
+    await Promise.all([page.waitForNavigation(), page.press(`#devName${id14}`, 'Enter')]);
+    ok('устройство в списке «работает» и переименовано (теги — не разметка)', (await row14.locator('.ui-chip--ok').count()) === 1
+      && ((await row14.locator('.dev-row__t b').textContent()) || '').startsWith('Телефон b кассы') && (await row14.locator('.dev-row__t b b').count()) === 0);
+    await page.setViewportSize({ width: 375, height: 812 });
+    const small14 = await page.evaluate(() => [...document.querySelectorAll('.net-pane button, .net-pane summary')].filter((e) => e.offsetParent && e.getBoundingClientRect().height < 32).map((e) => e.textContent.trim()));
+    ok('«Доступ с телефона» на 375 px: без прокрутки вбок, кнопки не мелкие', !(await wide(page)) && small14.length === 0, small14.join(', '));
+    await page.setViewportSize({ width: 1366, height: 840 });
+    page.once('dialog', (d) => d.accept());
+    await Promise.all([page.waitForNavigation(), row14.locator('form[action$="/block"] button').click()]);
+    r14 = await phone.goto(`${PHONE}/dashboard`);
+    ok('«Отключить»: вошедший телефон сразу видит «Доступа нет»', r14?.status() === 403 && (await phone.locator('[data-device-state=blocked]').count()) === 1
+      && (await phone.locator('form').count()) === 0);
+    sql(`UPDATE devices SET decided_at = NOW() - INTERVAL 11 MINUTE WHERE id = ${id14}`);
+    await phone.reload();
+    await Promise.all([phone.waitForNavigation(), phone.click('form[action="/device/request"] button')]);
+    const again14 = ((await phone.locator('#deviceCode').textContent()) || '').trim();
+    ok('через 10 минут можно попросить снова — новая заявка', /^\d{4}$/.test(again14) && sql(`SELECT CONCAT(status, claimed) FROM devices WHERE id = ${id14}`) === 'pending0');
+    ok('окно пришло и в «Настройки»', await until(() => page.locator('#deviceAsk').isVisible()));
+    await Promise.all([page.waitForNavigation(), page.click('#deviceAsk button[data-ask-do=block]')]);
+    ok('«Отклонить»: список обновился, телефон сам увидел отказ', (await page.locator(`[data-device="${id14}"].dev-row--blocked`).count()) === 1
+      && await until(() => phone.locator('[data-device-state=blocked]').count().then((n) => n === 1).catch(() => false)));
+    await Promise.all([page.waitForNavigation(), page.click('.net-toggle button[name=on][value="0"]')]);
+    r14 = await phone.goto(`${PHONE}/`);
+    ok('выключили: на телефоне снова «выключено», на компьютере всё работает', (await phone.locator('[data-device-state=off]').count()) === 1
+      && (await page.goto(`${BASE}/dashboard`))?.status() === 200);
+    await phoneCtx.close();
+  }
 
   console.log('== Телефон (375 px): нижняя панель, «Ещё», выход');
   await page.setViewportSize({ width: 375, height: 812 });
@@ -1162,6 +1301,19 @@ try {
       sql(`UPDATE users SET pin_hash = NULL, pin_failed = 0, pin_locked_until = NULL WHERE id = ${Number(pinCashier)}`);
       sql(`DELETE FROM activity_log WHERE id > ${logFrom} AND action IN ('pin_set', 'pin_removed', 'pin_locked')`);
       ok('уборка 7.13: тестового PIN нет', sql('SELECT COUNT(*) FROM users WHERE pin_hash IS NOT NULL OR pin_failed > 0') === '0');
+    }
+    if (lan714) {
+      sql(`DELETE FROM devices WHERE id > ${Number(lan714.from)}`);
+      sql('ALTER TABLE devices AUTO_INCREMENT = 1');
+      sql("DELETE FROM app_settings WHERE setting_key = 'lan_enabled'");
+      if (lan714.was === '1') { sql("INSERT INTO app_settings (setting_key, setting_value) VALUES ('lan_enabled', '1')"); }
+      sql(`DELETE FROM activity_log WHERE id > ${Number(lan714.log)} AND (action IN ('lan_on', 'lan_off') OR action LIKE 'device\\_%')`);
+      for (const [f, was] of Object.entries(lan714.files)) {
+        const full = path.join(lan714.net, f);
+        if (was !== null) { writeFileSync(full, was); } else if (existsSync(full)) { unlinkSync(full); }
+      }
+      ok('уборка 7.14: тестовых устройств нет, выключатель и net/*.json как были', sql(`SELECT COUNT(*) FROM devices WHERE id > ${Number(lan714.from)}`) === '0'
+        && sql("SELECT COALESCE(MAX(setting_value), '') FROM app_settings WHERE setting_key = 'lan_enabled'") === lan714.was);
     }
     if (logFrom !== null) {
       sql(`DELETE FROM user_permissions WHERE user_id = (SELECT id FROM users WHERE username = '${CASH_LOGIN}')`);

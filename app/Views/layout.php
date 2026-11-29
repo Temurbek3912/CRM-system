@@ -49,6 +49,9 @@ $shift = Auth::check() ? (new \App\Services\ShiftService(\App\Core\Database::con
 $shiftTime = $shift !== null ? date('H:i', strtotime((string) $shift['opened_at'])) : '';
 $shiftText = $shift !== null ? t('shell.shift_open', ['time' => $shiftTime]) : t('shell.shift_closed');
 
+// Доступ с телефона (этап 7.14): у владельца на этом компьютере — окно «Новое устройство просит доступ».
+$askDevices = \App\Controllers\DeviceController::watching();
+
 // Режим скрытности (этап 7.3): показаны ли суммы и нужен ли пароль владельца, чтобы их показать.
 $amountsShown = \App\Core\Privacy::shown();
 $privacyNeedsPin = !$amountsShown && \App\Core\Privacy::needsPin();
@@ -194,6 +197,21 @@ $navLink = function (array $s, string $extra = '') use ($active): string {
         <div class="sp-foot"><kbd>↑</kbd><kbd>↓</kbd> <?= t('search.foot_choose') ?> · <kbd>Enter</kbd> <?= t('search.foot_open') ?> · <kbd>Esc</kbd> <?= t('common.close') ?></div>
     </div>
 </div>
+<?php if ($askDevices): // Заявки показывает device-ask.js; ответ — через fetch, страница не перезагружается. ?>
+<section class="dev-ask no-print" id="deviceAsk" role="alertdialog" aria-labelledby="deviceAskTitle" aria-describedby="deviceAskText" data-failed="<?= View::e(t('dev.ask_failed')) ?>" hidden>
+    <span class="dev-ask__ico" aria-hidden="true"><?= Icon::svg('mobile') ?></span>
+    <div class="dev-ask__t">
+        <h2 id="deviceAskTitle"><?= t('dev.ask_title') ?></h2>
+        <p><b data-ask-name data-unknown="<?= View::e(t('dev.unknown')) ?>"></b> <small class="rp-muted" data-ask-more data-text="<?= View::e(t('dev.ask_more', ['n' => '{n}'])) ?>" hidden></small></p>
+        <p id="deviceAskText"><?= t('dev.ask_text') ?> <span class="dev-code" data-ask-code></span></p>
+    </div>
+    <div class="dev-ask__acts">
+        <button type="button" class="ui-btn ui-btn--primary" data-ask-do="allow"><?= Icon::svg('check') ?> <?= t('dev.allow') ?></button>
+        <button type="button" class="ui-btn" data-ask-do="block"><?= Icon::svg('x') ?> <?= t('dev.deny') ?></button>
+        <button type="button" class="ui-btn" data-ask-later><?= Icon::svg('clock') ?> <?= t('dev.ask_later') ?></button>
+    </div>
+</section>
+<?php endif; ?>
 <?php // Сообщения сервера — уведомлениями в углу (assets/js/ui.js: успех исчезает сам, ошибка — по «×»). ?>
 <div class="toast-stack">
     <?php if (!empty($_SESSION['flash_success'])): ?>
@@ -254,5 +272,6 @@ $navLink = function (array $s, string $extra = '') use ($active): string {
 <script src="/assets/js/ui.js"></script>
 <script src="/assets/js/search-palette.js"></script>
 <script src="/assets/js/dialog.js"></script>
+<?php if ($askDevices): ?><script src="/assets/js/device-ask.js"></script><?php endif; ?>
 </body>
 </html>
