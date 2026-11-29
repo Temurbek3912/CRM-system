@@ -1537,7 +1537,7 @@ $launch = (string) file_get_contents(dirname(__DIR__) . '/installer/launcher/lau
 $iss = (string) file_get_contents(dirname(__DIR__) . '/installer/shopbase.iss');
 check('лаунчер: QARZ_BRAND_DIR = <данные>\\brand, папка создаётся при запуске',
     str_contains($launch, "\$BrandDir   = Join-Path \$DataDir 'brand'") && str_contains($launch, '$env:QARZ_BRAND_DIR   = $BrandDir')
-    && (bool) preg_match('/function Get-DataSubdirs \{[^}]*\$BrandDir\)/s', $launch));
+    && (bool) preg_match('/function Get-DataSubdirs \{[^}]*\$BrandDir, /s', $launch));
 check('лаунчер: brand_sync.php после setup.php, затем Read-Brand и ярлыки; сбой ярлыков не ломает запуск',
     (bool) preg_match('/setup\.out\.log.*?Sync-Brand\s+Read-Brand.*?Update-ShortcutsSafe/s', $launch)
     && (bool) preg_match('/function Update-ShortcutsSafe \{\s*try \{ Update-Shortcuts \} catch/', $launch));
@@ -1551,6 +1551,55 @@ check('лаунчер: ярлыки по отпечатку, имя из brand.j
 check('лаунчер: старые «ShopBase.lnk» установщика убираются; выключатель brand_shortcuts уважается',
     str_contains($launch, "(Join-Path \$Desktop 'ShopBase.lnk')") && str_contains($launch, "'Остановить ShopBase'")
     && str_contains($launch, "\$b.PSObject.Properties['shortcuts'] -and (-not \$b.shortcuts)"));
+// --- 7.14b: доступ с телефона в лаунчере и установщике. Сами функции проверяет Windows PowerShell 5.1 (см. план),
+// здесь — чтобы защита не пропала при правках.
+$fnPs = function (string $name) use ($launch): string {
+    return preg_match('/^function ' . preg_quote($name, '/') . '\b.*?^\}/sm', $launch, $m) ? $m[0] : '';
+};
+check('лаунчер: QARZ_NET_DIR = <данные>\\net, папка создаётся при запуске',
+    str_contains($launch, "\$NetDir     = Join-Path \$DataDir 'net'") && str_contains($launch, '$env:QARZ_NET_DIR     = $NetDir')
+    && (bool) preg_match('/function Get-DataSubdirs \{[^}]*\$NetDir\)/s', $launch));
+$readLan = $fnPs('Read-LanConfig');
+check('лаунчер: доступ включает только version 1 (число) и enabled true; иначе выключено',
+    str_contains($readLan, '$c.version -is [int] -and $c.version -eq 1') && str_contains($readLan, '$c.enabled -is [bool] -and $c.enabled')
+    && substr_count($readLan, 'Enabled = $true') === 1 && str_contains($readLan, '$off = @{ Enabled = $false'));
+$plan = $fnPs('Get-LanPlan');
+check('лаунчер: по умолчанию 127.0.0.1; 0.0.0.0 — только после проверок «включено», «правило есть», «сеть не общественная»',
+    str_contains($plan, "\$plan = @{ Bind = '127.0.0.1'; Error = ''; Ask = \$false }")
+    && strpos($plan, 'if (-not $Enabled) { return $plan }') < strpos($plan, "if (\$Firewall -ne 'ok')")
+    && strpos($plan, "if (\$Firewall -ne 'ok')") < strpos($plan, "\$plan.Bind = '0.0.0.0'")
+    && (bool) preg_match("/network -ne 'public'[^\\n]*\\\$plan\\.Bind = '0\\.0\\.0\\.0'/", $plan)
+    && substr_count($launch, "Bind = '0.0.0.0'") === 2);
+check('лаунчер: база — только 127.0.0.1, окно и проверка готовности — тоже', str_contains($launch, "'bind-address=127.0.0.1'")
+    && str_contains($fnPs('Test-PortOpen'), "BeginConnect('127.0.0.1'") && str_contains($launch, "\$url = 'http://127.0.0.1:{0}/' -f \$appPort")
+    && !preg_match('#http://(?!127\.0\.0\.1)\d#', $launch));
+check('лаунчер: порт по сети проверяет по таблице Windows, сам 0.0.0.0 не открывает', !str_contains($launch, 'IPAddress]::Any')
+    && str_contains($fnPs('Get-FreePort'), 'Get-PortListeners') && str_contains($fnPs('Switch-AppServer'), 'Get-PortListeners'));
+check('лаунчер: не вышло на 0.0.0.0 — обратно на 127.0.0.1', (bool) preg_match("/Failed = 'start_failed'.*Open-AppServer '127\\.0\\.0\\.1'/s", $fnPs('Open-AppServerOrLocal')));
+$switch = $fnPs('Switch-AppServer');
+check('лаунчер: перезапуск — под замком, только php -S и только когда нет незаконченных запросов', str_contains($switch, 'Enter-ServerLock 0')
+    && !preg_match('/dbPid|botPid|Mysqld/', $switch) && str_contains($fnPs('Update-Lan'), 'Get-ActiveRequests') && str_contains($fnPs('Stop-All'), 'Enter-ServerLock'));
+check('лаунчер: status.json — через временный файл, при старте и остановке убирается', (bool) preg_match('/\$tmp = \$NetStatus \+ .*File\]::Replace\(\$tmp/s', $fnPs('Write-NetStatus'))
+    && substr_count($fnPs('Stop-All'), 'Clear-NetStatus') === 2 && (bool) preg_match('/\$owns = \$true\s+Clear-NetStatus/', $launch));
+$fwCmd = $fnPs('Get-FirewallCommand');
+check('брандмауэр: одно узкое правило — наш php.exe, TCP-порт, «Частная», своя подсеть', substr_count($launch, 'add rule name=') === 1
+    && str_contains($fwCmd, 'dir=in action=allow enable=yes profile=private remoteip=localsubnet protocol=TCP localport={2} program="{3}"')
+    && !preg_match('/profile=(any|public|domain)|set (allprofiles|\w+profile)|Set-NetConnectionProfile|Set-NetFirewall/i', $launch));
+check('брандмауэр: порт и путь проверяются до команды, запреты Windows на наш php.exe убираются', str_contains($fwCmd, '[int]$Port')
+    && strpos($fwCmd, 'return $null') < strpos($fwCmd, '$steps') && str_contains($fwCmd, 'Test-FirewallPath $app') && str_contains($fwCmd, 'delete rule name=all dir=in program=')
+    && str_contains($fnPs('Test-FirewallPath'), "'\\A[A-Za-z]:(\\\\[A-Za-z0-9_.-]+)+\\z'") && str_contains($fnPs('Test-FirewallPath'), 'Test-SamePath $Path $Php'));
+check('брандмауэр: права администратора просит одно место и только после ответа «Продолжить»', substr_count($launch, '-Verb RunAs') === 1
+    && str_contains($fnPs('Invoke-FirewallSetup'), '-Verb RunAs') && substr_count($launch, 'Invoke-FirewallSetup') === 2
+    && (bool) preg_match("/Write-TextFile \\\$FwAsked \\\$key.*if \\(\\\$answer -eq 'yes'\\).*Invoke-FirewallSetup \\\$cmd/s", $fnPs('Update-Lan')));
+check('брандмауэр: отказ запоминается для этого включения, порта, папки и компьютера', str_contains($fnPs('Get-FirewallAskKey'), '$Stamp, $Port, $PhpPath, $env:COMPUTERNAME')
+    && str_contains($fnPs('Update-Lan'), '-not (Test-FirewallAsked $key)'));
+check('пробный режим -FirewallShow только печатает', str_contains($launch, 'if ($FirewallShow) { Show-FirewallPlan; exit 0 }')
+    && !preg_match('/Start-Process|Invoke-|Write-TextFile|New-Item|Remove-Item/', $fnPs('Show-FirewallPlan')));
+check('удаление: правило убирается после остановки; прав не просит, если правила нет; имя то же, что в лаунчере',
+    str_contains($launch, "\$FwRuleName = 'ShopBase LAN'") && str_contains($iss, '#define FwRule "ShopBase LAN"') && str_contains($iss, 'PrivilegesRequired=lowest')
+    && (bool) preg_match("/if not FirewallRuleExists then\\s+Exit;\\s+ShellExec\\('runas'/", $iss) && substr_count($iss, "'runas'") === 1
+    && (bool) preg_match('/CurUninstallStep = usPostUninstall then\s+RemoveFirewallRule;/', $iss)
+    && str_contains($iss, "'{sys}\\netsh.exe'") && str_contains($iss, "'net\\firewall-asked.txt'"));
 check('удаление программы убирает ярлыки из brand\\shortcuts.txt (только .lnk), папку данных не стирает',
     str_contains($iss, "'brand\\shortcuts.txt'") && str_contains($iss, "CompareText(ExtractFileExt(F), '.lnk') = 0")
     && (bool) preg_match('/CurUninstallStep = usUninstall then\s+RemoveBrandShortcuts;/', $iss)
@@ -2126,6 +2175,27 @@ foreach (['', 'x', '[]', '{"version":2,"listening":true}', 'null'] as $j) {
 }
 $put(['version' => 1, 'listening' => true, 'port' => '8000; x', 'addresses' => 'x']);
 check('испорченный status.json — как будто его нет; без порта адреса не показываем', array_filter($junk) === [] && LanAccess::status()['listening'] === false && LanAccess::addresses(LanAccess::status()) === []);
+// 7.14b: коды ошибок лаунчера — у каждого свой текст на обоих языках; чужой текст — как есть; отпечаток меняется с ответом.
+$launch714 = (string) file_get_contents(dirname(__DIR__) . '/installer/launcher/launch.ps1');
+preg_match_all("/(?:Error|Failed) = '([a-z_]+)'/", $launch714, $mCodes);
+$codes714 = array_values(array_unique($mCodes[1]));
+sort($codes714);
+$langDir = dirname(__DIR__) . '/lang/';
+$noText = [];
+foreach ($codes714 as $c) {
+    if ($c !== 'no_network' && (LanAccess::errorText($c) === $c || !str_contains((string) file_get_contents($langDir . 'uz.php'), "'dev.err_{$c}'"))) {
+        $noText[] = $c;
+    }
+}
+check('коды ошибок лаунчера: все известны программе, текст на ru и uz', $noText === []
+    && $codes714 === ['bad_path', 'fw_unreadable', 'no_network', 'no_window', 'port_busy', 'start_failed'], [$codes714, $noText]);
+check('незнакомая ошибка — как есть, «нет сети» — без второго текста', LanAccess::errorText('Сбой') === 'Сбой' && LanAccess::errorText('') === '' && LanAccess::errorText('no_network') === '');
+$put(['version' => 1, 'listening' => false, 'port' => 8000, 'addresses' => [['ip' => '192.168.1.50', 'name' => '', 'network' => 'public']], 'firewall' => 'missing', 'error' => '']);
+$mark1 = LanAccess::mark();
+check('сеть не слушается — адрес не показываем, но тип сети и брандмауэр известны', LanAccess::addresses(LanAccess::status()) === []
+    && LanAccess::status()['addresses'][0]['network'] === 'public' && LanAccess::status()['firewall'] === 'missing');
+$put(['version' => 1, 'listening' => true, 'port' => 8000, 'addresses' => [], 'firewall' => 'ok', 'error' => '']);
+check('ответ лаунчера изменился — изменился и отпечаток', $mark1 !== LanAccess::mark() && LanAccess::mark() === LanAccess::mark());
 LanAccess::set(false);
 check('выключили: lan.json = false, настройки нет, по сети снова «выключено»', $lanFile() === false && val($db, "SELECT setting_value FROM app_settings WHERE setting_key = 'lan_enabled'") === null
     && $from('192.168.1.50', key: $keepKey) === 'off');

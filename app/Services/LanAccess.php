@@ -19,6 +19,10 @@ use App\Core\Settings;
  *                  "addresses":[{"ip":"192.168.1.50","name":"Wi-Fi","network":"private"}],
  *                  "firewall":"ok","error":"","updated_at":"…"}
  *                 network: private | public | unknown; firewall: ok | missing | unknown.
+ *                 error — код: no_window, no_network, port_busy, start_failed, bad_path, fw_unreadable (текст на языке
+ *                 владельца — errorText()); любой другой текст показывается как есть.
+ *                 Сеть слушается, только если правило брандмауэра есть и сеть не «Общественная», поэтому адреса и
+ *                 тип сети приходят и при listening = false (этап 7.14b).
  *
  * Файлы решают только, слышит ли программа сеть. Кого пускать, решает App\Core\DeviceGate по базе: даже если сервер
  * слушает 0.0.0.0, без lan_enabled = 1 по сети ответ 403.
@@ -47,11 +51,23 @@ final class LanAccess
         $json = (string) json_encode(['version' => self::VERSION, 'enabled' => self::enabled(), 'updated_at' => date('c')], JSON_PRETTY_PRINT);
         $tmp = $dir . '/lan.json.tmp';
         if ((!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir))
-            || @file_put_contents($tmp, $json) === false || !@rename($tmp, $dir . '/lan.json')) {
+            || @file_put_contents($tmp, $json) === false || !self::replace($tmp, $dir . '/lan.json')) {
             AppLog::write('LanAccess: cannot write ' . $dir . '/lan.json');
             return false;
         }
         return true;
+    }
+
+    /** В Windows файл не заменить, пока его читает лаунчер (доли секунды), — пробуем несколько раз. */
+    private static function replace(string $from, string $to): bool
+    {
+        for ($i = 0; $i < 5; $i++) {
+            if (@rename($from, $to)) {
+                return true;
+            }
+            usleep(50000);
+        }
+        return false;
     }
 
     /**
@@ -86,6 +102,26 @@ final class LanAccess
             'firewall'  => in_array($data['firewall'] ?? '', ['ok', 'missing'], true) ? $data['firewall'] : 'unknown',
             'error'     => mb_substr(is_string($data['error'] ?? null) ? $data['error'] : '', 0, 300),
         ];
+    }
+
+    /** Ошибка лаунчера на языке владельца. Незнакомый текст — как есть. «Нет сети» экран показывает сам. */
+    public static function errorText(string $error): string
+    {
+        return match ($error) {
+            'no_window'     => t('dev.err_no_window'),
+            'no_network'    => '',
+            'port_busy'     => t('dev.err_port_busy'),
+            'start_failed'  => t('dev.err_start_failed'),
+            'bad_path'      => t('dev.err_bad_path'),
+            'fw_unreadable' => t('dev.err_fw_unreadable'),
+            default         => $error,
+        };
+    }
+
+    /** Отпечаток ответа лаунчера: поменялся — открытая страница, которая ждёт адрес, обновляется сама. */
+    public static function mark(): string
+    {
+        return substr(hash('sha256', (string) json_encode(self::status())), 0, 12);
     }
 
     /**

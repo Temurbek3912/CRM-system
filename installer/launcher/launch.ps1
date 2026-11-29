@@ -18,6 +18,9 @@
       7. Название и значок магазина (этап 7.10b): трей, окно «Запускаем…» и сообщения берут их из <данные>\brand
          (brand.json, shop.ico — пишет программа); ярлыки на рабочем столе и в «Пуске» пересоздаются с названием
          магазина, когда оно или логотип поменялись (список — brand\shortcuts.txt, по нему их убирает и удаление).
+      8. «Доступ с телефона» (этап 7.14b): сервер слушает сеть (0.0.0.0), только если владелец включил доступ
+         (net\lan.json), есть наше правило брандмауэра и сеть не «Общественная». Иначе — только 127.0.0.1.
+         База и окно программы всегда на 127.0.0.1. Что происходит, лаунчер пишет в net\status.json.
 
     Если программа уже запущена — просто открывает ещё одно окно.
     Обычно запускается через ShopBase.exe (installer\launcher\ShopBase.cs) — он не показывает окно консоли.
@@ -26,6 +29,9 @@
       -Stop      остановить сервер и базу (ярлык «Остановить ShopBase»); с -Quiet — без сообщений (установщик)
       -Check     проверить компьютер и записать отчёт в <данные>\logs\check.txt (ярлык «Проверка ShopBase»)
       -OpenData  открыть папку с данными
+      -FirewallShow  пробный режим: показать сеть, правило брандмауэра и команды с правами администратора.
+                     Ничего не меняет и прав не просит. Запускать в PowerShell (ShopBase.exe его не знает):
+                     powershell -ExecutionPolicy Bypass -File launch.ps1 -FirewallShow
 
     Где что лежит (этап 6: данные ОТДЕЛЬНО от программы — переживают переустановку и обновление):
       <папка установки>, по умолчанию C:\ShopBase:
@@ -42,6 +48,7 @@ param(
     [switch]$Stop,
     [switch]$Check,
     [switch]$OpenData,
+    [switch]$FirewallShow,
     [switch]$Quiet
 )
 
@@ -83,6 +90,11 @@ $BrandDir   = Join-Path $DataDir 'brand'                  # shop.ico и brand.js
 $BrandJson  = Join-Path $BrandDir 'brand.json'
 $BrandList  = Join-Path $BrandDir 'shortcuts.txt'
 $BrandSync  = Join-Path $Project 'scripts\brand_sync.php'
+$NetDir     = Join-Path $DataDir 'net'                    # обмен с программой про доступ с телефона (7.14)
+$LanJson    = Join-Path $NetDir 'lan.json'                # пишет программа: включён ли доступ
+$NetStatus  = Join-Path $NetDir 'status.json'             # пишет лаунчер: адреса, сеть, брандмауэр, ошибка
+$FwAsked    = Join-Path $NetDir 'firewall-asked.txt'      # о каком включении права уже спрашивали
+$FwRuleName = 'ShopBase LAN'                              # то же имя — в installer\shopbase.iss (удаление)
 $AppExe     = Join-Path $Root 'ShopBase.exe'
 $AppIcon    = Join-Path $PSScriptRoot 'app_icon.ico'
 $ConfigFile = Join-Path $DataDir 'config.php'
@@ -120,6 +132,12 @@ $DbDump    = Find-Bin @('mariadb-dump.exe', 'mysqldump.exe')
 $script:Splash      = $null
 $script:SplashLabel = $null
 $script:Mutex       = $null
+$script:ServerLock  = $null
+$script:Lan         = $null      # состояние сервера и доступа с телефона (Start-LanServer)
+$script:LanSeen     = $null
+$script:NetWritten  = ''
+$script:FwForm      = $null
+$script:FwAnswer    = ''
 
 # Название и значок магазина (этап 7.10b): пока brand.json нет или в нём "custom": false — «ShopBase» и значок программы.
 $script:BrandName   = 'ShopBase'
@@ -160,7 +178,7 @@ function Get-DataSubdirs {
     return @($LogDir, $RunDir, $SessDir, $BackupDir,
         (Join-Path $AppStorage 'logs'), (Join-Path $AppStorage 'run'), (Join-Path $AppStorage 'backups'),
         (Join-Path $AppStorage 'uploads\clients'), (Join-Path $AppUploads 'products'), (Join-Path $AppUploads 'brand'),
-        $BrandDir)
+        $BrandDir, $NetDir)
 }
 
 # В папке данных — пароль базы и персональные данные клиентов. C:\ProgramData по умолчанию даёт ЧТЕНИЕ всем
@@ -234,6 +252,7 @@ function Set-AppEnv {
     $env:QARZ_STORAGE_DIR = $AppStorage
     $env:QARZ_UPLOADS_DIR = $AppUploads
     $env:QARZ_BRAND_DIR   = $BrandDir
+    $env:QARZ_NET_DIR     = $NetDir
 }
 
 # ----------------------- название и значок магазина (этап 7.10b) -----------------------
@@ -587,9 +606,23 @@ function Test-PortOpen([int]$Port) {
     }
 }
 
+# Кто слушает порт — по таблице Windows, ничего не открывая: пробный сокет на 0.0.0.0 вызвал бы окно брандмауэра.
+# Адреса всех, кто слушает этот порт (IPv4 и IPv6).
+function Get-PortListeners([int]$Port) {
+    $res = @()
+    try {
+        foreach ($e in [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()) {
+            if ($e.Port -eq $Port) { $res += $e.Address.ToString() }
+        }
+    } catch { }
+    return $res
+}
+
+# Свободен и на 127.0.0.1, и на всех остальных адресах: иначе при включении доступа с телефона (0.0.0.0) на этом же
+# порту по сети отвечала бы чужая программа.
 function Get-FreePort([int]$From) {
     for ($p = $From; $p -lt ($From + 60); $p++) {
-        if (Test-PortFree $p) { return $p }
+        if ((Test-PortFree $p) -and (@(Get-PortListeners $p).Count -eq 0)) { return $p }
     }
     throw ('Не нашёл свободный порт, начиная с ' + $From + '. Закройте лишние программы и повторите.')
 }
@@ -651,6 +684,624 @@ function Write-State([hashtable]$Data) {
 
 function Clear-State {
     Remove-Item -LiteralPath $StateFile -Force -ErrorAction SilentlyContinue
+}
+
+# ----------------------- доступ с телефона (этап 7.14b) -----------------------
+# Слушаем сеть (0.0.0.0), только когда сходится всё: владелец включил доступ, наше правило брандмауэра на месте и
+# сеть не «Общественная». Так по сети никогда не открыто шире правила, а Windows не показывает своё окно «Разрешить
+# доступ?»: его «Отмена» ставит php.exe запрет, а «Разрешить» открывает все порты. Кого пускать, решает программа
+# (App\Core\DeviceGate) — лаунчер решает только, слышит ли сервер сеть.
+
+# Замок на перезапуск и остановку сервера — общий для всех экземпляров лаунчера («Остановить» — отдельный процесс).
+function Enter-ServerLock([int]$Milliseconds) {
+    try {
+        if (-not $script:ServerLock) { $script:ServerLock = New-Object System.Threading.Mutex($false, 'ShopBaseServer') }
+        return $script:ServerLock.WaitOne($Milliseconds)
+    } catch {
+        # Прошлый владелец замка завершился, не отпустив его: замок теперь наш.
+        return ($_.Exception.GetBaseException() -is [System.Threading.AbandonedMutexException])
+    }
+}
+
+function Exit-ServerLock {
+    try { $script:ServerLock.ReleaseMutex() } catch { }
+}
+
+# lan.json пишет программа (формат — в шапке App\Services\LanAccess). Файла нет, он не читается, version не 1 или
+# enabled не строго true — доступ выключен. Файл открываем, только когда он изменился: открытый нами файл мешал бы
+# программе его заменить.
+function Read-LanConfig {
+    $off = @{ Enabled = $false; Stamp = '' }
+    try {
+        $info = New-Object System.IO.FileInfo($LanJson)
+        if (-not $info.Exists) {
+            $script:LanSeen = $null
+            return $off
+        }
+        $mark = '{0}:{1}' -f $info.LastWriteTimeUtc.Ticks, $info.Length
+        if ($script:LanSeen -and $script:LanSeen.Mark -eq $mark) { return $script:LanSeen.Value }
+        $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
+        $fs = New-Object System.IO.FileStream($LanJson, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $share)
+        try {
+            $reader = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
+            $text = $reader.ReadToEnd()
+        } finally {
+            $fs.Dispose()
+        }
+    } catch {
+        return $off
+    }
+    $value = $off
+    try {
+        $c = ConvertFrom-Json -InputObject $text
+        if ($c -is [System.Management.Automation.PSCustomObject] -and $c.version -is [int] -and $c.version -eq 1 -and
+            $c.enabled -is [bool] -and $c.enabled) {
+            $value = @{ Enabled = $true; Stamp = (('' + $c.updated_at) -replace '[^0-9A-Za-z:+.-]', '') }
+        }
+    } catch {
+        Write-Log ('lan.json не читается, доступ с телефона выключен: ' + $_.Exception.Message)
+    }
+    $script:LanSeen = @{ Mark = $mark; Value = $value }
+    return $value
+}
+
+# ---------- адреса и тип сети (только чтение, без прав администратора) ----------
+# Частный IPv4. 169.254.x не берём: роутера нет, адрес не выдан — для владельца это «нет сети».
+function Test-PrivateIPv4([string]$Ip) {
+    $addr = $null
+    if ($Ip -notmatch '^\d{1,3}(\.\d{1,3}){3}$' -or -not [System.Net.IPAddress]::TryParse($Ip, [ref]$addr)) { return $false }
+    $b = $addr.GetAddressBytes()
+    return (($b[0] -eq 10) -or ($b[0] -eq 172 -and $b[1] -ge 16 -and $b[1] -le 31) -or ($b[0] -eq 192 -and $b[1] -eq 168))
+}
+
+# VPN и виртуальные адаптеры: телефон по ним программу не откроет.
+function Test-VirtualAdapter([string]$Type, [string]$Text) {
+    if ($Type -in @('Loopback', 'Tunnel', 'Ppp', '53')) { return $true }      # 53 — «свой виртуальный» (VPN)
+    return ($Text -match 'Hyper-V|vEthernet|\bWSL\b|Docker|VirtualBox|VMware|VPN|Tailscale|ZeroTier|WireGuard|Wintun|TAP-|Hamachi|Radmin|AnyConnect|Fortinet|PANGP|Check Point|Bluetooth|Npcap|Loopback')
+}
+
+# Адрес, с которого компьютер выходит в сеть (маршрут по умолчанию с лучшей метрикой). UDP-connect ничего не
+# отправляет, только спрашивает у Windows маршрут; 192.0.2.1 — адрес из документации, его ни у кого нет.
+function Get-DefaultRouteIp {
+    $s = $null
+    try {
+        $s = New-Object System.Net.Sockets.Socket([System.Net.Sockets.AddressFamily]::InterNetwork, [System.Net.Sockets.SocketType]::Dgram, [System.Net.Sockets.ProtocolType]::Udp)
+        $s.Connect('192.0.2.1', 9)
+        return $s.LocalEndPoint.Address.ToString()
+    } catch {
+        return ''
+    } finally {
+        if ($s) { $s.Close() }
+    }
+}
+
+# Все адреса включённых адаптеров как есть: ip, name, virtual, switch, gateway, network.
+function Get-AdapterList {
+    $cats = @{}
+    try {
+        foreach ($p in @(Get-CimInstance -Namespace 'root/StandardCimv2' -ClassName 'MSFT_NetConnectionProfile' -ErrorAction Stop)) {
+            $cats[[int]$p.InterfaceIndex] = [int]$p.NetworkCategory
+        }
+    } catch { }
+    $res = @()
+    foreach ($nic in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+        try {
+            if ($nic.OperationalStatus -ne [System.Net.NetworkInformation.OperationalStatus]::Up) { continue }
+            $props = $nic.GetIPProperties()
+            $v4 = $props.GetIPv4Properties()
+            $network = 'unknown'
+            if ($v4 -and $cats.ContainsKey([int]$v4.Index)) {
+                if ($cats[[int]$v4.Index] -eq 0) { $network = 'public' }
+                if ($cats[[int]$v4.Index] -eq 1) { $network = 'private' }
+            }
+            $gateway = $false
+            foreach ($g in $props.GatewayAddresses) {
+                if ($g.Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork -and $g.Address.ToString() -ne '0.0.0.0') { $gateway = $true }
+            }
+            foreach ($u in $props.UnicastAddresses) {
+                if ($u.Address.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork) { continue }
+                $res += @{
+                    ip = $u.Address.ToString(); name = $nic.Name; gateway = $gateway; network = $network
+                    virtual = (Test-VirtualAdapter ('' + $nic.NetworkInterfaceType) ($nic.Name + ' ' + $nic.Description))
+                    switch = ($nic.Description -match 'Hyper-V Virtual Ethernet')
+                }
+            }
+        } catch { }      # адаптер отключили, пока мы его смотрели, или на нём нет IPv4
+    }
+    return $res
+}
+
+# Что показать владельцу: настоящие адаптеры, первым — адрес с маршрутом по умолчанию, потом с роутером, потом
+# остальные. Виртуальные убираем; исключение — внешний коммутатор Hyper-V: тогда настоящая карта без адреса, а
+# адрес и роутер у «vEthernet».
+function Select-LanAddresses($Adapters, [string]$RouteIp) {
+    $ok = @($Adapters | Where-Object { $_ -and (Test-PrivateIPv4 $_.ip) })
+    $pick = @($ok | Where-Object { -not $_.virtual })
+    if ($pick.Count -eq 0) { $pick = @($ok | Where-Object { $_.switch -and $_.gateway }) }
+    $res = @()
+    foreach ($rank in 0..2) {
+        foreach ($a in $pick) {
+            $r = 2
+            if ($a.gateway) { $r = 1 }
+            if ($a.ip -eq $RouteIp) { $r = 0 }
+            if ($r -eq $rank) { $res += @{ ip = $a.ip; name = $a.name; network = $a.network } }
+        }
+    }
+    return $res
+}
+
+function Get-LanAddresses {
+    return (Select-LanAddresses @(Get-AdapterList) (Get-DefaultRouteIp))
+}
+
+# ---------- брандмауэр ----------
+# Правила читаем из реестра: это быстро и не требует прав. $null — прочитать не вышло.
+function Get-FirewallRules {
+    $key = $null
+    try {
+        $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules')
+        $rules = New-Object System.Collections.Generic.List[string]
+        foreach ($n in $key.GetValueNames()) { $rules.Add('' + $key.GetValue($n)) }
+        return , $rules.ToArray()
+    } catch {
+        return $null
+    } finally {
+        if ($key) { $key.Dispose() }
+    }
+}
+
+# «v2.33|Action=Allow|Profile=Private|LPort=8000|…» → поля со списком значений (Profile и порты повторяются).
+function ConvertFrom-FirewallRule([string]$Text) {
+    $rule = @{}
+    foreach ($part in $Text.Split('|')) {
+        $i = $part.IndexOf('=')
+        if ($i -lt 1) { continue }
+        $k = $part.Substring(0, $i)
+        if (-not $rule.ContainsKey($k)) { $rule[$k] = @() }
+        $rule[$k] += $part.Substring($i + 1)
+    }
+    return $rule
+}
+
+function Test-RuleForProgram($Rule, [string]$PhpPath) {
+    if (-not $Rule.ContainsKey('App')) { return $false }
+    return (Test-SamePath ([Environment]::ExpandEnvironmentVariables($Rule['App'][0])) $PhpPath)
+}
+
+# ok — есть ровно наше правило (этот php.exe, этот порт TCP, только «Частная», только своя подсеть) и нет
+# действующего запрета для этого php.exe: запрет в Windows сильнее разрешения. unknown — правила не прочитались.
+function Get-FirewallState($Rules, [string]$PhpPath, [int]$Port) {
+    if ($null -eq $Rules) { return 'unknown' }
+    $found = $false
+    foreach ($text in $Rules) {
+        if ($text.IndexOf('php.exe', [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+        $r = ConvertFrom-FirewallRule $text
+        if (-not (Test-RuleForProgram $r $PhpPath)) { continue }
+        if (('' + $r['Active']) -ne 'TRUE' -or ('' + $r['Dir']) -ne 'In') { continue }
+        $tcp = (-not $r.ContainsKey('Protocol')) -or (('' + $r['Protocol']) -eq '6')
+        if (('' + $r['Action']) -eq 'Block') {
+            if ($tcp -and ((-not $r.ContainsKey('Profile')) -or ($r['Profile'] -contains 'Private'))) { return 'missing' }
+            continue
+        }
+        if (('' + $r['Action']) -eq 'Allow' -and ('' + $r['Name']) -eq $FwRuleName -and ('' + $r['Protocol']) -eq '6' -and
+            ($r['Profile'] -join ',') -eq 'Private' -and ($r['LPort'] -join ',') -eq "$Port" -and ($r['RA4'] -join ',') -eq 'LocalSubnet') {
+            $found = $true
+        }
+    }
+    if ($found) { return 'ok' }
+    return 'missing'
+}
+
+# В команду с правами администратора попадают только: имя правила (постоянное), порт-число и путь к НАШЕМУ php.exe
+# из латиницы, цифр, «.», «_», «-». Кавычки, пробелы, %, &, | и подобное не проходят — подставить свою команду нельзя.
+function Test-FirewallPath([string]$Path) {
+    if ($Path -notmatch '\A[A-Za-z]:(\\[A-Za-z0-9_.-]+)+\z') { return $false }
+    if ($Path.Contains('..') -or -not (Test-SamePath $Path $Php)) { return $false }
+    try { return ([System.IO.Path]::GetFullPath($Path) -eq $Path) } catch { return $false }
+}
+
+# Одна команда — один запрос прав. Сначала убирает прошлое наше правило (сменился порт или папка) и все входящие
+# правила этого php.exe, в том числе запреты, которые Windows ставит сама; потом добавляет одно узкое правило.
+# Windows записывает путь и маленькими буквами — удаляем по каждому написанию. $null — значения не прошли проверку.
+function Get-FirewallCommand([string]$PhpPath, [int]$Port, $Rules) {
+    if ($Port -lt 1024 -or $Port -gt 65535 -or -not (Test-FirewallPath $PhpPath)) { return $null }
+    $paths = @($PhpPath)
+    foreach ($text in @($Rules)) {
+        if (-not $text -or $text.IndexOf('php.exe', [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+        $r = ConvertFrom-FirewallRule $text
+        if (-not $r.ContainsKey('App')) { continue }
+        $app = $r['App'][0]
+        if ((Test-FirewallPath $app) -and -not ($paths -ccontains $app)) { $paths += $app }
+    }
+    $fw = '"{0}" advfirewall firewall' -f (Join-Path ([Environment]::SystemDirectory) 'netsh.exe')
+    $steps = @(('{0} delete rule name="{1}"' -f $fw, $FwRuleName))
+    foreach ($p in $paths) { $steps += ('{0} delete rule name=all dir=in program="{1}"' -f $fw, $p) }
+    $steps += ('{0} add rule name="{1}" dir=in action=allow enable=yes profile=private remoteip=localsubnet protocol=TCP localport={2} program="{3}"' -f $fw, $FwRuleName, $Port, $PhpPath)
+    return @{
+        File = (Join-Path ([Environment]::SystemDirectory) 'cmd.exe')
+        Args = ('/d /s /c "{0}"' -f ($steps -join ' & '))
+    }
+}
+
+# О чём уже спрашивали: включение (метка из lan.json), порт, путь, компьютер. Совпало — больше не спрашиваем, даже
+# если отказали. Новый вопрос — после «Выключить» и «Включить» или если сменились порт или папка программы.
+function Get-FirewallAskKey([string]$Stamp, [int]$Port, [string]$PhpPath) {
+    return ('{0}|{1}|{2}|{3}' -f $Stamp, $Port, $PhpPath, $env:COMPUTERNAME)
+}
+
+function Test-FirewallAsked([string]$Key) {
+    try { return ([System.IO.File]::ReadAllText($FwAsked).Trim() -eq $Key) } catch { return $false }
+}
+
+# Своё окно перед запросом Windows: объясняет, зачем «Да», и выводит лаунчер на передний план — иначе запрос прав
+# только мигает на панели задач. Не блокирует: ответ разбирает Update-Lan. Кнопки — только мышью (TabStop): сканер
+# штрихкодов шлёт Enter и нажал бы их случайно.
+function Show-FirewallAsk {
+    if ($script:FwForm) { return }
+    $script:FwAnswer = ''
+    $f = New-Object System.Windows.Forms.Form
+    $f.Text = $script:BrandName
+    $f.FormBorderStyle = 'FixedDialog'
+    $f.StartPosition = 'CenterScreen'
+    $f.MaximizeBox = $false
+    $f.MinimizeBox = $false
+    $f.TopMost = $true
+    $f.AutoScaleMode = 'Dpi'
+    $f.Font = New-Object System.Drawing.Font('Segoe UI', 10)
+    $f.ClientSize = New-Object System.Drawing.Size(520, 270)
+    $f.Icon = Get-BrandIcon 0
+
+    $l = New-Object System.Windows.Forms.Label
+    $l.Location = New-Object System.Drawing.Point(20, 18)
+    $l.Size = New-Object System.Drawing.Size(480, 180)
+    $l.Text = 'Доступ с телефона. Сейчас Windows спросит разрешение — нажмите «Да». Программу смогут открывать только ' +
+        'устройства в сети магазина, и каждое из них вы разрешите сами.' + "`r`n`r`n" +
+        'Telefondan kirish. Hozir Windows ruxsat so''raydi — «Ha»ni bosing. Dasturni faqat do''kon tarmog''idagi ' +
+        'qurilmalar ocha oladi, har biriga o''zingiz ruxsat berasiz.'
+
+    $yes = New-Object System.Windows.Forms.Button
+    $yes.Text = 'Продолжить / Davom etish'
+    $yes.Location = New-Object System.Drawing.Point(20, 212)
+    $yes.Size = New-Object System.Drawing.Size(230, 42)
+    $yes.TabStop = $false
+    $yes.Add_Click({ $script:FwAnswer = 'yes' })
+
+    $no = New-Object System.Windows.Forms.Button
+    $no.Text = 'Не сейчас / Hozir emas'
+    $no.Location = New-Object System.Drawing.Point(270, 212)
+    $no.Size = New-Object System.Drawing.Size(230, 42)
+    $no.TabStop = $false
+    $no.Add_Click({ $script:FwAnswer = 'no' })
+
+    $f.Add_FormClosing({ if (-not $script:FwAnswer) { $script:FwAnswer = 'no' } })
+    $f.Controls.Add($l)
+    $f.Controls.Add($yes)
+    $f.Controls.Add($no)
+    $script:FwForm = $f
+    $f.Show()
+    $f.Activate()
+    Write-Log 'Доступ с телефона: спрашиваю про разрешение в брандмауэре'
+}
+
+function Close-FirewallAsk {
+    $f = $script:FwForm
+    $script:FwForm = $null
+    if ($f) { try { $f.Close(); $f.Dispose() } catch { } }
+    $script:FwAnswer = ''
+}
+
+# Единственное место, где лаунчер просит права администратора. Отказ — не ошибка: программа работает дальше.
+function Invoke-FirewallSetup($Command) {
+    Write-Log ('Брандмауэр, команда с правами администратора: ' + $Command.File + ' ' + $Command.Args)
+    try {
+        $p = Start-Process -FilePath $Command.File -ArgumentList $Command.Args -Verb RunAs -WindowStyle Hidden -PassThru
+        $null = $p.Handle
+        $until = (Get-Date).AddSeconds(30)
+        while (-not $p.HasExited -and (Get-Date) -lt $until) {
+            Pump
+            Start-Sleep -Milliseconds 200
+        }
+        if ($p.HasExited) { Write-Log ('Брандмауэр: команда завершилась, код ' + $p.ExitCode) }
+    } catch {
+        Write-Log ('Брандмауэр: правило не создано (отказ или нет прав): ' + $_.Exception.Message)
+    }
+}
+
+# Пробный режим (-FirewallShow): всё читает и печатает команды, ничего не запускает.
+function Show-FirewallPlan {
+    $port = 8000
+    $st = Read-State
+    if ($st -and $st.appPort) { $port = [int]$st.appPort }
+    $rules = Get-FirewallRules
+    $cmd = Get-FirewallCommand $Php $port $rules
+    Write-Output 'Пробный режим: ничего не меняется, права администратора не нужны.'
+    Write-Output ('Программа: {0}, порт {1}' -f $Php, $port)
+    Write-Output ('Доступ с телефона включён: {0}' -f (Read-LanConfig).Enabled)
+    foreach ($a in @(Get-LanAddresses)) { Write-Output ('Адрес: {0} ({1}), сеть: {2}' -f $a.ip, $a.name, $a.network) }
+    Write-Output ('Правило брандмауэра: ' + (Get-FirewallState $rules $Php $port))
+    Write-Output ''
+    Write-Output 'Когда владелец включит доступ (один запрос прав):'
+    if ($cmd) { Write-Output ('  ' + $cmd.File + ' ' + $cmd.Args) } else { Write-Output '  команда не создаётся: путь или порт не прошли проверку' }
+    Write-Output 'При удалении программы, если правило есть:'
+    Write-Output ('  {0} advfirewall firewall delete rule name="{1}"' -f (Join-Path ([Environment]::SystemDirectory) 'netsh.exe'), $FwRuleName)
+}
+
+# ---------- status.json ----------
+# Формат — в шапке App\Services\LanAccess. error — код (no_window, no_network, port_busy, start_failed, bad_path,
+# fw_unreadable):
+# текст на языке владельца подставляет программа (LanAccess::errorText).
+function ConvertTo-NetStatus([bool]$Listening, [int]$Port, $Addresses, [string]$Firewall, [string]$ErrorCode, [string]$UpdatedAt) {
+    # Список собираем сами: ConvertTo-Json в PowerShell 5.1 легко превращает один элемент в объект, а пустой — в null.
+    $items = @()
+    foreach ($a in @($Addresses)) {
+        if (-not $a) { continue }
+        $items += (ConvertTo-Json -Compress -InputObject ([ordered]@{ ip = '' + $a.ip; name = '' + $a.name; network = '' + $a.network }))
+    }
+    return ('{{"version":1,"listening":{0},"port":{1},"addresses":[{2}],"firewall":{3},"error":{4},"updated_at":{5}}}' -f
+        $Listening.ToString().ToLowerInvariant(), $Port, ($items -join ','), (ConvertTo-Json -InputObject $Firewall),
+        (ConvertTo-Json -InputObject $ErrorCode), (ConvertTo-Json -InputObject $UpdatedAt))
+}
+
+# Пишем, только когда что-то изменилось, и через временный файл: программа не прочитает половину.
+function Write-NetStatus([bool]$Listening, [int]$Port, $Addresses, [string]$Firewall, [string]$ErrorCode) {
+    $key = ConvertTo-NetStatus $Listening $Port $Addresses $Firewall $ErrorCode ''
+    if ($key -eq $script:NetWritten -and (Test-Path -LiteralPath $NetStatus)) { return }
+    try {
+        if (-not (Test-Path -LiteralPath $NetDir)) { New-Item -ItemType Directory -Force -Path $NetDir | Out-Null }
+        $tmp = $NetStatus + '.tmp'
+        Write-TextFile $tmp (ConvertTo-NetStatus $Listening $Port $Addresses $Firewall $ErrorCode (Get-Date -Format 'yyyy-MM-ddTHH:mm:sszzz'))
+        if (Test-Path -LiteralPath $NetStatus) {
+            [System.IO.File]::Replace($tmp, $NetStatus, [NullString]::Value)
+        } else {
+            [System.IO.File]::Move($tmp, $NetStatus)
+        }
+        $script:NetWritten = $key
+        Write-Log ('Доступ с телефона: ' + $key)
+    } catch {
+        # Программа как раз читает файл — запишем на следующем шаге.
+        $script:NetWritten = ''
+    }
+}
+
+# Программа не работает — её адреса не показываем.
+function Clear-NetStatus {
+    $script:NetWritten = ''
+    Remove-Item -LiteralPath $NetStatus, ($NetStatus + '.tmp') -Force -ErrorAction SilentlyContinue
+}
+
+# ---------- сервер ----------
+# Какой адрес слушать. Bind — 127.0.0.1 или 0.0.0.0, Error — код для status.json, Ask — спросить про брандмауэр.
+#   Firewall  — ok | missing | unknown;  Failed — код прошлой неудачи для этого же включения;
+#   Listening — сеть уже слушаем;        HasWindow — есть Edge или Chrome. Без них лаунчер сразу выходит, и
+#   выключить доступ или заметить смену сети было бы некому — поэтому сеть не слушаем.
+function Get-LanPlan([bool]$Enabled, [string]$Firewall, $Addresses, [string]$Failed, [bool]$Listening, [bool]$HasWindow) {
+    $plan = @{ Bind = '127.0.0.1'; Error = ''; Ask = $false }
+    if (-not $HasWindow) {
+        $plan.Error = 'no_window'
+        return $plan
+    }
+    if (-not $Enabled) { return $plan }
+    if ($Firewall -eq 'missing') {
+        $plan.Ask = $true
+        if ($Failed -eq 'bad_path') { $plan.Error = $Failed }
+        return $plan
+    }
+    if ($Firewall -ne 'ok') {
+        $plan.Error = 'fw_unreadable'
+        return $plan
+    }
+    if ($Failed) {
+        $plan.Error = $Failed
+        return $plan
+    }
+    $list = @($Addresses | Where-Object { $_ })
+    if ($list.Count -eq 0) {
+        # Wi-Fi пропал ненадолго — сервер из-за этого не перезапускаем.
+        if ($Listening) { $plan.Bind = '0.0.0.0' } else { $plan.Error = 'no_network' }
+        return $plan
+    }
+    if (@($list | Where-Object { $_.network -ne 'public' }).Count -gt 0) { $plan.Bind = '0.0.0.0' }
+    return $plan
+}
+
+function Start-AppServer([string]$Bind, [int]$Port) {
+    # scripts\router.php: без него php -S отдаёт 404 на адреса с точкой (экспорт CSV, скачивание копии .sql).
+    $phpArgs = @('-c', ('"{0}"' -f $PhpIni), '-S', ('{0}:{1}' -f $Bind, $Port), '-t', ('"{0}"' -f (Join-Path $Project 'public')), ('"{0}"' -f (Join-Path $Project 'scripts\router.php')))
+    $proc = Start-Process -FilePath $Php -ArgumentList $phpArgs -WorkingDirectory $Project `
+        -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $LogDir 'php-server.log')
+    $null = $proc.Handle
+    return $proc
+}
+
+function Stop-AppServer($Proc) {
+    if (-not $Proc) { return }
+    try {
+        if (-not $Proc.HasExited) { $Proc.Kill() }
+        [void]$Proc.WaitForExit(5000)
+    } catch { }
+}
+
+# Запустить сервер на этом адресе и дождаться, что он отвечает (всегда по 127.0.0.1). $true — работает.
+# Номер процесса сразу уходит в state.json — по нему сервер останавливают «Остановить» и установщик.
+function Open-AppServer([string]$Bind, [int]$Seconds) {
+    $l = $script:Lan
+    $proc = $null
+    try {
+        $proc = Start-AppServer $Bind $l.Port
+        $l.Proc = $proc
+        $data = @{}
+        $st = Read-State
+        if ($st) { foreach ($x in $st.PSObject.Properties) { $data[$x.Name] = $x.Value } }
+        $data['phpPid'] = $proc.Id
+        $data['appPort'] = $l.Port
+        Write-State $data
+        if ((Wait-Port $l.Port $Seconds $proc) -and -not $proc.HasExited -and (@(Get-PortListeners $l.Port) -contains $Bind)) {
+            $l.Bind = $Bind
+            Write-Log ('Веб-сервер слушает ' + $Bind + ':' + $l.Port)
+            return $true
+        }
+        Write-Log ('Веб-сервер не запустился на ' + $Bind + ':' + $l.Port + ' (причина — в php-server.log)')
+    } catch {
+        Write-Log ('Веб-сервер не запустился на ' + $Bind + ':' + $l.Port + ': ' + $_.Exception.Message)
+    }
+    Stop-AppServer $proc
+    return $false
+}
+
+# Нужный адрес, а если на 0.0.0.0 не вышло — обратно на 127.0.0.1: на этом компьютере программа должна работать.
+function Open-AppServerOrLocal([string]$Bind) {
+    if ($Bind -ne '127.0.0.1') {
+        if (Open-AppServer $Bind 10) { return $true }
+        $script:Lan.Failed = 'start_failed'
+    }
+    foreach ($attempt in 1..3) {
+        if (Open-AppServer '127.0.0.1' 30) { return $true }
+        Start-Sleep -Milliseconds 500
+    }
+    return $false
+}
+
+# Запросы, которые сервер ещё не закончил (принятые соединения на нашем порту).
+function Get-ActiveRequests([int]$Port) {
+    $n = 0
+    try {
+        foreach ($c in [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpConnections()) {
+            if ($c.LocalEndPoint.Port -eq $Port -and ('' + $c.State) -in @('Established', 'CloseWait', 'FinWait1')) { $n++ }
+        }
+    } catch { }
+    return $n
+}
+
+# Узнать всё заново: включён ли доступ, адреса, брандмауэр.
+function Update-LanFacts {
+    $l = $script:Lan
+    $conf = Read-LanConfig
+    if ($conf.Enabled -ne $l.Enabled -or $conf.Stamp -ne $l.Stamp) {
+        Write-Log ('Доступ с телефона: включён = ' + $conf.Enabled)
+        $l.Enabled = $conf.Enabled
+        $l.Stamp = $conf.Stamp
+        $l.Failed = ''
+        $l.NextScan = [DateTime]::MinValue
+        Close-FirewallAsk
+    }
+    if (-not $l.Enabled) {
+        $l.Addresses = @()
+        $l.Firewall = 'unknown'
+    } elseif ((Get-Date) -ge $l.NextScan) {
+        $l.Addresses = @(Get-LanAddresses)
+        $l.Firewall = Get-FirewallState (Get-FirewallRules) $Php $l.Port
+        $l.NextScan = (Get-Date).AddSeconds(10)
+    }
+    return (Get-LanPlan $l.Enabled $l.Firewall $l.Addresses $l.Failed ($l.Bind -eq '0.0.0.0') $l.HasWindow)
+}
+
+function Write-LanStatus($Plan) {
+    $l = $script:Lan
+    Write-NetStatus ($l.Bind -eq '0.0.0.0') $l.Port $l.Addresses $l.Firewall $Plan.Error
+}
+
+# Первый запуск сервера (из Start-Main). Всё уже сходится — сразу 0.0.0.0, иначе 127.0.0.1, а остальное сделает
+# Update-Lan, когда откроется окно программы.
+function Start-LanServer([int]$Port, [bool]$HasWindow) {
+    $script:Lan = @{
+        Port = $Port; HasWindow = $HasWindow; Proc = $null; Bind = ''; Enabled = $false; Stamp = ''; Failed = ''
+        Addresses = @(); Firewall = 'unknown'; NextScan = [DateTime]::MinValue
+        Want = ''; WantSince = [DateTime]::MinValue; Idle = 0
+    }
+    $plan = @{ Bind = '127.0.0.1'; Error = ''; Ask = $false }
+    try { $plan = Update-LanFacts } catch { Write-Log ('Доступ с телефона: ' + $_.Exception.Message) }
+    if (-not (Open-AppServerOrLocal $plan.Bind)) { return $false }
+    if ($script:Lan.Failed) { $plan = Update-LanFacts }
+    Write-LanStatus $plan
+    return $true
+}
+
+# Перезапускает только php -S: база, бот и окно программы работают дальше. $false — сейчас нельзя.
+function Switch-AppServer([string]$Bind) {
+    $l = $script:Lan
+    if ($Bind -ne '127.0.0.1' -and @(Get-PortListeners $l.Port | Where-Object { $_ -ne '127.0.0.1' }).Count -gt 0) {
+        Write-Log ('Порт ' + $l.Port + ' по сети занят другой программой')
+        $l.Failed = 'port_busy'
+        return $false
+    }
+    if (-not (Enter-ServerLock 0)) { return $false }      # программу как раз останавливают
+    try {
+        $st = Read-State
+        if (-not $st -or [int]$st.phpPid -ne $l.Proc.Id) { return $false }
+        Write-Log ('Перезапускаю веб-сервер: ' + $l.Bind + ' -> ' + $Bind)
+        Stop-AppServer $l.Proc
+        $l.Bind = ''
+        if (-not (Open-AppServerOrLocal $Bind)) { Write-Log 'Веб-сервер не запустился после переключения' }
+    } finally {
+        Exit-ServerLock
+    }
+    return $true
+}
+
+# Один шаг, раз в секунду, пока открыто окно программы. Никогда не ждёт подолгу.
+function Update-Lan {
+    $l = $script:Lan
+    if (-not $l -or -not $l.Proc) { return }
+    $st = Read-State
+    if (-not $st -or [int]$st.phpPid -ne $l.Proc.Id) {      # программу останавливают (или обновляют)
+        Close-FirewallAsk
+        return
+    }
+    $plan = Update-LanFacts
+
+    # --- брандмауэр: своё окно, потом один запрос Windows ---
+    $key = Get-FirewallAskKey $l.Stamp $l.Port $Php
+    if (-not $plan.Ask) {
+        Close-FirewallAsk
+    } elseif ($script:FwForm -and $script:FwAnswer) {
+        $answer = $script:FwAnswer
+        Close-FirewallAsk
+        Write-TextFile $FwAsked $key      # записываем до запроса: отказ, сбой или закрытие — больше не спрашиваем
+        if ($answer -eq 'yes') {
+            $cmd = Get-FirewallCommand $Php $l.Port (Get-FirewallRules)
+            if ($cmd) { Invoke-FirewallSetup $cmd } else { $l.Failed = 'bad_path' }
+            $l.NextScan = [DateTime]::MinValue
+        } else {
+            Write-Log 'Брандмауэр: владелец ответил «Не сейчас»'
+        }
+        $plan = Update-LanFacts
+    } elseif (-not $script:FwForm -and -not (Test-FirewallAsked $key)) {
+        if (Test-FirewallPath $Php) {
+            Show-FirewallAsk
+        } elseif (-not $l.Failed) {
+            $l.Failed = 'bad_path'
+            $plan = Update-LanFacts
+        }
+    }
+
+    # --- какой адрес слушать: сначала нужный адрес держится, потом нет незаконченных запросов ---
+    if ($plan.Bind -eq $l.Bind) {
+        $l.Want = ''
+    } else {
+        if ($l.Want -ne $plan.Bind) {
+            $l.Want = $plan.Bind
+            $l.WantSince = Get-Date
+            $l.Idle = 0
+        }
+        # Включили или выключили: 2 секунды, чтобы ушли ответ на «Включить» и открытая после него страница.
+        # Сменилась сеть или правило: 15 секунд, чтобы не перезапускаться от каждого моргания Wi-Fi.
+        $wait = 2
+        if ($l.Enabled -and $plan.Bind -eq '127.0.0.1') { $wait = 15 }
+        $passed = ((Get-Date) - $l.WantSince).TotalSeconds
+        if ((Get-ActiveRequests $l.Port) -eq 0) { $l.Idle++ } else { $l.Idle = 0 }
+        # Браузер иногда держит пустое соединение — дольше 30 секунд сверх паузы не ждём.
+        if (($passed -ge $wait -and $l.Idle -ge 2) -or $passed -ge ($wait + 30)) {
+            if (Switch-AppServer $plan.Bind) { $l.Want = '' }
+            $l.NextScan = [DateTime]::MinValue
+            $plan = Update-LanFacts
+        }
+    }
+    if (Read-State) { Write-LanStatus $plan }
+}
+
+# Доступ с телефона не должен ломать работу на этом компьютере ни при какой ошибке.
+function Update-LanSafe {
+    try { Update-Lan } catch { Write-Log ('Доступ с телефона: ' + $_.Exception.Message) }
 }
 
 # ----------------------- конфигурация PHP и MariaDB -----------------------
@@ -790,7 +1441,10 @@ function Backup-Database([int]$Port, [string]$Secret) {
 # Останавливает всё, что запущено лаунчером: копия базы -> PHP -> база (аккуратно, со сбросом на диск).
 function Stop-All {
     $st = Read-State
-    if (-not $st) { return }
+    if (-not $st) {
+        Clear-NetStatus
+        return
+    }
     Write-Log 'Останавливаю программу'
 
     $secret = $null
@@ -803,6 +1457,21 @@ function Stop-All {
         Backup-Database $dbPort $secret
     }
 
+    # Замок до конца остановки: основной экземпляр лаунчера не начнёт в это время перезапуск сервера (доступ с
+    # телефона). Пока делалась копия, он мог успеть — поэтому номер процесса PHP читаем заново.
+    $locked = Enter-ServerLock 30000
+    try {
+        $fresh = Read-State
+        if ($fresh) { $st = $fresh }
+        Stop-Processes $st $secret $dbPort $dbAlive
+        Clear-State
+        Clear-NetStatus
+    } finally {
+        if ($locked) { Exit-ServerLock }
+    }
+}
+
+function Stop-Processes($st, [string]$secret, [int]$dbPort, [bool]$dbAlive) {
     if ($st.phpPid -and (Test-ProcAlive $st.phpPid @('php'))) {
         Stop-Process -Id ([int]$st.phpPid) -Force -ErrorAction SilentlyContinue
     }
@@ -824,7 +1493,6 @@ function Stop-All {
             }
         }
     }
-    Clear-State
 }
 
 # ----------------------- браузер -----------------------
@@ -949,9 +1617,11 @@ function Wait-AppClosed([string]$Url) {
                 break
             }
             if ((Get-ProfileProcessCount) -eq 0) { $gone++ } else { $gone = 0 }
+            Update-LanSafe
             Wait-Pumping 1000
         }
     } finally {
+        Close-FirewallAsk
         if ($tray) {
             try { $tray.Visible = $false; $tray.Dispose() } catch { }
         }
@@ -1027,6 +1697,22 @@ function Invoke-Check {
         Add-Row (Test-PortFree 8000) 'Порт 8000 свободен (если занят - программа возьмёт следующий)'
         Add-Row (Test-PortFree 3307) 'Порт 3307 свободен (если занят - программа возьмёт следующий)'
     }
+
+    # Доступ с телефона (7.14b): только чтение. Выключен — так и должно быть, проблемой не считается.
+    $rows.Add('')
+    if ((Read-LanConfig).Enabled) {
+        $lanPort = 8000
+        if ($st -and $st.appPort) { $lanPort = [int]$st.appPort }
+        $lanNow = @(Get-LanAddresses)
+        $rows.Add('Доступ с телефона: включён, порт ' + $lanPort)
+        foreach ($a in $lanNow) { $rows.Add('  адрес ' + $a.ip + ' (' + $a.name + '), сеть: ' + $a.network) }
+        Add-Row ($lanNow.Count -gt 0) 'Компьютер подключён к сети (для доступа с телефона)'
+        if ($lanNow.Count -gt 0) { Add-Row ($lanNow[0].network -ne 'public') 'Windows не считает сеть «Общественной» (для доступа с телефона)' }
+        Add-Row ((Get-FirewallState (Get-FirewallRules) $Php $lanPort) -ne 'missing') 'Брандмауэр Windows пропускает телефоны (правило «ShopBase LAN»)'
+    } else {
+        $rows.Add('Доступ с телефона: выключен, программа открывается только на этом компьютере')
+    }
+    $rows.Add('')
 
     try {
         $probe = Join-Path $DataDir 'write-test.tmp'
@@ -1123,6 +1809,7 @@ function Start-Main {
 
         Show-Splash ($script:BrandName + ' запускается...' + "`r`n" + $script:BrandName + ' ishga tushmoqda...')
         $owns = $true
+        Clear-NetStatus      # от прошлого запуска: адрес мог смениться
         Write-PhpIni
 
         # --- база данных ---
@@ -1179,13 +1866,8 @@ function Start-Main {
         # --- веб-сервер ---
         $appPort = Get-FreePort 8000
         Set-Splash 'Запускаю программу...'
-        # scripts\router.php: без него php -S отдаёт 404 на адреса с точкой (экспорт CSV, скачивание копии .sql).
-        $phpArgs = @('-c', ('"{0}"' -f $PhpIni), '-S', ('127.0.0.1:{0}' -f $appPort), '-t', ('"{0}"' -f (Join-Path $Project 'public')), ('"{0}"' -f (Join-Path $Project 'scripts\router.php')))
-        $phpProc = Start-Process -FilePath $Php -ArgumentList $phpArgs -WorkingDirectory $Project `
-            -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $LogDir 'php-server.log')
-        $null = $phpProc.Handle
-        Write-State @{ dbPid = $dbPid; dbPort = $dbPort; phpPid = $phpProc.Id; appPort = $appPort }
-        if (-not (Wait-Port $appPort 30 $phpProc)) {
+        Write-State @{ dbPid = $dbPid; dbPort = $dbPort; phpPid = 0; appPort = $appPort }
+        if (-not (Start-LanServer $appPort ([bool](Find-Browser)))) {
             throw ('Веб-сервер не запустился. Запустите ярлык «Проверка ' + $script:BrandName + '» - он покажет, чего не хватает.')
         }
 
@@ -1205,7 +1887,7 @@ function Start-Main {
             # Без бота программа работает: ботов опросит открытие главной страницы.
             Write-Log ('Фоновый процесс бота не запустился: ' + $_.Exception.Message)
         }
-        Write-State @{ dbPid = $dbPid; dbPort = $dbPort; phpPid = $phpProc.Id; appPort = $appPort; botPid = $botPid }
+        Write-State @{ dbPid = $dbPid; dbPort = $dbPort; phpPid = $script:Lan.Proc.Id; appPort = $appPort; botPid = $botPid }
 
         # --- окно программы ---
         Close-Splash
@@ -1236,6 +1918,7 @@ function Start-Main {
 }
 
 # ============================ вход ============================
+if ($FirewallShow) { Show-FirewallPlan; exit 0 }
 if ($Check) { Invoke-Check; exit 0 }
 if ($Stop)  { Invoke-Stop;  exit 0 }
 if ($OpenData) {

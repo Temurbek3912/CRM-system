@@ -4,7 +4,8 @@
  * продлевает ни сеанс, ни показ сумм. Ответ уходит через fetch: страница с незаконченной продажей не перезагружается.
  * Окно появляется само, поэтому: фокус не забирает (сканер продолжает вводить в своё поле), первую секунду «Разрешить»
  * и «Отклонить» не нажимаются (курсор мог оказаться над ними случайно), «Позже» прячет эту заявку до новых цифр — она
- * остаётся в «Настройки → Доступ с телефона».
+ * остаётся в «Настройки → Доступ с телефона». Если открыта эта страница и адреса на ней ещё нет, она обновляется сама,
+ * когда лаунчер сообщил что-то новое (этап 7.14b): открыл сеть, ждёт разрешения в брандмауэре, не смог.
  */
 (function () {
     'use strict';
@@ -50,6 +51,13 @@
             guard = setTimeout(function () { if (!busy) { lock(false); } }, 1000);
         }
     }
+    /** Ждём адрес, а ответ лаунчера изменился — показать страницу заново (если в ней сейчас ничего не вводят). */
+    function refreshNet(mark) {
+        var pane = document.querySelector('[data-net-mark]');
+        if (!pane || !mark || pane.getAttribute('data-net-mark') === mark || current) { return; }
+        if (pane.querySelector('details[open]')) { return; }
+        window.location.reload();
+    }
     function poll() {
         if (busy || document.hidden) { return; }
         fetch('/settings/devices/pending', { credentials: 'same-origin', cache: 'no-store' })
@@ -57,7 +65,7 @@
                 if (r.status === 401 || r.status === 403) { clearInterval(timer); show([]); return null; }
                 return r.ok ? r.json() : null;
             })
-            .then(function (d) { if (d && d.ok && !busy) { show(d.devices || []); } })
+            .then(function (d) { if (d && d.ok && !busy) { show(d.devices || []); refreshNet(d.net); } })
             .catch(function () { /* программа перезапускается — спросим ещё раз */ });
     }
     box.addEventListener('click', function (e) {

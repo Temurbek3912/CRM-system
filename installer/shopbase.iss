@@ -14,7 +14,9 @@
 ;      и удаление их не трогают, поэтому обновление и переустановка данные не теряют;
 ;    - при обновлении сначала останавливает работающую программу (с копией базы);
 ;    - этап 7.10b: ярлыки «ShopBase» лаунчер потом заменяет ярлыками с названием магазина (список —
-;      <данные>\brand\shortcuts.txt); удаление программы убирает и их (RemoveBrandShortcuts).
+;      <данные>\brand\shortcuts.txt); удаление программы убирает и их (RemoveBrandShortcuts);
+;    - этап 7.14b: правило брандмауэра для доступа с телефона создаёт лаунчер, когда владелец включит доступ;
+;      удаление убирает его (RemoveFirewallRule) и просит права администратора, только если правило есть.
 ;  Файл сохранён в UTF-8 с BOM — иначе кириллица в Inno Setup портится.
 ; ===========================================================================
 
@@ -26,6 +28,8 @@
 #endif
 #define VcRedist AddBackslash(StageDir) + "vcredist\vc_redist.x64.exe"
 #define AppExe "{app}\ShopBase.exe"
+; То же имя — в launch.ps1 ($FwRuleName).
+#define FwRule "ShopBase LAN"
 
 [Setup]
 AppId={{3B9E6C2A-5D71-4F0B-A8C4-7E2D19F6B053}
@@ -61,6 +65,8 @@ russian.PathWarn=Путь установки не должен содержат�
 english.PathWarn=The install path must not contain spaces or non-English letters (PHP and the database may fail to start).%n%nFor example: C:\ShopBase
 russian.DataKept=Программа удалена, но ваши данные СОХРАНЕНЫ (база, копии, фото, логотип, настройки) в папке:%n%n  %1%n%nЕсли они больше не нужны, удалите эту папку вручную.
 english.DataKept=The program was removed, but your data was KEPT (database, backups, photos, logo, settings) in:%n%n  %1%n%nIf you no longer need it, delete that folder manually.
+russian.FwKept=Правило брандмауэра Windows «%1» осталось: Windows не получила разрешение его удалить.%n%nПрограмма удалена, поэтому открыть по нему нечего. Убрать его можно в окне «Монитор брандмауэра Защитника Windows» → «Правила для входящих подключений».
+english.FwKept=The Windows Firewall rule "%1" was kept: Windows did not get permission to remove it.%n%nThe program is removed, so the rule no longer opens anything. You can delete it in "Windows Defender Firewall with Advanced Security" > "Inbound Rules".
 russian.VcRedistStatus=Установка компонентов Microsoft Visual C++...
 english.VcRedistStatus=Installing Microsoft Visual C++ components...
 russian.StopStatus=Останавливаю работающую программу ShopBase (с копией базы)...
@@ -215,10 +221,47 @@ begin
   DeleteFile(ListFile);
 end;
 
+// Этап 7.14b: правило брандмауэра «ShopBase LAN» (его создаёт лаунчер). Есть ли оно, смотрим в реестре — прав для
+// этого не нужно. Нет — ничего не спрашиваем. В команде с правами администратора только постоянное имя правила.
+function FirewallRuleExists: Boolean;
+var
+  Names: TArrayOfString;
+  I: Integer;
+  Key, Value: String;
+begin
+  Result := False;
+  Key := 'SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules';
+  if not RegGetValueNames(HKLM, Key, Names) then
+    Exit;
+  for I := 0 to GetArrayLength(Names) - 1 do
+    if RegQueryStringValue(HKLM, Key, Names[I], Value) and (Pos('|Name={#FwRule}|', Value) > 0) then
+    begin
+      Result := True;
+      Exit;
+    end;
+end;
+
+procedure RemoveFirewallRule;
+var
+  Code: Integer;
+begin
+  // Поставят программу снова — лаунчер спросит про правило заново.
+  DeleteFile(AddBackslash(DataDir('')) + 'net\firewall-asked.txt');
+  if not FirewallRuleExists then
+    Exit;
+  ShellExec('runas', ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall delete rule name="{#FwRule}"', '',
+    SW_HIDE, ewWaitUntilTerminated, Code);
+  if FirewallRuleExists and (not UninstallSilent) then
+    MsgBox(FmtMessage(CustomMessage('FwKept'), ['{#FwRule}']), mbInformation, MB_OK);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
     RemoveBrandShortcuts;
+  // После остановки программы: иначе она заметила бы пропажу правила и спросила про него.
+  if CurUninstallStep = usPostUninstall then
+    RemoveFirewallRule;
   if (CurUninstallStep = usPostUninstall) and (not UninstallSilent) then
     MsgBox(FmtMessage(CustomMessage('DataKept'), [DataDir('')]), mbInformation, MB_OK);
 end;

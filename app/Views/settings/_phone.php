@@ -20,7 +20,14 @@ $status = LanAccess::status();
 $addresses = $lanOn ? LanAccess::addresses($status) : [];
 $main = $addresses[0] ?? null;
 $list = $gateOn ? Devices::all() : [];
-$isPublic = in_array('public', array_column($addresses, 'network'), true);
+// Лаунчер сообщает тип сети и тогда, когда сеть ещё не слушает. Важна сеть главного адреса — он и в QR-коде.
+$known = $status !== null ? $status['addresses'] : $addresses;
+$isPublic = ($known[0]['network'] ?? '') === 'public';
+$netError = $status !== null ? LanAccess::errorText($status['error']) : '';
+$fwMissing = ($status['firewall'] ?? '') === 'missing';
+$noNetwork = $status !== null && $main === null && ($status['listening'] || $status['error'] === 'no_network');
+// «Включаем…» — только пока лаунчеру больше нечего сказать: причину ниже объясняют ошибка или плашки.
+$starting = $status !== null && $main === null && !$noNetwork && $netError === '' && !$fwMissing && !$isPublic;
 $allPrivate = $addresses !== [] && array_unique(array_column($addresses, 'network')) === ['private'];
 $when = static function (?string $at): string {
     if (!$at || ($ts = strtotime($at)) === false) {
@@ -29,7 +36,7 @@ $when = static function (?string $at): string {
     return date('Y-m-d', $ts) === date('Y-m-d') ? t('dev.today', ['time' => date('H:i', $ts)]) : date('d.m.Y', $ts);
 };
 ?>
-<div class="set-pane net-pane" data-device-list>
+<div class="set-pane net-pane" data-device-list<?= $lanOn && $main === null ? ' data-net-mark="' . View::e(LanAccess::mark()) . '"' : '' ?>>
 <?php if (!$gateOn): ?>
     <div class="ui-card set-card set-big">
         <span class="set-big__ico" aria-hidden="true"><?= Icon::svg('shield') ?></span>
@@ -53,7 +60,7 @@ $when = static function (?string $at): string {
         <?php endif; ?>
     </form>
 
-    <?php if ($lanOn): ?>
+    <?php if ($lanOn && ($main || $status === null || $noNetwork || $starting || $netError !== '')): ?>
     <div class="ui-card set-card">
         <?php if ($main): ?>
         <div class="net">
@@ -78,15 +85,15 @@ $when = static function (?string $at): string {
             </div>
         </div>
         <script src="/assets/js/qr-render.js"></script>
-        <?php elseif ($status !== null && $status['listening']): ?>
+        <?php elseif ($noNetwork): ?>
             <p class="net-wait"><?= Icon::svg('alert') ?> <span><?= t('dev.no_network') ?></span></p>
-        <?php elseif ($status !== null): ?>
+        <?php elseif ($starting): ?>
             <p class="net-wait"><?= Icon::svg('clock') ?> <span><?= t('dev.starting') ?></span></p>
-        <?php else: ?>
+        <?php elseif ($status === null): ?>
             <p class="net-wait"><?= Icon::svg('wifi') ?> <span><?= t('dev.no_launcher') ?></span></p>
         <?php endif; ?>
-        <?php if ($status !== null && $status['error'] !== ''): ?>
-            <p class="ui-chip ui-chip--bad settings-notice" role="note"><?= Icon::svg('alert') ?> <span><?= View::e($status['error']) ?></span></p>
+        <?php if ($netError !== ''): ?>
+            <p class="ui-chip ui-chip--bad settings-notice" role="note"><?= Icon::svg('alert') ?> <span><?= View::e($netError) ?></span></p>
         <?php endif; ?>
     </div>
     <?php endif; ?>
@@ -168,7 +175,7 @@ $when = static function (?string $at): string {
         <?php endif; ?>
         <?php if (($status['firewall'] ?? '') === 'ok'): ?>
             <p class="ui-chip ui-chip--ok settings-notice"><?= Icon::svg('check') ?> <span><?= t('dev.fw_ok') ?></span></p>
-        <?php elseif (($status['firewall'] ?? '') === 'missing'): ?>
+        <?php elseif ($fwMissing && $status['error'] !== 'bad_path'): ?>
             <p class="ui-chip ui-chip--bad settings-notice" role="note"><?= Icon::svg('alert') ?> <span><?= t('dev.fw_missing') ?></span></p>
         <?php endif; ?>
         <?php if (!Auth::isSecureRequest() && !Auth::insecureNetworkAccess()): ?>

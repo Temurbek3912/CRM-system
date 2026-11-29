@@ -52,7 +52,7 @@ class DeviceController
             echo json_encode(['ok' => false]);
             return;
         }
-        echo json_encode(['ok' => true, 'devices' => Devices::pending()], JSON_UNESCAPED_UNICODE);
+        echo json_encode(['ok' => true, 'devices' => Devices::pending(), 'net' => LanAccess::mark()], JSON_UNESCAPED_UNICODE);
     }
 
     /** Показывать ли здесь окно о новых устройствах: владелец, этот компьютер, доступ включён. */

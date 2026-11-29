@@ -1107,6 +1107,19 @@ try {
     launcherSays({ listening: false, port: 0, addresses: [], firewall: 'unknown', error: '' });
     await page.reload();
     ok('лаунчер ещё не слушает сеть — «Включаем доступ», QR нет', (await page.locator('.net-wait').count()) === 1 && (await page.locator('#lanQr').count()) === 0);
+    // 7.14b: сеть ещё не слушаем, но причина известна — страница обновляется сама, без «Включаем доступ».
+    launcherSays({ listening: false, port: 8000, addresses: [{ ip: '192.168.1.50', name: 'Wi-Fi', network: 'public' }], firewall: 'missing', error: '' });
+    // Страница может перезагрузиться прямо во время проверки — тогда смотрим ещё раз.
+    const shown = (fn) => until(() => fn().catch(() => false));
+    const paneText = async () => (await page.locator('.net-pane').textContent()) || '';
+    ok('лаунчер ждёт разрешения: страница обновилась сама, причины вместо «Включаем»', await shown(async () => (await page.locator('.net-checks .ui-chip--bad').count()) === 2
+      && (await page.locator('.net-wait').count()) === 0 && (await page.locator('#lanQr').count()) === 0));
+    launcherSays({ listening: false, port: 8000, addresses: [{ ip: '192.168.1.50', name: 'Wi-Fi', network: 'private' }], firewall: 'ok', error: 'port_busy' });
+    ok('ошибка лаунчера — понятный текст, а не код', await shown(async () => /Порт нашей программы занят/.test(await paneText())
+      && !(await paneText()).includes('port_busy') && (await page.locator('.net-wait').count()) === 0));
+    launcherSays({ listening: false, port: 8000, addresses: [], firewall: 'ok', error: 'no_network' });
+    ok('компьютер без сети — так и написано', await shown(async () => /не подключён к сети/.test(await paneText())));
+    await page.waitForLoadState('networkidle');   // дальше страницу обновляет сам тест
     launcherSays({ listening: true, port: 8000, addresses: [{ ip: '192.168.1.50', name: 'Wi-Fi', network: 'public' }], firewall: 'missing', error: '' });
     await page.reload();
     ok('сеть общедоступная и брандмауэр закрыт — два предупреждения', (await page.locator('.net-checks .ui-chip--bad').count()) === 2);
