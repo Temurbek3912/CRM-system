@@ -31,10 +31,14 @@ services:
         condition: service_healthy
     environment:
       QARZ_CONFIG: /app/docker/config.docker.php
+      # Куда проброшен порт программы (см. ports ниже): одна переменная на проброс и на доверие. Пока это 127.0.0.1,
+      # запрос от шлюза сети Docker мог прийти только с этого компьютера — показываем имена сотрудников и PIN (7.13).
+      QARZ_PUBLISH_BIND: "${QARZ_PUBLISH_BIND:-127.0.0.1}"
       QARZ_SEED_DEMO: "${QARZ_SEED_DEMO:-1}"   # 1 — при создании пустой базы загрузить демо-данные; 0 — чистая база (мастер /setup)
       TZ: Asia/Tashkent
     ports:
-      - "127.0.0.1:8080:8000"
+      # Менять адрес только через QARZ_PUBLISH_BIND, не здесь: для Docker все, кто пришёл снаружи, выглядят как шлюз.
+      - "${QARZ_PUBLISH_BIND:-127.0.0.1}:8080:8000"
     volumes:
       - .:/app
 

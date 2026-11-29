@@ -734,6 +734,14 @@ class ClientController
 
         $db = Database::connection();
 
+        if (isset($_GET['id'])) {
+            // Покупатель незаконченной корзины (этап 7.13) — по номеру, только своего филиала.
+            $stmt = $db->prepare('SELECT c.id, c.full_name, c.phone1, ' . self::DEBT_COLUMNS . ' FROM clients c WHERE c.branch_id = :b AND c.id = :id');
+            $stmt->execute(['b' => Auth::branchId(), 'id' => is_string($_GET['id']) ? (int) $_GET['id'] : 0]);
+            echo json_encode(self::withRisk($stmt->fetchAll()), JSON_UNESCAPED_UNICODE);
+            return;
+        }
+
         if ($q === '') {
             // Пустой запрос — просто список по алфавиту, чтобы можно было
             // открыть выпадающий список и выбрать клиента, даже ничего не

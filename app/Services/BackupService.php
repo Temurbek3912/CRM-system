@@ -19,7 +19,7 @@ use PDO;
  * и база не трогается. Сама замена данных — в одной транзакции: либо всё, либо ничего.
  *
  * Что происходит с секретами при восстановлении:
- *  - сотрудник, который есть и в файле, и в текущей базе (по логину), сохраняет свой текущий пароль;
+ *  - сотрудник, который есть и в файле, и в текущей базе (по логину), сохраняет свой текущий пароль и PIN;
  *  - сотрудник только из файла получает «пустой» пароль, войти не сможет, пока владелец не задаст новый
  *    (их список возвращается в отчёте);
  *  - текущий владелец, если его нет в файле, добавляется — иначе после восстановления никто не смог бы войти;
@@ -33,7 +33,10 @@ final class BackupService
     private const SKIP_TABLES = ['schema_migrations'];
 
     /** Колонки-секреты: в файл не попадают. */
-    private const SECRET_COLUMNS = ['users' => ['password_hash', 'telegram_key']];
+    private const SECRET_COLUMNS = ['users' => ['password_hash', 'telegram_key', ...self::PIN_COLUMNS]];
+
+    /** PIN сотрудника (этап 7.13): хеш и счётчики ошибок — как пароль, в файл не попадают и остаются текущими по логину. */
+    private const PIN_COLUMNS = ['pin_hash', 'pin_failed', 'pin_locked_until'];
 
     /** Настройки этого компьютера/секреты: не выгружаются, при восстановлении остаются текущими. */
     public const LOCAL_SETTINGS = [
@@ -306,8 +309,12 @@ final class BackupService
 
         // Что сохраняем из текущей базы: пароли по логину, текущего владельца, локальные настройки.
         $hashes = [];
-        foreach ($this->db->query('SELECT username, password_hash FROM users')->fetchAll(PDO::FETCH_ASSOC) as $u) {
+        $pins = [];
+        foreach ($this->db->query('SELECT username, password_hash, ' . implode(', ', self::PIN_COLUMNS) . ' FROM users')->fetchAll(PDO::FETCH_ASSOC) as $u) {
             $hashes[$u['username']] = $u['password_hash'];
+            if ($u['pin_hash'] !== null) {
+                $pins[$u['username']] = array_map(static fn (string $c) => $u[$c], self::PIN_COLUMNS);
+            }
         }
         $keepStmt = $this->db->prepare('SELECT * FROM users WHERE username = :u');
         $keepStmt->execute(['u' => $keepUsername]);
@@ -335,9 +342,10 @@ final class BackupService
                 $rows = $data['rows'];
                 if ($table === 'users') {
                     $uIdx = array_search('username', $columns, true);
-                    $columns[] = 'password_hash';
+                    $columns = array_merge($columns, self::PIN_COLUMNS, ['password_hash']);
                     foreach ($rows as &$row) {
                         $login = $uIdx === false ? null : $row[$uIdx];
+                        array_push($row, ...($pins[$login ?? ''] ?? [null, 0, null]));
                         if ($login !== null && isset($hashes[$login])) {
                             $row[] = $hashes[$login];
                         } else {
@@ -381,6 +389,7 @@ final class BackupService
                 $this->db->prepare("UPDATE users SET role = 'owner', is_active = 1 WHERE id = :id")->execute(['id' => $restored['id']]);
                 $restored['role'] = 'owner';
             }
+            $this->db->exec("UPDATE users SET pin_hash = NULL WHERE role = 'owner'");   // владельцу PIN не разрешается
             $noPassword = array_values(array_diff($noPassword, [$keepUsername]));
 
             $this->db->exec('SET FOREIGN_KEY_CHECKS = 1');

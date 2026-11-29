@@ -301,6 +301,9 @@ $router->post('/settings/users/{id}/toggle', function (string $id) use ($setting
 $router->post('/settings/users/{id}/permissions', function (string $id) use ($settings) {
     $settings->savePermissions((int) $id);
 });
+$router->post('/settings/users/{id}/pin', function (string $id) use ($settings) {
+    $settings->saveUserPin((int) $id);   // PIN для входа на этом компьютере (этап 7.13)
+});
 $router->post('/settings/users/{id}/reset-password', function (string $id) use ($settings) {
     $settings->resetUserPassword((int) $id);
 });

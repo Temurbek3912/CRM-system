@@ -30,15 +30,7 @@ use App\Core\View;
         </div>
 
         <div class="login-panel">
-            <div class="login-lang-switch">
-                <?php foreach (I18n::AVAILABLE as $code => $label): ?>
-                    <form method="post" action="/lang/<?= $code ?>">
-                        <?= Csrf::field() ?>
-                        <input type="hidden" name="redirect" value="/setup">
-                        <button type="submit" class="<?= I18n::lang() === $code ? 'active' : '' ?>"><?= $code ?></button>
-                    </form>
-                <?php endforeach; ?>
-            </div>
+            <?php $langBack = '/setup'; require __DIR__ . '/../partials/login_lang.php'; ?>
 
             <h1><?= t('setup.title') ?></h1>
             <p class="login-sub"><?= t('setup.subtitle') ?></p>

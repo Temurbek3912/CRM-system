@@ -25,6 +25,11 @@ $canCreateClient = Auth::can('clients.create');
     <div class="alert alert-danger" role="alert"><?= Icon::svg('alert') ?> <?= View::e($err) ?></div>
 <?php endforeach; ?>
 
+<div class="ui-chip ui-chip--ok settings-notice sell-draft" id="draftNote" role="status" hidden>
+    <?= Icon::svg('cart') ?> <span id="draftNoteText"></span>
+    <button type="button" class="ui-btn ui-btn--sm" id="draftClear"><?= Icon::svg('trash') ?> <?= t('sell.draft_clear') ?></button>
+</div>
+
 <form method="post" action="/sales" id="saleForm" class="sell c-sell">
     <?= Csrf::field() ?><?= \App\Core\FormOnce::field() ?>
     <input type="hidden" name="client_id" id="clientIdInput">
@@ -180,7 +185,15 @@ $canCreateClient = Auth::can('clients.create');
     'canChangePrice' => Auth::can('sales.change_price'),
     'canCreateClient'=> $canCreateClient,
     'initialClient'  => $initialClient,
+    // Незаконченная корзина (этап 7.13): чья она, какой это вход и в чём сервер отказал — сейчас (saleFailed) или
+    // раньше, до продажи (refused: ключи форм). Без нового входа и без отказа корзина не возвращается.
+    'userId'         => Auth::userId(),
+    'loginMark'      => Auth::loginMark(),
+    'saleFailed'     => $errors !== [],
+    'refused'        => \App\Core\FormOnce::refused(),
     'msg'            => [
+        'draftBack'    => t('sell.draft_back', ['n' => '{n}']),
+        'draftChanged' => t('sell.draft_changed'),
         'stockWord'   => t('sales.stock_word'),
         'inWarehouse' => t('sell.in_warehouse', ['n' => '{n}']),
         'emptyCart'   => t('sell.cart_empty'),

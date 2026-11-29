@@ -17,6 +17,7 @@ use App\Core\Permissions;
 use App\Core\Settings;
 use App\Core\TelegramNotifier;
 use App\Core\View;
+use App\Core\StaffLogin;
 use App\Services\ActivityLogService;
 use App\Services\BackupService;
 use App\Services\FinanceException;
@@ -33,7 +34,7 @@ class SettingsController
         if ($isOwner) {
             $stmt = $db->prepare(
                 'SELECT id, full_name, username, phone, role, is_active, last_login_at, telegram_chat_id,
-                        password_hash = :nopass AS needs_password
+                        password_hash = :nopass AS needs_password, pin_hash IS NOT NULL AS has_pin
                  FROM users WHERE branch_id = :b ORDER BY full_name'
             );
             $stmt->execute(['b' => Auth::branchId(), 'nopass' => BackupService::NO_PASSWORD_HASH]);
@@ -611,6 +612,41 @@ class SettingsController
         $_SESSION['flash_success'] = $reset
             ? t('flash.perms_reset', ['name' => $user['full_name'], 'role' => t('role.' . $role)])
             : t('flash.perms_saved', ['name' => $user['full_name']]);
+        header('Location: ' . $back);
+        exit;
+    }
+
+    /**
+     * PIN сотрудника для быстрого входа на этом компьютере (этап 7.13): задать или убрать может только владелец.
+     * Владельцу PIN не разрешается. Сам PIN нигде не показывается и в журнал не пишется.
+     */
+    public function saveUserPin(int $id): void
+    {
+        Auth::requirePermission('staff.manage');
+        Csrf::requireValid();
+
+        $db = Database::connection();
+        $stmt = $db->prepare('SELECT id, full_name, role FROM users WHERE id = :id AND branch_id = :b');
+        $stmt->execute(['id' => $id, 'b' => Auth::branchId()]);
+        $user = $stmt->fetch();
+        if (!$user) {
+            http_response_code(404);
+            View::render('errors/404', [], withLayout: false);
+            return;
+        }
+        $back = '/settings?tab=staff&user=' . $id;
+        $remove = !empty($_POST['remove']);
+        $pin = is_string($_POST['pin'] ?? null) ? trim($_POST['pin']) : '';
+        $error = $user['role'] === 'owner' ? 'err.pin_owner' : ($remove ? null : StaffLogin::pinError($pin));
+        if ($error !== null) {
+            $_SESSION['flash_error'] = t($error, ['min' => StaffLogin::PIN_MIN, 'max' => StaffLogin::PIN_MAX]);
+            header('Location: ' . $back);
+            exit;
+        }
+
+        StaffLogin::setPin($id, $remove ? null : $pin);
+        Activity::log($remove ? 'pin_removed' : 'pin_set', 'user', $id);
+        $_SESSION['flash_success'] = t($remove ? 'flash.pin_removed' : 'flash.pin_set', ['name' => $user['full_name']]);
         header('Location: ' . $back);
         exit;
     }

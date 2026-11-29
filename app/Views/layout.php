@@ -143,10 +143,10 @@ $navLink = function (array $s, string $extra = '') use ($active): string {
                             </form>
                         <?php endforeach; ?>
                     </div>
-                    <?php // «Сменить пользователя» без выхода — пункт 7.13; до него — выход и вход другим сотрудником. ?>
+                    <?php // Смена пользователя (7.13): сеанс закрывается, экран входа; корзина «Продать» ждёт хозяина в sessionStorage. ?>
                     <form method="post" action="/logout">
                         <?= Csrf::field() ?>
-                        <button type="submit"><?= Icon::svg('swap') ?> <?= t('shell.switch_user') ?></button>
+                        <button type="submit" class="switch-user"><?= Icon::svg('swap') ?> <?= t('shell.switch_user') ?></button>
                     </form>
                     <form method="post" action="/logout" class="logout-form">
                         <?= Csrf::field() ?>

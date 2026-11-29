@@ -28,6 +28,9 @@
 // EAN-13 расшифровываются обратно в код товара; «Создать код»; на телефоне — итог и «Печать» внизу экрана.
 // Этап 7.12 «Принтер и наклейки»: бумага по умолчанию из настроек → чек открывается на ней, выбор на чеке запоминается
 // до смены умолчания; тестовые страницы: линейка 200 мм, квадрат 20 × 20 мм, штрихкод, рамка и образец наклейки.
+// Этап 7.13 «Вход»: плитки «Владелец / Сотрудник», владелец задаёт кассиру PIN, кассир входит плиткой по PIN, набирает
+// корзину, «Сменить пользователя» → владелец (корзина пуста) → снова кассир (корзина вернулась), выход; PIN убирается.
+// Просто ушли со страницы или обновили её — корзина не возвращается; нажали «Оформить» после конца сеанса — вернётся.
 import { chromium } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -54,6 +57,7 @@ let payLogFrom = null;
 let goods76 = null;   // этап 7.6: тестовые товар, категории, приход и файлы фото — убираются в конце
 let stock77 = null;   // этап 7.7: тестовый товар «только на складе» и его перемещения — убираются в конце
 let bc711 = null;     // этап 7.11: три тестовых товара (короткое, длинное название, без кода) и настройки наклейки
+let pinCashier = null;   // этап 7.13: кому задан тестовый PIN — убирается в конце
 let pr712 = null;     // этап 7.12: бумага по умолчанию (что было до прогона) и журнал
 
 let passed = 0;
@@ -77,6 +81,9 @@ try {
   const loginTitle = await page.title();
   const shop = (await page.locator('.login-brand .brand-name').textContent())?.trim() || '';
   ok(`название магазина на странице входа: «${shop}»`, shop !== '' && loginTitle.endsWith(shop), loginTitle);
+  ok('шаг 1: две большие плитки, без имён и пароля', (await page.locator('.login-role').count()) === 2
+    && (await page.locator('.login-person, input[type=password]').count()) === 0);
+  await Promise.all([page.waitForURL(/as=owner/), page.click('.login-role[href="/login?as=owner"]')]);
   await page.fill('#username', LOGIN);
   await page.fill('#password', PASS);
   await Promise.all([page.waitForURL(/\/dashboard/), page.click('form[action="/login"] button[type=submit]')]);
@@ -880,7 +887,7 @@ try {
   const cashCtx = await browser.newContext({ viewport: { width: 1366, height: 840 }, locale: 'ru-RU' });
   const cash = await cashCtx.newPage();
   cash.on('pageerror', (e) => jsErrors.push(`кассир ${cash.url()}: ${e.message}`));
-  await cash.goto(`${BASE}/login`);
+  await cash.goto(`${BASE}/login?as=staff&u=other`);
   await cash.fill('#username', CASH_LOGIN);
   await cash.fill('#password', CASH_PASS);
   await Promise.all([cash.waitForURL(/\/dashboard/), cash.click('form[action="/login"] button[type=submit]')]);
@@ -917,6 +924,150 @@ try {
   const forbidden = await cash.goto(`${BASE}/sales/${testSaleId}/return`);
   ok('отозвали — адрес возврата 403', forbidden?.status() === 403, forbidden?.status());
   await cashCtx.close();
+
+  console.log('== Вход и быстрая смена (7.13): PIN, плитка, корзина ждёт хозяина, выход');
+  pinCashier = cashId;
+  await page.goto(`${BASE}/settings?tab=staff&user=${cashId}`);
+  await page.fill('#staffPinInput', '1234');
+  await Promise.all([page.waitForNavigation(), page.click('.staff-pin__form button[type=submit]')]);
+  ok('простой PIN 1234 не принят', await page.locator('.alert-danger').isVisible() && sql(`SELECT pin_hash IS NULL FROM users WHERE id = ${cashId}`) === '1');
+  await page.fill('#staffPinInput', '2580');
+  await Promise.all([page.waitForNavigation(), page.click('.staff-pin__form button[type=submit]')]);
+  ok('владелец задал кассиру PIN', await page.locator('.alert-success').isVisible() && (await page.locator('#staffPin .ui-chip--ok').count()) === 1);
+
+  const swCtx = await browser.newContext({ viewport: { width: 1366, height: 840 }, locale: 'ru-RU' });
+  const sw13 = await swCtx.newPage();
+  sw13.on('pageerror', (e) => jsErrors.push(`смена ${sw13.url()}: ${e.message}`));
+  await sw13.goto(`${BASE}/login`);
+  await Promise.all([sw13.waitForURL(/\/login\?as=staff$/), sw13.click('.login-role[href="/login?as=staff"]')]);
+  const tile = `.login-person[href$="&u=${cashId}"]`;
+  const html13 = await sw13.content();
+  ok('«Сотрудник»: плитки с именами и «Другой»; владельца и логинов на странице нет', (await sw13.locator(tile).count()) === 1
+    && (await sw13.locator('.login-person[href$="u=other"]').count()) === 1 && !html13.includes(`"${CASH_LOGIN}"`) && !html13.toLowerCase().includes(LOGIN.toLowerCase()));
+  await Promise.all([sw13.waitForURL(new RegExp(`u=${cashId}$`)), sw13.click(tile)]);
+  ok('плитка выбрана, поле PIN в фокусе', (await sw13.locator(`${tile}.is-on`).count()) === 1
+    && (await sw13.evaluate(() => document.activeElement.id)) === 'pin');
+  await Promise.all([sw13.waitForURL(/lang|login/), sw13.waitForNavigation(), sw13.click('form[action="/lang/uz"] button')]);
+  ok('язык на входе: узбекский, шаг не сбросился', (await sw13.locator('html').getAttribute('lang')) === 'uz' && sw13.url().endsWith(`u=${cashId}`)
+    && (await sw13.locator('form[action="/lang/uz"] button[aria-pressed=true]').count()) === 1);
+  await Promise.all([sw13.waitForNavigation(), sw13.click('form[action="/lang/ru"] button')]);
+  await sw13.fill('#pin', '9999');
+  await Promise.all([sw13.waitForNavigation(), sw13.press('#pin', 'Enter')]);
+  ok('неверный PIN — сообщение, тот же сотрудник выбран', await sw13.locator('.alert-danger').isVisible() && (await sw13.locator(`${tile}.is-on`).count()) === 1);
+  await Promise.all([sw13.waitForNavigation(), sw13.click('.login-alt')]);
+  ok('«Войти по паролю» — поле пароля', await sw13.locator('#password').isVisible() && (await sw13.locator('#pin').count()) === 0);
+  await Promise.all([sw13.waitForNavigation(), sw13.click('.login-alt')]);
+  const pinLogin = async () => {
+    await sw13.goto(`${BASE}/login?as=staff&u=${cashId}`);
+    await sw13.fill('#pin', '2580');
+    await Promise.all([sw13.waitForURL(/\/dashboard/), sw13.click('form[action="/login"] button[type=submit]')]);
+  };
+  await pinLogin();
+  const cashName = sql(`SELECT full_name FROM users WHERE id = ${cashId}`);
+  const who13 = async () => ((await sw13.locator('.shell-user .user-name').textContent()) || '').trim();
+  ok('кассир вошёл плиткой по PIN, суммы скрыты, настроек владельца нет', (await who13()) === cashName && (await amounts(sw13)) === 'hidden'
+    && (await sw13.goto(`${BASE}/settings/activity`))?.status() === 403);
+
+  const switchUser = async () => {
+    await sw13.click('.shell-user > summary');
+    await Promise.all([sw13.waitForURL(/\/login$/), sw13.click('.shell-user .switch-user')]);
+  };
+  const qty13 = () => sw13.locator('#cartBody .qtyInput').evaluateAll((els) => els.map((e) => Number(e.value)));
+  const restored13 = () => sw13.locator('#draftNote').waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false);
+  await sw13.goto(`${BASE}/sales/create`);
+  const pick13 = sql("SELECT p.barcode FROM products p LEFT JOIN product_stock s ON s.product_id = p.id WHERE p.is_active = 1 AND p.barcode <> '' AND p.qty_in_stock - COALESCE(s.qty, 0) >= 3 ORDER BY p.id LIMIT 2").split(/\s+/);
+  for (let i = 0; i < pick13.length; i++) {
+    await sw13.fill('#productSearch', pick13[i]);
+    await sw13.press('#productSearch', 'Enter');
+    await sw13.locator('#cartBody .qtyInput').nth(i).waitFor({ timeout: 5000 });
+  }
+  await sw13.locator('.qtyStep[data-d="1"]').first().click();
+  const before13 = await qty13();
+  const total13 = await sw13.locator('#totalPreview').textContent();
+  ok('корзина кассира: 2 товара, 3 штуки', JSON.stringify(before13) === '[2,1]', JSON.stringify(before13));
+  await switchUser();
+  ok('«Сменить пользователя» → тот же экран входа, сеанс закрыт', (await sw13.locator('.login-role').count()) === 2
+    && (await sw13.request.get(`${BASE}/sales/create`, { maxRedirects: 0 })).status() === 302);
+  await sw13.click('.login-role[href="/login?as=owner"]');
+  await sw13.fill('#username', LOGIN);
+  await sw13.fill('#password', PASS);
+  await Promise.all([sw13.waitForURL(/\/dashboard/), sw13.click('form[action="/login"] button[type=submit]')]);
+  ok('смена на владельца: главная скрыта', (await who13()) !== cashName && (await amounts(sw13)) === 'hidden');
+  await sw13.goto(`${BASE}/sales/create`);
+  await sw13.waitForTimeout(700);
+  ok('владельцу корзина кассира не показывается', (await qty13()).length === 0 && !(await sw13.locator('#draftNote').isVisible()));
+  await switchUser();
+  await pinLogin();
+  await sw13.goto(`${BASE}/sales/create`);
+  ok('кассиру корзина вернулась: те же товары, количество и сумма', (await restored13()) && JSON.stringify(await qty13()) === JSON.stringify(before13)
+    && (await sw13.locator('#totalPreview').textContent()) === total13, JSON.stringify(await qty13()));
+  // Сервер отказал (пустая корзина в запросе) — на этой же странице корзина возвращается.
+  await sw13.evaluate(() => document.getElementById('saleForm').addEventListener('formdata', (e) => e.formData.set('cart_json', '[]')));
+  await Promise.all([sw13.waitForNavigation(), sw13.click('#saleSubmit')]);
+  ok('сервер отказал в продаже — корзина на месте', (await sw13.locator('.alert-danger').count()) === 1 && (await restored13())
+    && JSON.stringify(await qty13()) === JSON.stringify(before13));
+  // Без нового входа корзина не возвращается: ни после обновления страницы, ни после ухода на другую.
+  const draft13 = () => sw13.evaluate((k) => sessionStorage.getItem(k), `qarz.cart.${cashId}`);
+  const empty13 = async () => {
+    await sw13.goto(`${BASE}/sales/create`);
+    await sw13.waitForTimeout(700);
+    return (await qty13()).length === 0 && !(await sw13.locator('#draftNote').isVisible()) && (await draft13()) === null;
+  };
+  const add13 = async () => {
+    await sw13.fill('#productSearch', pick13[0]);
+    await sw13.press('#productSearch', 'Enter');
+    await sw13.locator('#cartBody .qtyInput').first().waitFor({ timeout: 5000 });
+  };
+  await sw13.reload();
+  await sw13.waitForTimeout(700);
+  ok('обновили страницу — корзина пустая', (await empty13()));
+  await add13();
+  await sw13.goto(`${BASE}/clients`);
+  ok('обычный уход со страницы корзину не возвращает', (await draft13()) !== null && (await empty13()));
+  // Сеанс закончился (выход в соседней вкладке), а кассир нажал «Оформить»: продажи нет — корзина вернётся после входа.
+  await add13();
+  const sales13 = sql('SELECT COUNT(*) FROM sales');
+  const csrf13 = await sw13.locator('input[name=_csrf]').first().getAttribute('value');
+  await sw13.request.post(`${BASE}/logout`, { form: { _csrf: csrf13 } });
+  await Promise.all([sw13.waitForURL(/\/login/), sw13.click('#saleSubmit')]);
+  await pinLogin();
+  await sw13.goto(`${BASE}/sales/create`);
+  ok('«Оформить» после конца сеанса: продажи нет, после входа корзина на месте', (await restored13())
+    && JSON.stringify(await qty13()) === '[1]' && sql('SELECT COUNT(*) FROM sales') === sales13);
+  // Отправленная корзина без отказа считается проданной — не появляется даже после нового входа.
+  await sw13.evaluate((k) => { const d = JSON.parse(sessionStorage.getItem(k)); d.sent = true; sessionStorage.setItem(k, JSON.stringify(d)); }, `qarz.cart.${cashId}`);
+  await switchUser();
+  await pinLogin();
+  ok('отправленная корзина второй раз не возвращается', (await draft13()) !== null && (await empty13()));
+  await add13();
+  await switchUser();
+  await pinLogin();
+  await sw13.goto(`${BASE}/sales/create`);
+  const back13 = await restored13();
+  await sw13.click('#draftClear');
+  ok('«Очистить корзину» — пусто, запись стёрта', back13 && (await qty13()).length === 0 && (await draft13()) === null);
+  await switchUser();
+  await pinLogin();
+  ok('очищенная корзина не возвращается и после нового входа', (await empty13()));
+  await sw13.click('.shell-user > summary');
+  await Promise.all([sw13.waitForURL(/\/login$/), sw13.click('.shell-user .logout-link')]);
+  ok('кассир вышел → экран входа', (await sw13.locator('.login-role').count()) === 2);
+  const spoofed = await (await sw13.request.get(`${BASE}/login?as=staff`, { headers: { 'X-Forwarded-For': '127.0.0.1' } })).text();
+  ok('через посредника имён нет — только логин и пароль', !spoofed.includes('login-person') && !spoofed.includes(cashName) && spoofed.includes('id="username"'));
+  await sw13.setViewportSize({ width: 375, height: 812 });
+  const fits13 = [];
+  for (const q of ['', '?as=owner', '?as=staff', `?as=staff&u=${cashId}`, '?as=staff&u=other']) {
+    await sw13.goto(`${BASE}/login${q}`);
+    const bad = await sw13.evaluate(() => (document.documentElement.scrollWidth > window.innerWidth ? ['вбок'] : [])
+      .concat([...document.querySelectorAll('.login-panel a, .login-panel button, .login-panel input:not([type=hidden])')].filter((e) => e.getBoundingClientRect().height < 40).map((e) => e.outerHTML.slice(0, 60))));
+    if (bad.length) { fits13.push(`${q}: ${bad.join(', ')}`); }
+  }
+  ok('экраны входа на 375 px: без прокрутки вбок, всё нажимается пальцем', fits13.length === 0, fits13.join(' | '));
+  await swCtx.close();
+  await page.goto(`${BASE}/settings?tab=staff&user=${cashId}`);
+  page.once('dialog', (d) => d.accept());
+  await Promise.all([page.waitForNavigation(), page.click('.staff-pin__row form:has(input[name=remove]) button')]);
+  ok('владелец убрал PIN', sql(`SELECT pin_hash IS NULL FROM users WHERE id = ${cashId}`) === '1' && await page.locator('.alert-success').isVisible());
 
   console.log('== Телефон (375 px): нижняя панель, «Ещё», выход');
   await page.setViewportSize({ width: 375, height: 812 });
@@ -1006,6 +1157,11 @@ try {
       sql(`DELETE FROM activity_log WHERE id > ${pr712.log} AND entity_type = 'settings'`);
       sql('ALTER TABLE activity_log AUTO_INCREMENT = 1');
       ok('уборка 7.12: бумага по умолчанию как до прогона', sql("SELECT COUNT(*) FROM app_settings WHERE setting_key LIKE 'paper\\_%'") === String(pr712.keep.length));
+    }
+    if (pinCashier) {
+      sql(`UPDATE users SET pin_hash = NULL, pin_failed = 0, pin_locked_until = NULL WHERE id = ${Number(pinCashier)}`);
+      sql(`DELETE FROM activity_log WHERE id > ${logFrom} AND action IN ('pin_set', 'pin_removed', 'pin_locked')`);
+      ok('уборка 7.13: тестового PIN нет', sql('SELECT COUNT(*) FROM users WHERE pin_hash IS NOT NULL OR pin_failed > 0') === '0');
     }
     if (logFrom !== null) {
       sql(`DELETE FROM user_permissions WHERE user_id = (SELECT id FROM users WHERE username = '${CASH_LOGIN}')`);

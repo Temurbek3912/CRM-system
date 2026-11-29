@@ -96,6 +96,10 @@ class SaleController
 
     public function store(): void
     {
+        // Отказ ещё до продажи (тайм-аут, вошёл другой, забрали право): корзина вернётся её хозяину (этап 7.13).
+        if (!Auth::check() || !Auth::can('sales.create') || !Csrf::verify(is_string($_POST['_csrf'] ?? null) ? $_POST['_csrf'] : null)) {
+            FormOnce::refuse();
+        }
         Auth::requirePermission('sales.create');
         Csrf::requireValid();
         // Та же форма второй раз (обрыв сети, двойной Enter до загрузки скрипта) — второй чек не создаём.

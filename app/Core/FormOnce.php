@@ -21,6 +21,7 @@ namespace App\Core;
 final class FormOnce
 {
     private const SESSION_KEY = 'form_once';
+    private const REFUSED_KEY = 'form_refused';
     private const KEEP = 50;
 
     public static function field(): string
@@ -53,6 +54,8 @@ final class FormOnce
         unset($list[$token]);
         $list[$token] = ['sig' => self::signature(), 'to' => $location];
         $_SESSION[self::SESSION_KEY] = array_slice($list, -self::KEEP, null, true);
+        // Сначала отказали, а потом та же форма прошла — это уже не отказ.
+        $_SESSION[self::REFUSED_KEY] = array_values(array_diff(self::refused(), [$token]));
     }
 
     /**
@@ -68,6 +71,26 @@ final class FormOnce
         $_SESSION['flash_success'] = I18n::t('flash.already_done');
         header('Location: ' . $to);
         exit;
+    }
+
+    /**
+     * Форма отправлена, но до дела не дошло: сеанс закончился, вошёл другой, нет права, устарел токен (этап 7.13).
+     * По этому ключу «Продать» вернёт корзину её хозяину. Проведённая форма (повтор) отказом не считается.
+     * Ключи случайные, ничего о человеке не говорят — поэтому переживают смену пользователя (Auth::clearSession).
+     */
+    public static function refuse(): void
+    {
+        $token = self::token();
+        if ($token === null || isset($_SESSION[self::SESSION_KEY][$token])) {
+            return;
+        }
+        $_SESSION[self::REFUSED_KEY] = array_slice(array_values(array_unique([...self::refused(), $token])), -10);
+    }
+
+    /** @return string[] ключи форм, в которых отказано (не больше 10 последних) */
+    public static function refused(): array
+    {
+        return is_array($_SESSION[self::REFUSED_KEY] ?? null) ? $_SESSION[self::REFUSED_KEY] : [];
     }
 
     private static function token(): ?string

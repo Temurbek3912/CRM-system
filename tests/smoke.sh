@@ -1049,6 +1049,104 @@ for kv in $PAPER_KEEP; do qsql0 "INSERT INTO app_settings (setting_key, setting_
 qsql0 "DELETE FROM activity_log WHERE id > $LOG712"; qsql0 "ALTER TABLE activity_log AUTO_INCREMENT = 1"
 grep -q 'data-print-default="auto"' <<<"$(curl -s -b "$JAR" "$BASE/sales/$PS/receipt")" || [ -n "$PAPER_KEEP" ] && ok "уборка 7.12: настройки бумаги и наклейки возвращены" || bad "после 7.12 осталась бумага"
 
+echo "== Этап 7.13: вход «Владелец / Сотрудник», PIN, «этот компьютер»"
+LOG713="$(qsql0 "SELECT COALESCE(MAX(id),0) FROM activity_log")"
+P_ID="$(qsql0 "SELECT id FROM users WHERE username='$CASH_LOGIN'")"
+P_NAME="$(qsql0 "SELECT full_name FROM users WHERE id=$P_ID")"
+O_ID="$(qsql0 "SELECT id FROM users WHERE username='$USER_LOGIN'")"
+PIN_KEEP="$(qsql0 "SELECT COUNT(*) FROM users WHERE pin_hash IS NOT NULL")"
+[ "$PIN_KEEP" = "0" ] && ok "до проверки PIN ни у кого нет" || bad "в базе уже есть PIN ($PIN_KEEP) — проверка их сотрёт у $CASH_LOGIN"
+page="$(curl -s "$BASE/login")"
+[ "$(grep -o 'class="login-role ' <<<"$page" | wc -l)" = "2" ] && ! grep -q 'type="password"' <<<"$page" && ! grep -q "$P_NAME" <<<"$page" \
+  && ok "шаг 1: две плитки, без имён и пароля" || bad "шаг 1 входа не тот"
+[ "$(grep -o 'aria-pressed="true" lang="ru"' <<<"$page" | wc -l)" = "1" ] && grep -q 'action="/lang/uz"' <<<"$page" && ok "язык RU / UZ на входе" || bad "нет кнопок языка на входе"
+page="$(curl -s "$BASE/login?as=staff")"
+grep -q "$P_NAME" <<<"$page" && grep -q 'u=other' <<<"$page" && ! grep -q "\"$CASH_LOGIN\"" <<<"$page" && ! grep -qi "$USER_LOGIN" <<<"$page" \
+  && ok "«Сотрудник»: имена есть, логинов и владельца нет" || bad "плитки сотрудников не те"
+curl -s "$BASE/login?as=staff&u=$P_ID" | grep -q 'name="password"' && ok "без PIN у сотрудника поле пароля" || bad "нет поля пароля у сотрудника"
+hdr_bad=""
+for h in "X-Forwarded-For: 127.0.0.1" "X-Real-IP: 127.0.0.1" "Forwarded: for=127.0.0.1" "Host: 192.168.1.10:8080" "Host: evil.example"; do
+  page="$(curl -s -H "$h" "$BASE/login?as=staff&u=$P_ID")"
+  { grep -q "$P_NAME" <<<"$page" || grep -q 'login-person\|login-role' <<<"$page" || ! grep -q 'id="username"' <<<"$page"; } && hdr_bad="$hdr_bad [$h]"
+done
+[ -z "$hdr_bad" ] && ok "с чужим Host и заголовком посредника — только логин и пароль, имён нет" || bad "имена видны:$hdr_bad"
+
+# PIN задаёт только владелец.
+set_pin() {  # банка, номер сотрудника, поля…
+  local jar="$1" id="$2" tok; shift 2
+  tok="$(curl -s -b "$jar" -c "$jar" "$BASE/sales/create" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')"
+  curl -s -o /dev/null -w '%{http_code}' -b "$jar" -c "$jar" --data-urlencode "_csrf=$tok" "$@" "$BASE/settings/users/$id/pin"
+}
+has_pin() { qsql0 "SELECT COUNT(*) FROM users WHERE id=$1 AND pin_hash IS NOT NULL"; }
+set_pin "$JAR" "$P_ID" --data-urlencode "pin=1234" >/dev/null
+set_pin "$JAR" "$P_ID" --data-urlencode "pin=25a0" >/dev/null
+[ "$(has_pin "$P_ID")" = "0" ] && ok "простой PIN и PIN с буквой не приняты" || bad "принят плохой PIN"
+set_pin "$JAR" "$O_ID" --data-urlencode "pin=2580" >/dev/null
+[ "$(has_pin "$O_ID")" = "0" ] && ok "владельцу PIN не задаётся" || bad "владельцу задан PIN"
+curl -s -o /dev/null -b "$JAR" --data-urlencode "pin=2580" "$BASE/settings/users/$P_ID/pin"
+[ "$(has_pin "$P_ID")" = "0" ] && ok "без CSRF PIN не задаётся" || bad "PIN задан без CSRF"
+CJAR="$(mktemp)"
+CTOKEN="$(curl -s -b "$CJAR" -c "$CJAR" "$BASE/login" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')"
+# Выбрал «Владелец», а логин кассира: прав это не прибавляет.
+loc="$(curl -s -o /dev/null -w '%{redirect_url}' -b "$CJAR" -c "$CJAR" --data-urlencode "_csrf=$CTOKEN" --data-urlencode "as=owner" --data-urlencode "username=$CASH_LOGIN" --data-urlencode "password=$CASH_PASS" "$BASE/login")"
+code="$(curl -s -o /dev/null -w '%{http_code}' -b "$CJAR" "$BASE/settings/activity")"
+case "$loc" in *dashboard*) [ "$code" = "403" ] && ok "выбор «Владелец» с логином кассира прав не даёт (журнал 403)" || bad "кассир через «Владелец» видит журнал: $code";; *) bad "вход кассира через «Владелец»: $loc";; esac
+code="$(set_pin "$CJAR" "$P_ID" --data-urlencode "pin=2580")"
+[ "$code" = "403" ] && [ "$(has_pin "$P_ID")" = "0" ] && ok "кассир POST /settings/users/N/pin → 403" || bad "кассир задал себе PIN: $code"
+rm -f "$CJAR"
+code="$(set_pin "$JAR" "$P_ID" --data-urlencode "pin=2580")"
+[ "$code" = "302" ] && [ "$(qsql0 "SELECT LEFT(pin_hash,4) FROM users WHERE id=$P_ID")" = '$2y$' ] && ok "владелец задал PIN — в базе bcrypt-хеш" || bad "PIN не сохранён: $code"
+page="$(curl -s "$BASE/login?as=staff&u=$P_ID")"
+grep -q 'name="pin"' <<<"$page" && ! grep -q 'name="password"' <<<"$page" && curl -s "$BASE/login?as=staff&u=$P_ID&by=password" | grep -q 'name="password"' \
+  && ok "у сотрудника с PIN — поле PIN, «по паролю» — поле пароля" || bad "поле PIN на входе не то"
+
+try_login() {  # [-H заголовок] поля… → куда перенаправили
+  local jar tok; jar="$(mktemp)"
+  tok="$(curl -s -b "$jar" -c "$jar" "$BASE/login" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')"
+  curl -s -o /dev/null -w '%{redirect_url}' -b "$jar" -c "$jar" --data-urlencode "_csrf=$tok" --data-urlencode "as=staff" "$@" "$BASE/login"
+  rm -f "$jar"
+}
+case "$(try_login --data-urlencode "user_id=$P_ID" --data-urlencode "pin=2580")" in */dashboard) ok "вход плиткой по PIN";; *) bad "PIN не пустил";; esac
+case "$(try_login --data-urlencode "user_id=$P_ID" --data-urlencode "password=$CASH_PASS")" in */dashboard) ok "вход плиткой по паролю";; *) bad "пароль с плитки не пустил";; esac
+case "$(try_login -H "X-Forwarded-For: 127.0.0.1" --data-urlencode "user_id=$P_ID" --data-urlencode "pin=2580")" in */login) ok "PIN через посредника не действует";; *) bad "PIN через посредника пустил";; esac
+case "$(try_login -H "X-Forwarded-For: 127.0.0.1" --data-urlencode "user_id=$P_ID" --data-urlencode "password=$CASH_PASS")" in */login) ok "номер сотрудника по сети не принимается даже с верным паролем";; *) bad "номер сотрудника принят по сети";; esac
+case "$(try_login --data-urlencode "user_id=$O_ID" --data-urlencode "password=$USER_PASS")" in */login) ok "владелец номером не входит — только логином";; *) bad "владелец вошёл номером";; esac
+[ "$(qsql0 "SELECT pin_failed + failed_logins FROM users WHERE id=$P_ID")" = "0" ] && ok "отказы по сети попыток не тратят" || bad "счётчики ошибок выросли"
+
+# Настоящий запрос не с этого компьютера: соседний контейнер сети Docker (как телефон в сети), Host подделан.
+lan="$(docker compose exec -T bot php <<'PHP' 2>/dev/null | tr -d '\r'
+<?php
+$go = function (string $path, ?array $post, string $cookie): array {
+    $ctx = stream_context_create(['http' => ['ignore_errors' => true, 'follow_location' => 0, 'method' => $post === null ? 'GET' : 'POST',
+        'header' => "Host: localhost\r\nCookie: $cookie\r\nContent-Type: application/x-www-form-urlencoded\r\n", 'content' => http_build_query($post ?? [])]]);
+    $body = (string) file_get_contents('http://app:8000' . $path, false, $ctx);
+    return [$body, implode("\n", $http_response_header)];
+};
+[$body, $head] = $go('/login?as=staff&u=3', null, '');
+preg_match('/Set-Cookie: ([^;]+)/', $head, $c);
+preg_match('/name="_csrf" value="([^"]+)"/', $body, $t);
+[, $head2] = $go('/login', ['_csrf' => $t[1] ?? '', 'as' => 'staff', 'user_id' => '3', 'pin' => '2580'], $c[1] ?? '');
+preg_match('/Location: (\S+)/', $head2, $l);
+echo (preg_match('/login-person|login-role|user_id/', $body) ? 'names' : 'clean'), ' ', substr_count($body, 'id="username"'), ' ', $l[1] ?? '-';
+PHP
+)"
+[ "$lan" = "clean 1 /login" ] && ok "с другого адреса сети (Host: localhost): имён нет, верный PIN не пускает" || bad "запрос из сети: «$lan»"
+
+for i in 1 2 3 4; do try_login --data-urlencode "user_id=$P_ID" --data-urlencode "pin=9999" >/dev/null; done
+case "$(try_login --data-urlencode "user_id=$P_ID" --data-urlencode "pin=9999")" in */login\?as=staff\&u="$P_ID") ok "неверный PIN — обратно к тому же сотруднику";; *) bad "после неверного PIN не тот адрес";; esac
+case "$(try_login --data-urlencode "user_id=$P_ID" --data-urlencode "pin=2580")" in */dashboard) bad "после 5 ошибок верный PIN пустил";; *) ok "5 ошибок — верный PIN не пускает (каждый раз новый сеанс)";; esac
+[ "$(qsql0 "SELECT COUNT(*) FROM activity_log WHERE id > $LOG713 AND action='pin_locked' AND user_id=$P_ID")" = "1" ] && ok "блокировка PIN — в журнале" || bad "нет записи о блокировке PIN"
+case "$(try_login --data-urlencode "user_id=$P_ID" --data-urlencode "password=$CASH_PASS")" in */dashboard) ok "паролем во время паузы войти можно";; *) bad "пароль во время паузы PIN не пустил";; esac
+curl -s -b "$JAR" "$BASE/settings?tab=staff&user=$P_ID" | grep -q 'name="remove" value="1"' && ok "в настройках: «Убрать PIN»" || bad "нет «Убрать PIN»"
+set_pin "$JAR" "$P_ID" --data-urlencode "remove=1" >/dev/null
+[ "$(has_pin "$P_ID")" = "0" ] && ok "владелец убрал PIN" || bad "PIN не убран"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/products/search?ids=1")" = "302" ] && [ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/clients/search?id=1")" = "302" ] \
+  && ok "без входа товары и клиент по номеру закрыты" || bad "поиск по номеру открыт без входа"
+curl -s -b "$JAR" "$BASE/products/search?ids=1,2" | grep -q '"qty_in_stock"' && ok "товары корзины по номерам отдаются" || bad "products/search?ids не отвечает"
+qsql0 "UPDATE users SET pin_hash=NULL, pin_failed=0, pin_locked_until=NULL WHERE id=$P_ID"
+qsql0 "DELETE FROM activity_log WHERE id > $LOG713 AND action IN ('login','pin_set','pin_removed','pin_locked')"; qsql0 "ALTER TABLE activity_log AUTO_INCREMENT = 1"
+[ "$(qsql0 "SELECT COUNT(*) FROM users WHERE pin_hash IS NOT NULL OR pin_failed > 0")" = "$PIN_KEEP" ] && ok "уборка 7.13: тестового PIN нет" || bad "после 7.13 остался PIN"
+
 echo "== Уборка: тестовая продажа и смена не остаются в базе"
 # Иначе каждый прогон оставлял в демо-базе чек, возврат и закрытую смену (этап 5.6). QARZ_SMOKE_KEEP=1 — оставить.
 if [ "${QARZ_SMOKE_KEEP:-0}" = "1" ]; then

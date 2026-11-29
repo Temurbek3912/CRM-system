@@ -231,7 +231,7 @@
             if (existing.quantity < existing.stock) existing.quantity++;
             lastTouchedIdx = cart.indexOf(existing);
         } else {
-            cart.push({ product_id: id, model: p.model, photo: p.photo || '', quantity: 1, unit_price: Number(p.sale_price),
+            cart.push({ product_id: id, model: p.model, photo: p.photo || '', quantity: 1, unit_price: Number(p.sale_price), card_price: Number(p.sale_price),
                 stock: Number(p.qty_in_stock), payment_method: payMode === 'credit' ? 'installment' : 'cash' });
             lastTouchedIdx = cart.length - 1;
         }
@@ -323,6 +323,7 @@
     function effectiveMethod() { return payMode === 'card' ? 'card' : (payMode === 'credit' ? nowMethod : 'cash'); }
 
     function update() {
+        saveDraft();
         var t = totals();
         var down = t.credit > 0 ? Math.min(parseMoney(downInput.value), t.credit) : 0;
         nowAmount = t.cash + down;
@@ -661,6 +662,104 @@
         });
     }
 
+    // ---------- Незаконченная корзина (этап 7.13) ----------
+    // Сменили пользователя, вышли или сеанс закончился — корзина ждёт в sessionStorage этой вкладки и возвращается
+    // только тому же сотруднику (ключ — его номер) и только после нового входа (mark — метка входа, у нового она
+    // другая). Просто ушли со страницы или обновили её — корзина пустая, как и раньше: иначе товары прошлого
+    // покупателя попали бы в чек следующего. Хранятся номера и количество; имя, долг, цены и остатки берутся с сервера
+    // заново. Отправленная форма (sent) считается проданной: корзина вернётся, только если сервер отказал — на этой
+    // же странице (saleFailed) или ещё до продажи (once — ключ формы), иначе товар можно было бы продать дважды.
+    var DRAFT_KEY = 'qarz.cart.' + D.userId;
+    var DRAFT_HOURS = 12;
+    var draftReady = false;   // пока корзина не восстановлена, прежнюю запись не трогаем
+
+    function readDraft() {
+        try {
+            var d = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null');
+            var fresh = d && d.user === D.userId && Array.isArray(d.items) && Date.now() - d.at < DRAFT_HOURS * 3600000;
+            if (!fresh) { return null; }
+            var back = D.saleFailed || (d.sent ? D.refused.indexOf(d.once) >= 0 : d.mark !== D.loginMark);
+            return back ? d : null;
+        } catch (e) { return null; }
+    }
+    function dropDraft() { try { sessionStorage.removeItem(DRAFT_KEY); } catch (e) { /* хранилище закрыто — и не было */ } }
+    function saveDraft(sent) {
+        if (!draftReady) { return; }
+        if (!cart.length) { dropDraft(); return; }
+        try {
+            sessionStorage.setItem(DRAFT_KEY, JSON.stringify({
+                user: D.userId, mark: D.loginMark, at: Date.now(), sent: sent === true,
+                once: form.querySelector('input[name=_once]').value, client: selectedClient ? Number(selectedClient.id) : 0,
+                pay: payMode, now: nowMethod, months: monthsInput.value, down: downInput.value,
+                items: cart.map(function (i) { return { id: i.product_id, n: i.quantity, price: i.unit_price, card: i.card_price, pay: i.payment_method }; })
+            }));
+        } catch (e) { /* хранилище закрыто или полно — корзина просто не запомнится */ }
+    }
+    function getJson(url) {
+        return fetch(url).then(function (r) { if (!r.ok) { throw new Error('http ' + r.status); } return r.json(); });
+    }
+    function showDraftNote(changed) {
+        document.getElementById('draftNoteText').textContent = tpl(MSG.draftBack, { n: totals().pieces }) + (changed ? ' ' + MSG.draftChanged : '');
+        var note = document.getElementById('draftNote');
+        note.classList.toggle('ui-chip--ok', !changed);
+        note.classList.toggle('ui-chip--warn', changed);
+        note.hidden = false;
+    }
+    function restoreDraft() {
+        var d = readDraft();
+        if (!d || !d.items.length) { dropDraft(); draftReady = true; return; }
+        var client = d.client && !D.initialClient
+            ? getJson('/clients/search?id=' + encodeURIComponent(d.client)).catch(function () { return []; }) : Promise.resolve([]);
+        Promise.all([getJson('/products/search?ids=' + d.items.map(function (i) { return Number(i.id) || 0; }).join(',')), client]).then(function (res) {
+            var changed = false;
+            var restored = 0;
+            d.items.forEach(function (i) {
+                if (cart.some(function (c) { return c.product_id === Number(i.id); })) { return; }   // уже успели добавить заново
+                var p = res[0].find(function (x) { return Number(x.id) === Number(i.id); });
+                var stock = p ? Number(p.qty_in_stock) : 0;
+                var n = Math.min(Math.max(1, Number(i.n) || 1), stock);
+                if (n < Number(i.n)) { changed = true; }
+                if (n < 1) { return; }
+                // Цена — из карточки товара на сейчас; своя цена остаётся, только если её можно менять и карточка прежняя.
+                var card = Number(p.sale_price);
+                var own = CAN_CHANGE_PRICE && Number(i.card) === card && Number(i.price) >= 0;
+                cart.push({ product_id: Number(p.id), model: p.model, photo: p.photo || '', quantity: n, unit_price: own ? Number(i.price) : card,
+                    card_price: card, stock: stock, payment_method: i.pay === 'installment' ? 'installment' : 'cash' });
+                restored++;
+            });
+            if (restored) {
+                payMode = ['cash', 'card', 'credit'].indexOf(d.pay) >= 0 ? d.pay : 'cash';
+                nowMethod = d.now === 'card' ? 'card' : 'cash';
+                if (payMode !== 'credit') { cart.forEach(function (c) { c.payment_method = 'cash'; }); }
+                pressGroup('.sell-pay3 [data-pay]', 'data-pay', payMode);
+                pressGroup('.sell-seg2 [data-now]', 'data-now', nowMethod);
+                if (Number(d.months) > 0) {
+                    monthsInput.value = String(Number(d.months));
+                    pressGroup('.sell-terms [data-months]', 'data-months', monthsInput.value);
+                }
+                downInput.value = String(d.down || '');
+                if (!selectedClient && res[1][0]) { selectClient(res[1][0]); }
+            }
+            draftReady = true;
+            if (restored && !productSearch.value) {   // список товаров, открытый при входе на экран, закрывал бы корзину
+                searchGen++;
+                productResults.style.display = 'none';
+            }
+            renderCart();
+            if (restored || changed) { showDraftNote(changed); }
+        }).catch(function () {   // сервер не ответил — запись остаётся, пока корзину не изменят
+            draftReady = true;
+            showSearchNote(MSG.searchFailed);
+        });
+    }
+    document.getElementById('draftClear').addEventListener('click', function () {
+        cart.length = 0;
+        document.getElementById('draftNote').hidden = true;
+        selectClient(null);
+        setPayMode('cash');
+        focusSearchQuietly();
+    });
+
     // ---------- Отправка формы ----------
     form.addEventListener('submit', function (e) {
         if (!cart.length) {
@@ -678,6 +777,7 @@
         document.getElementById('cartJsonInput').value = JSON.stringify(cart.map(function (i) {
             return { product_id: i.product_id, quantity: i.quantity, unit_price: i.unit_price, payment_method: i.payment_method };
         }));
+        saveDraft(true);
     });
 
     document.addEventListener('click', function (e) {
@@ -700,4 +800,5 @@
     // Клиент из адреса (/sales/create?client=ID — «Новая продажа» в карточке клиента).
     if (D.initialClient) { selectedClient = D.initialClient; document.getElementById('clientIdInput').value = D.initialClient.id; }
     renderCart();
+    restoreDraft();
 })();

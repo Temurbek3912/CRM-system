@@ -92,6 +92,7 @@ if (!isset($sections[$tab])) {
 <?php if ($tab === 'staff'): ?>
 <div class="set-pane">
     <?php require __DIR__ . '/_staff_permissions.php'; ?>
+    <?php require __DIR__ . '/_staff_pin.php'; ?>
     <div class="ui-card set-card">
         <h2 class="set-h"><?= t('staff.all_list') ?></h2>
         <div class="table-scroll">

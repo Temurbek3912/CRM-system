@@ -45,14 +45,8 @@ class Auth
         if (self::isSecureRequest()) {
             return false;
         }
-        $host = strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
-        if ($host === '') {
-            return false; // командная строка, тесты
-        }
-        // Убрать порт: «localhost:8080», «[::1]:8080».
-        $name = preg_match('/^\[([^\]]+)\]/', $host, $m) ? $m[1] : preg_replace('/:\d+$/', '', $host);
-        return !($name === 'localhost' || str_ends_with($name, '.localhost') || $name === '::1'
-            || preg_match('/^127\.\d+\.\d+\.\d+$/', $name));
+        $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
+        return $host !== '' && !LocalAccess::isLocalHost($host);   // пусто — командная строка, тесты
     }
 
     public static function start(): void
@@ -87,8 +81,7 @@ class Auth
         $last = isset($_SESSION['last_activity']) ? (int) $_SESSION['last_activity'] : null;
         if (self::isIdleExpired($last, time(), self::idleTimeoutSeconds())) {
             $userId = (int) $_SESSION['user_id'];
-            $_SESSION = [];
-            session_regenerate_id(true);
+            self::clearSession();
             $_SESSION['login_error'] = I18n::t('auth.session_expired', ['minutes' => intdiv(self::idleTimeoutSeconds(), 60)]);
             Activity::logAs($userId, 'logout_timeout', 'user', $userId);
             return;
@@ -125,8 +118,7 @@ class Auth
 
         if (!$user || (int) $user['is_active'] !== 1 || !hash_equals((string) $_SESSION['pw_sig'], $sig)) {
             $userId = (int) $_SESSION['user_id'];
-            $_SESSION = [];
-            session_regenerate_id(true);
+            self::clearSession();
             $_SESSION['login_error'] = I18n::t($user && (int) $user['is_active'] !== 1 ? 'auth.account_disabled' : 'auth.session_revoked');
             if ($user) {
                 Activity::logAs($userId, 'logout_revoked', 'user', $userId);
@@ -202,11 +194,89 @@ class Auth
             return [false, I18n::t('auth.bad_credentials')];
         }
 
-        // Успешный вход — сброс счётчика неудачных попыток.
-        $reset = $db->prepare('UPDATE users SET failed_logins = 0, locked_until = NULL, last_login_at = NOW() WHERE id = :id');
+        // Успешный вход — сброс счётчиков неудачных попыток (и пароля, и PIN: пароль подтвердил, кто это).
+        $reset = $db->prepare('UPDATE users SET failed_logins = 0, locked_until = NULL, pin_failed = 0, pin_locked_until = NULL,
+                                      last_login_at = NOW() WHERE id = :id');
         $reset->execute(['id' => $user['id']]);
 
-        session_regenerate_id(true);
+        // Пароль «по умолчанию» (он написан в документации) — до смены показываем заметное напоминание.
+        self::openSession($user, in_array($password, ['543210', 'demo1234', '123456'], true));
+        return [true, null];
+    }
+
+    /**
+     * Вход по PIN (этап 7.13, правила — в StaffLogin): только на этом компьютере, только активный сотрудник с PIN и
+     * никогда владелец. Строка сотрудника блокируется на время проверки: одновременные запросы не дают лишних попыток.
+     * Блокировка учётной записи (подбор пароля) действует и здесь; сам вход по PIN счётчик ошибок пароля не сбрасывает.
+     */
+    public static function attemptPin(int $userId, string $pin): array
+    {
+        if (!LocalAccess::isThisComputer()) {
+            return [false, I18n::t('auth.local_only')];
+        }
+        $db = Database::connection();
+        $db->beginTransaction();
+        try {
+            $stmt = $db->prepare('SELECT * FROM users WHERE id = :id FOR UPDATE');
+            $stmt->execute(['id' => $userId]);
+            $user = $stmt->fetch();
+            $error = self::checkPin($db, $user ?: null, $pin);
+            $db->commit();
+        } catch (\Throwable $e) {
+            $db->rollBack();
+            throw $e;
+        }
+        if ($error !== null) {
+            return [false, $error];
+        }
+        self::openSession($user, false, 'pin');
+        return [true, null];
+    }
+
+    /** @return string|null текст ошибки; null — PIN верный (счётчик уже обнулён) */
+    private static function checkPin(\PDO $db, ?array $user, string $pin): ?string
+    {
+        if (!$user || (int) $user['is_active'] !== 1 || $user['role'] === 'owner' || empty($user['pin_hash'])) {
+            return I18n::t('auth.pin_unavailable');
+        }
+        $left = static fn (?string $until): int => $until ? (int) ceil((strtotime($until) - time()) / 60) : 0;
+        if ($left($user['locked_until']) > 0) {
+            return I18n::t('auth.too_many_attempts', ['minutes' => $left($user['locked_until'])]);
+        }
+        $failed = (int) $user['pin_failed'];
+        if ($failed >= StaffLogin::PIN_TRIES_TOTAL) {
+            return I18n::t('auth.pin_closed');
+        }
+        if ($left($user['pin_locked_until']) > 0) {
+            return I18n::t('auth.pin_locked', ['minutes' => $left($user['pin_locked_until'])]);
+        }
+        if (password_verify($pin, (string) $user['pin_hash'])) {
+            $db->prepare('UPDATE users SET pin_failed = 0, pin_locked_until = NULL, last_login_at = NOW() WHERE id = :id')
+               ->execute(['id' => $user['id']]);
+            return null;
+        }
+
+        $failed++;
+        $lock = $failed % StaffLogin::PIN_TRIES === 0;
+        $db->prepare('UPDATE users SET pin_failed = :f, pin_locked_until = ' . ($lock ? 'DATE_ADD(NOW(), INTERVAL ' . StaffLogin::PIN_LOCK_MINUTES . ' MINUTE)' : 'NULL') . ' WHERE id = :id')
+           ->execute(['f' => $failed, 'id' => $user['id']]);
+        if (!$lock) {
+            return I18n::t('auth.bad_pin');
+        }
+        Activity::logAs((int) $user['id'], 'pin_locked', 'user', (int) $user['id'], 'errors=' . $failed);
+        return $failed >= StaffLogin::PIN_TRIES_TOTAL
+            ? I18n::t('auth.pin_closed')
+            : I18n::t('auth.pin_locked', ['minutes' => StaffLogin::PIN_LOCK_MINUTES]);
+    }
+
+    /** Новый сеанс после верного пароля или PIN. Роль и права — только из базы: что выбрано на экране входа, не важно. */
+    private static function openSession(array $user, bool $weakPassword, ?string $how = null): void
+    {
+        if (self::check() && (int) $_SESSION['user_id'] !== (int) $user['id']) {
+            self::clearSession();   // вошёл другой, не выходя: от прежнего ничего не остаётся
+        } else {
+            session_regenerate_id(true);
+        }
         $_SESSION['user_id']   = $user['id'];
         $_SESSION['branch_id'] = $user['branch_id'];
         $_SESSION['role']      = $user['role'];
@@ -215,20 +285,19 @@ class Auth
         $_SESSION['perm_overrides'] = $user['role'] === 'owner' ? [] : Permissions::overridesFor((int) $user['id']);
         $_SESSION['last_activity'] = time();
         $_SESSION['pw_sig'] = self::passwordSignature((string) $user['password_hash']);
-        // Пароль «по умолчанию» (он написан в документации) — до смены показываем заметное напоминание.
-        $_SESSION['weak_password'] = in_array($password, ['543210', 'demo1234', '123456'], true);
+        $_SESSION['weak_password'] = $weakPassword;
+        $_SESSION['login_mark'] = bin2hex(random_bytes(8));
         // Главная всегда открывается скрытой (этап 7.3): новый вход — суммы спрятаны, даже если сеанс был старый.
         Privacy::hide();
 
-        Activity::log('login', 'user', (int) $user['id']);
-
-        return [true, null];
+        Activity::log('login', 'user', (int) $user['id'], $how);
     }
 
     private static function registerFailedAttempt(array $user): void
     {
         $db = Database::connection();
-        $attempts = (int) $user['failed_logins'] + 1;
+        // TINYINT: без предела 256-я ошибка дала бы сбой базы вместо блокировки.
+        $attempts = min(255, (int) $user['failed_logins'] + 1);
         $maxAttempts = (int) Config::get('login_max_attempts', 5);
 
         if ($attempts >= $maxAttempts) {
@@ -248,8 +317,26 @@ class Auth
         if (self::check()) {
             Activity::log('logout', 'user', (int) $_SESSION['user_id']);
         }
+        self::clearSession();
+    }
+
+    /**
+     * Конец сеанса (выход, смена пользователя, тайм-аут, отзыв доступа): данные стираются, номер сеанса новый, файл
+     * старого удаляется. Остаются язык (следующий сотрудник видит вход на том же языке) и случайные ключи форм, в
+     * которых отказано (FormOnce::refuse — по ним хозяин получит свою корзину).
+     */
+    private static function clearSession(): void
+    {
+        $keep = array_intersect_key($_SESSION, ['lang' => 1, 'form_refused' => 1]);
         $_SESSION = [];
-        session_destroy();
+        session_regenerate_id(true);
+        $_SESSION = $keep;
+    }
+
+    /** Случайная метка этого входа: у нового входа она другая. «Продать» по ней узнаёт, что сотрудник вошёл заново (7.13). */
+    public static function loginMark(): string
+    {
+        return $_SESSION['login_mark'] ??= bin2hex(random_bytes(8));   // сеанс открыт до 7.13 — метка появится сейчас
     }
 
     public static function check(): bool

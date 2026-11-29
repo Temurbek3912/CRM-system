@@ -1647,6 +1647,287 @@ check('тестовая страница: без data-theme, текст чере
     !str_contains($ptView, 'data-theme') && !preg_match('#https?://#', $ptView) && !preg_match('/<\?=\s*\$shop\b/', $ptView));
 
 // =====================================================================================================
+echo "\n== Этап 7.13: вход «Владелец / Сотрудник», PIN, смена пользователя\n";
+use App\Core\LocalAccess;
+use App\Core\StaffLogin;
+
+$la = fn(string $ip, string $host = 'localhost:8080', array $more = [], array $trusted = []): bool
+    => LocalAccess::check(['REMOTE_ADDR' => $ip, 'HTTP_HOST' => $host] + $more, $trusted);
+check('этот компьютер: 127.0.0.1, 127.x, ::1, IPv4 в записи IPv6', $la('127.0.0.1') && $la('127.5.0.1') && $la('::1', '[::1]:8080') && $la('::ffff:127.0.0.1', '127.0.0.1:8000'));
+check('не этот компьютер: адреса сети, шлюз Docker без разрешения, пусто, мусор',
+    !$la('192.168.1.50') && !$la('10.0.0.2') && !$la('172.21.0.1') && !$la('::ffff:192.168.1.5') && !$la('') && !$la('127.evil') && !$la('127.0.0.1, 8.8.8.8'));
+$spoof = [];
+foreach (['HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP', 'HTTP_FORWARDED', 'HTTP_CLIENT_IP', 'HTTP_VIA', 'HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_HOST'] as $h) {
+    if ($la('192.168.1.50', 'localhost', [$h => '127.0.0.1']) || $la('127.0.0.1', 'localhost', [$h => '127.0.0.1'])) {
+        $spoof[] = $h;
+    }
+}
+check('заголовки клиента доступ не открывают, а заголовок посредника закрывает', $spoof === [] && !$la('192.168.1.50', 'localhost') && !$la('192.168.1.50', '127.0.0.1'), $spoof);
+check('чужое имя в Host (DNS rebinding), адрес в сети, пустой Host — не этот компьютер',
+    !$la('127.0.0.1', 'evil.example') && !$la('127.0.0.1', '192.168.1.10:8000') && !$la('127.0.0.1', '') && !$la('127.0.0.1', 'localhost.evil.com')
+    && !$la('127.0.0.1', '127.0.0.1.evil.com') && !$la('127.0.0.1', "127.0.0.1\n") && !$la('127.0.0.1', '[::1].evil.com'));
+check('доверенный адрес из config — точное совпадение, не подсеть', $la('172.21.0.1', 'localhost', [], ['172.21.0.1'])
+    && !$la('172.21.0.10', 'localhost', [], ['172.21.0.1']) && !$la('172.21.0.1', 'evil.example', [], ['172.21.0.1']));
+$dockerCfg = dirname(__DIR__) . '/docker/config.docker.php';
+$bindWas = getenv('QARZ_PUBLISH_BIND');
+$cfgWith = function (?string $bind) use ($dockerCfg): array {
+    putenv($bind === null ? 'QARZ_PUBLISH_BIND' : 'QARZ_PUBLISH_BIND=' . $bind);
+    return (require $dockerCfg)['local_clients'];
+};
+$gw = $cfgWith('127.0.0.1');
+check('Docker: доверяем только шлюзу и только при пробросе на 127.0.0.1', count($gw) <= 1 && $cfgWith('0.0.0.0') === [] && $cfgWith('') === [] && $cfgWith(null) === [], $gw);
+putenv($bindWas === false ? 'QARZ_PUBLISH_BIND' : 'QARZ_PUBLISH_BIND=' . $bindWas);
+$compose = (string) file_get_contents(dirname(__DIR__) . '/docker-compose.yml');
+check('Docker: проброс порта и доверие — одна переменная', str_contains($compose, '"${QARZ_PUBLISH_BIND:-127.0.0.1}:8080:8000"') && str_contains($compose, 'QARZ_PUBLISH_BIND: "${QARZ_PUBLISH_BIND:-127.0.0.1}"'));
+check('у установленной программы доверенных адресов нет', !str_contains((string) file_get_contents(dirname(__DIR__) . '/config/config.example.php')
+    . (string) file_get_contents(dirname(__DIR__) . '/installer/launcher/launch.ps1'), 'local_clients'));
+
+$srv713 = $_SERVER;
+$sess713 = $_SESSION ?? [];
+$here = function (string $ip = '127.0.0.1', string $host = 'localhost:8080'): void {
+    $_SERVER['REMOTE_ADDR'] = $ip;
+    $_SERVER['HTTP_HOST'] = $host;
+};
+$col = fn(string $c) => rows($db, "SELECT {$c} AS v FROM users WHERE id = 2")[0]['v'];
+$db->exec("DELETE FROM users WHERE id NOT IN (1, 2) AND id NOT IN (SELECT DISTINCT user_id FROM sales)");
+$db->exec("UPDATE users SET is_active = 0 WHERE id NOT IN (1, 2)");
+$db->prepare("UPDATE users SET role = 'owner', is_active = 1, branch_id = 1, username = 'owner', full_name = 'Владелец Секрет', pin_hash = NULL, password_hash = ? WHERE id = 1")
+    ->execute([password_hash('owner-pass-1', PASSWORD_DEFAULT)]);
+$db->prepare("UPDATE users SET role = 'cashier', is_active = 1, branch_id = 1, username = 'cash_login', full_name = 'Кассир Плитка', failed_logins = 0, locked_until = NULL, password_hash = ? WHERE id = 2")
+    ->execute([password_hash('cash-pass-1', PASSWORD_DEFAULT)]);
+
+$here();
+$ppl = StaffLogin::people();
+check('плитки: только активные сотрудники, без владельца', array_column($ppl, 'id') === [2] && !$ppl[0]['has_pin'], $ppl);
+$here('192.168.1.50');
+$lanEmpty = StaffLogin::people() === [] && StaffLogin::find(2) === null;
+$here('127.0.0.1', 'evil.example');
+check('по сети и с чужим Host список имён пуст, сотрудник по номеру не находится', $lanEmpty && StaffLogin::people() === [] && StaffLogin::find(2) === null);
+$here();
+$db->exec("INSERT INTO users (branch_id, full_name, username, password_hash, role) VALUES (2, 'Чужой Филиал', 'other_branch', 'x', 'cashier')");
+$otherId = (int) $db->lastInsertId();
+check('сотрудники в разных филиалах — имён не показываем (до входа филиал неизвестен)', StaffLogin::people() === [] && StaffLogin::find(2) === null);
+$db->exec("DELETE FROM users WHERE id = {$otherId}");
+
+$loginPage = function (string $query) use ($page): string {
+    parse_str($query, $_GET);
+    $out = $page([], '/login?' . $query, fn() => (new \App\Controllers\AuthController())->showLogin());
+    $_GET = [];
+    return $out;
+};
+$step1 = $loginPage('');
+$step2 = $loginPage('as=staff&u=2');
+$ownerStep = $loginPage('as=owner');
+check('шаг 1: две плитки, ни имён, ни поля пароля', substr_count($step1, 'class="login-role ') === 2 && !str_contains($step1, 'Плитка') && !str_contains($step1, 'type="password"'));
+check('шаг 2: имя есть, логина и имени владельца на странице нет', str_contains($step2, 'Кассир Плитка') && str_contains($step2, 'name="user_id" value="2"')
+    && !str_contains($step2, 'cash_login') && !str_contains($step2, 'Секрет') && !str_contains($step2, 'name="pin"'));
+check('«Владелец»: логин и пароль, имён нет, PIN нет', str_contains($ownerStep, 'id="username"') && !str_contains($ownerStep, 'Секрет') && !str_contains($ownerStep, 'Плитка') && !str_contains($ownerStep, 'name="pin"'));
+$here('192.168.1.50', '192.168.1.10:8000');
+$lanPages = $loginPage('') . $loginPage('as=staff') . $loginPage('as=staff&u=2') . $loginPage('as=owner') . $loginPage('as=staff&u=other');
+$here('192.168.1.50', 'localhost');
+$lanPages .= $loginPage('as=staff&u=2');
+check('по сети на любой шаг — только логин и пароль, ни одного имени', !str_contains($lanPages, 'Плитка') && !str_contains($lanPages, 'login-role') && !str_contains($lanPages, 'login-person')
+    && !str_contains($lanPages, 'user_id') && substr_count($lanPages, 'id="username"') === 6);
+check('подсказка логина не выдаёт настоящий логин', !str_contains(I18n::tIn('ru', 'login.username_placeholder') . I18n::tIn('uz', 'login.username_placeholder'), 'nishonova'));
+
+$here();
+check('PIN: 4–6 цифр; простые нельзя', StaffLogin::pinError('2580') === null && StaffLogin::pinError('904715') === null
+    && array_unique(array_map([StaffLogin::class, 'pinError'], ['', '123', '1234567', '12a4', ' 2580', "2580\n", '٢٥٨٠'])) === ['err.pin_format']
+    && array_unique(array_map([StaffLogin::class, 'pinError'], ['1111', '1234', '4321', '123456', '543210', '000000'])) === ['err.pin_simple']);
+check('без PIN в базе вход по PIN закрыт (и с пустым PIN)', !@Auth::attemptPin(2, '')[0] && !@Auth::attemptPin(2, '2580')[0] && (int) $col('pin_failed') === 0);
+StaffLogin::setPin(1, '2580');
+check('владельцу PIN не записывается', rows($db, 'SELECT pin_hash AS v FROM users WHERE id = 1')[0]['v'] === null);
+StaffLogin::setPin(2, '2580');
+$hash713 = (string) $col('pin_hash');
+check('PIN хранится bcrypt-хешем, плитка знает, что PIN есть', str_starts_with($hash713, '$2y$') && password_verify('2580', $hash713) && StaffLogin::find(2)['has_pin'] === true);
+$step2 = $loginPage('as=staff&u=2');
+check('у сотрудника с PIN — поле PIN; «по паролю» — поле пароля; хеша на странице нет', str_contains($step2, 'name="pin"') && !str_contains($step2, 'name="password"')
+    && !str_contains($step2, '$2y$') && str_contains($loginPage('as=staff&u=2&by=password'), 'name="password"'));
+
+$_SESSION = [];
+$here('192.168.1.50');
+[$okLan] = @Auth::attemptPin(2, '2580');
+$here('192.168.1.50', 'localhost');
+$_SERVER['HTTP_X_FORWARDED_FOR'] = '127.0.0.1';
+[$okSpoof] = @Auth::attemptPin(2, '2580');
+unset($_SERVER['HTTP_X_FORWARDED_FOR']);
+$here('127.0.0.1', 'evil.example');
+[$okHost] = @Auth::attemptPin(2, '2580');
+check('верный PIN по сети, с поддельным заголовком и чужим Host — не входит, попытки не тратятся', !$okLan && !$okSpoof && !$okHost && !Auth::check() && (int) $col('pin_failed') === 0);
+$here();
+$_SESSION = ['amounts_shown' => true, 'amounts_seen_at' => time()];
+[$okPin] = @Auth::attemptPin(2, '2580');
+check('верный PIN на этом компьютере: вошёл кассиром, суммы скрыты, журнал «login · pin» без самого PIN', $okPin && Auth::userId() === 2 && Auth::role() === 'cashier'
+    && Privacy::hidden() && !Auth::can('settings.manage') && rows($db, 'SELECT action, details FROM activity_log ORDER BY id DESC LIMIT 1')[0] === ['action' => 'login', 'details' => 'pin']);
+
+$_SESSION = [];
+$msgs = [];
+for ($i = 1; $i <= 5; $i++) {
+    [$okBad, $msgs[$i]] = @Auth::attemptPin(2, '9999');
+}
+check('5 ошибок подряд — PIN закрыт на 5 минут, запись в журнале', $msgs[1] === I18n::t('auth.bad_pin') && $msgs[4] === I18n::t('auth.bad_pin')
+    && $msgs[5] === I18n::t('auth.pin_locked', ['minutes' => 5]) && (int) $col('pin_failed') === 5
+    && val($db, "SELECT COUNT(*) FROM activity_log WHERE action = 'pin_locked' AND user_id = 2") == 1, $msgs);
+check('срок паузы — 5 минут', abs((int) val($db, 'SELECT TIMESTAMPDIFF(SECOND, NOW(), pin_locked_until) FROM users WHERE id = 2') - 300) <= 5);
+check('во время паузы не входит и верный PIN (и новый сеанс не помогает), счётчик не растёт', !@Auth::attemptPin(2, '2580')[0] && !Auth::check() && (int) $col('pin_failed') === 5);
+[$okPw] = @Auth::attempt('cash_login', 'cash-pass-1');
+check('паролем во время паузы войти можно — счётчик PIN обнулён', $okPw && Auth::userId() === 2 && (int) $col('pin_failed') === 0 && $col('pin_locked_until') === null);
+$_SESSION = [];
+for ($i = 1; $i <= 20; $i++) {
+    $db->exec('UPDATE users SET pin_locked_until = NULL WHERE id = 2');   // будто каждую паузу переждали
+    [, $last713] = @Auth::attemptPin(2, '9999');
+}
+$db->exec('UPDATE users SET pin_locked_until = NULL WHERE id = 2');
+$closed = @Auth::attemptPin(2, '2580');
+check('20 ошибок без верного входа — PIN закрыт совсем, пока не войдут паролем', $last713 === I18n::t('auth.pin_closed') && !$closed[0] && $closed[1] === I18n::t('auth.pin_closed') && (int) $col('pin_failed') === 20);
+StaffLogin::setPin(2, '7413');
+check('новый PIN от владельца — снова работает, старый нет', !@Auth::attemptPin(2, '2580')[0] && @Auth::attemptPin(2, '7413')[0]);
+$_SESSION = [];
+$db->exec('UPDATE users SET locked_until = DATE_ADD(NOW(), INTERVAL 10 MINUTE), failed_logins = 5 WHERE id = 2');
+check('блокировка за подбор пароля действует и на PIN', !@Auth::attemptPin(2, '7413')[0]);
+$db->exec('UPDATE users SET locked_until = NULL, failed_logins = 3 WHERE id = 2');
+$okAfter = @Auth::attemptPin(2, '7413')[0];
+check('вход по PIN не сбрасывает ошибки пароля', $okAfter && (int) $col('failed_logins') === 3);
+$_SESSION = [];
+$db->exec('UPDATE users SET is_active = 0 WHERE id = 2');
+$off = @Auth::attemptPin(2, '7413')[0];
+$db->exec("UPDATE users SET is_active = 1, role = 'owner' WHERE id = 2");
+$asOwner = @Auth::attemptPin(2, '7413')[0];
+$db->exec("UPDATE users SET role = 'cashier', failed_logins = 0 WHERE id = 2");
+check('отключённый сотрудник и владелец (даже с хешем, записанным вручную) по PIN не входят', !$off && !$asOwner && !Auth::check());
+
+// Роль — из базы: что выбрано на экране входа, прав не даёт.
+$authSrc = (string) file_get_contents(dirname(__DIR__) . '/app/Controllers/AuthController.php');
+$_SESSION = [];
+$_POST = ['as' => 'owner'];
+[$okRole] = @Auth::attempt('cash_login', 'cash-pass-1');
+check('выбрал «Владелец», вошёл логином кассира — остался кассиром', $okRole && Auth::role() === 'cashier' && !Auth::can('staff.manage') && !Auth::can('settings.manage')
+    && !str_contains((string) file_get_contents(dirname(__DIR__) . '/app/Core/Auth.php'), "'as'"));
+$_POST = [];
+check('вход и номер сотрудника: CSRF, сотрудник — только через StaffLogin::find', (bool) preg_match('/function login\(\): void\s*\{\s*Csrf::requireValid\(\);/', $authSrc)
+    && str_contains($authSrc, "StaffLogin::find((int) \$field('user_id'))"));
+
+// Смена пользователя и выход: от прежнего сотрудника ничего не остаётся, кроме языка.
+$_SESSION['lang'] = 'uz';
+$_SESSION['restore_report'] = ['x'];
+$_SESSION['privacy_pin_fails'] = 2;
+Privacy::show();
+@Auth::attempt('owner', 'owner-pass-1');
+check('вошёл другой поверх сеанса — данные прежнего стёрты, суммы скрыты, язык остался', Auth::role() === 'owner' && !isset($_SESSION['restore_report'], $_SESSION['privacy_pin_fails'])
+    && Privacy::hidden() && $_SESSION['lang'] === 'uz');
+$_SESSION['form_once'] = ['x'];
+@Auth::logout();
+check('выход (и «Сменить пользователя») очищает сеанс, язык остаётся', $_SESSION === ['lang' => 'uz'], $_SESSION);
+$_SESSION = ['user_id' => 2, 'lang' => 'uz', 'last_activity' => time() - Auth::idleTimeoutSeconds() - 5, 'amounts_shown' => true];
+$idle = new ReflectionMethod(Auth::class, 'enforceIdleTimeout');
+@$idle->invoke(null);
+check('тайм-аут ведёт на тот же вход: сеанс пуст, остались язык и сообщение', array_keys($_SESSION) === ['lang', 'login_error']);
+$_SESSION = [];
+check('«Сменить пользователя» — POST /logout с CSRF', (bool) preg_match('#<form method="post" action="/logout">\s*<\?= Csrf::field\(\) \?>\s*<button type="submit" class="switch-user">#', $layoutView713 = (string) file_get_contents(dirname(__DIR__) . '/app/Views/layout.php')));
+
+// Настройки: PIN задаёт только владелец.
+$setSrc713 = (string) file_get_contents(dirname(__DIR__) . '/app/Controllers/SettingsController.php');
+check('PIN задаёт только staff.manage, CSRF, свой филиал, не владельцу; сам PIN в журнал не идёт',
+    (bool) preg_match("/function saveUserPin\\(int \\\$id\\): void\\s*\\{\\s*Auth::requirePermission\\('staff\\.manage'\\);\\s*Csrf::requireValid\\(\\);.*?branch_id = :b.*?'owner' \\? 'err\\.pin_owner'.*?Activity::log\\(\\\$remove \\? 'pin_removed' : 'pin_set', 'user', \\\$id\\);/s", $setSrc713)
+    && str_contains((string) file_get_contents(dirname(__DIR__) . '/public/index.php'), "\$router->post('/settings/users/{id}/pin'"));
+check('показ сумм — по-прежнему паролем владельца, PIN сотрудника не подходит', (function () use ($cashSess): bool {
+    $_SESSION = $cashSess;
+    $res = !Privacy::checkOwnerPin('7413') && Privacy::checkOwnerPin('owner-pass-1');
+    $_SESSION = [];
+    return $res;
+})());
+
+// Резервная копия: PIN — секрет, после восстановления остаётся текущим; владелец с PIN не появляется.
+$copy713 = $svc->export();
+check('в копии нет PIN: ни хеша, ни колонок', !str_contains($copy713, 'pin_hash') && !str_contains($copy713, (string) $col('pin_hash')) && !str_contains($copy713, 'pin_locked_until'));
+expectError('pin_hash в файле не принимается', 'backup.unknown_column', fn() => $svc->validate($hdr . "INSERT INTO `users` (`id`, `pin_hash`) VALUES ('9', 'x');\n"));
+StaffLogin::setPin(2, '8642');
+$db->exec('UPDATE users SET pin_failed = 4 WHERE id = 2');
+$pinNow = (string) $col('pin_hash');
+$svc->restore($copy713, 'owner');
+check('после восстановления у сотрудника текущий PIN и счётчик ошибок, у владельца PIN нет', (string) $col('pin_hash') === $pinNow && password_verify('8642', $pinNow) && (int) $col('pin_failed') === 4
+    && (int) val($db, "SELECT COUNT(*) FROM users WHERE role = 'owner' AND pin_hash IS NOT NULL") === 0);
+$db->exec("UPDATE users SET username = 'cash_renamed' WHERE id = 2");
+$svc->restore($copy713, 'owner');
+check('сотрудник, которого сейчас нет, после восстановления без PIN', $col('pin_hash') === null && $col('username') === 'cash_login');
+
+// Незаконченная корзина: только тому же сотруднику, свежие цены с сервера, отправленная не возвращается.
+$saleJs = (string) file_get_contents(dirname(__DIR__) . '/public/assets/js/pages/sale-create.js');
+check('корзина: ключ и проверка сотрудника, отправленная — только после отказа, хранилище вкладки',
+    str_contains($saleJs, "'qarz.cart.' + D.userId") && str_contains($saleJs, 'd.user === D.userId')
+    && str_contains($saleJs, 'D.saleFailed || (d.sent ? D.refused.indexOf(d.once) >= 0 : d.mark !== D.loginMark)')
+    && str_contains($saleJs, 'saveDraft(true);') && !str_contains($saleJs, 'localStorage'));
+check('в хранилище браузера — только номера и количество, без имени и долга клиента', (bool) preg_match('/sessionStorage\.setItem\(DRAFT_KEY, JSON\.stringify\(\{(.*?)\}\)\);/s', $saleJs, $mDraft)
+    && !preg_match('/full_name|phone|debt|model|photo/', $mDraft[1]));
+$db->exec("INSERT INTO products (id, branch_id, model, purchase_price, sale_price, qty_in_stock) VALUES (9713, 2, 'Чужой товар', 1, 2, 3)");
+$db->exec("INSERT INTO clients (id, branch_id, full_name) VALUES (9713, 2, 'Чужой клиент')");
+$json713 = function (string $query, callable $fn) use ($page, $cashSess): mixed {
+    parse_str($query, $_GET);
+    $out = $page($cashSess, '/x?' . $query, $fn);
+    $_GET = [];
+    return json_decode($out, true);
+};
+$prods = $json713('ids=1,9713,abc', fn() => (new \App\Controllers\ProductController())->search());
+$evil = $json713('ids=' . rawurlencode('0) OR (1=1'), fn() => (new \App\Controllers\ProductController())->search());
+$evil2 = $json713('ids[]=1', fn() => (new \App\Controllers\ProductController())->search());
+check('товары корзины по номерам: только свой филиал, вместо номеров — ничего, закупки нет', is_array($prods) && array_map('intval', array_column($prods, 'id')) === [1]
+    && !isset($prods[0]['purchase_price']) && $evil === [] && $evil2 === [], [$prods, $evil, $evil2]);
+$own = $json713('id=1', fn() => (new \App\Controllers\ClientController())->search());
+$alien = $json713('id=9713', fn() => (new \App\Controllers\ClientController())->search());
+check('покупатель корзины по номеру: только своего филиала', is_array($own) && count($own) === 1 && (int) $own[0]['id'] === 1 && $alien === [], [$own, $alien]);
+// Корзина возвращается только после нового входа (другая метка) или отказа сервера — иначе товары чужого чека.
+$saleData = function (array $sess) use ($page): array {
+    $html = $page($sess, '/sales/create', fn() => (new \App\Controllers\SaleController())->create());
+    return preg_match('~id="sale-data"[^>]*>(.*?)</script>~s', $html, $m) ? (array) json_decode($m[1], true) : [];
+};
+// После восстановления копии выше у сотрудника может быть другой пароль — задаём известный.
+$db->prepare('UPDATE users SET password_hash = ?, is_active = 1, failed_logins = 0, locked_until = NULL WHERE id = 2')
+   ->execute([password_hash('cash-pass-1', PASSWORD_DEFAULT)]);
+$_SESSION = [];
+[$okCart] = @Auth::attempt('cash_login', 'cash-pass-1');
+check('корзина: тестовый кассир вошёл', $okCart === true);
+$mark1 = Auth::loginMark();
+$first = $saleData($_SESSION);
+$again = $saleData($_SESSION);
+@Auth::logout();
+$afterLogout = $_SESSION;
+@Auth::attempt('cash_login', 'cash-pass-1');
+$second = $saleData($_SESSION);
+check('метка входа: на каждой странице одна и та же, после нового входа другая, выход её стирает', preg_match('/^[a-f0-9]{16}$/', $mark1) === 1
+    && ($first['loginMark'] ?? '') === $mark1 && ($again['loginMark'] ?? '') === $mark1 && !isset($afterLogout['login_mark'])
+    && preg_match('/^[a-f0-9]{16}$/', $second['loginMark'] ?? '') === 1 && $second['loginMark'] !== $mark1, [$mark1, $first['loginMark'] ?? null, $second['loginMark'] ?? null]);
+check('обычное открытие «Продать»: отказов нет', ($first['refused'] ?? null) === [] && ($first['saleFailed'] ?? null) === false);
+
+$post713 = $_POST;
+$_SERVER['REQUEST_URI'] = '/sales';
+$key = fn(int $n): string => str_pad(dechex($n), 32, '0', STR_PAD_LEFT);
+$_SESSION = [];
+$_POST = ['_once' => $key(1), 'cart_json' => '[]'];
+\App\Core\FormOnce::refuse();
+$_POST = ['_once' => '../../etc'];
+\App\Core\FormOnce::refuse();
+@Auth::attempt('owner', 'x-wrong');
+@Auth::attempt('cash_login', 'cash-pass-1');
+@Auth::logout();
+$keptKeys = array_keys($_SESSION);
+@Auth::attempt('cash_login', 'cash-pass-1');
+check('отказ до продажи помнится через вход и выход (кроме него и языка — ничего), ключ не hex не принят', $keptKeys === ['form_refused']
+    && ($saleData($_SESSION)['refused'] ?? null) === [$key(1)], [$keptKeys, $_SESSION['form_refused'] ?? null]);
+$_POST = ['_once' => $key(1), 'cart_json' => '[]'];
+\App\Core\FormOnce::remember('/sales/1/receipt');
+$afterSale = \App\Core\FormOnce::refused();
+\App\Core\FormOnce::refuse();
+check('форма всё же прошла — это не отказ, и повтор проданной отказом не становится', $afterSale === [] && \App\Core\FormOnce::refused() === []);
+for ($i = 100; $i < 130; $i++) {
+    $_POST = ['_once' => $key($i)];
+    \App\Core\FormOnce::refuse();
+}
+check('в сеансе не больше 10 отказов, последние', count(\App\Core\FormOnce::refused()) === 10 && \App\Core\FormOnce::refused()[9] === $key(129));
+$_POST = $post713;
+$_SERVER = $srv713;
+$_SESSION = $sess713;
+
+// =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {
     @unlink($f);
 }

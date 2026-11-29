@@ -310,7 +310,13 @@ class ProductController
             $where .= ' AND p.category_id = :cat';
             $params['cat'] = $cat;
         }
-        if ($q !== '') {
+        $limit = $cat > 0 ? 24 : 8;
+        if (isset($_GET['ids'])) {
+            // Незаконченная корзина (этап 7.13): свежие цены и остатки этих товаров — по номерам, только своего филиала.
+            $ids = is_string($_GET['ids']) ? array_filter(array_map('intval', array_slice(explode(',', $_GET['ids']), 0, 200))) : [];
+            $where .= ' AND p.id IN (' . implode(',', $ids ?: [0]) . ')';
+            $limit = 200;
+        } elseif ($q !== '') {
             $where .= ' AND (p.model LIKE :q OR p.barcode LIKE :q2)';
             $params['q'] = '%' . $q . '%';
             $params['q2'] = $q . '%';
@@ -318,7 +324,7 @@ class ProductController
         // Пустой запрос — список по алфавиту, чтобы можно было открыть выпадающий список и выбрать товар, ничего не печатая.
         $stmt = Database::connection()->prepare(
             'SELECT p.id, p.model, p.barcode, p.sale_price, GREATEST(' . Stock::SHOP_QTY . ', 0) AS qty_in_stock, ' . Stock::WH . ' AS qty_wh, p.photo
-             FROM products p ' . Stock::JOIN . " WHERE {$where} ORDER BY p.model LIMIT " . ($cat > 0 ? 24 : 8)
+             FROM products p ' . Stock::JOIN . " WHERE {$where} ORDER BY p.model LIMIT {$limit}"
         );
         $stmt->execute($params);
         echo json_encode($stmt->fetchAll(), JSON_UNESCAPED_UNICODE);
