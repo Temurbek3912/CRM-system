@@ -858,8 +858,18 @@
         saveDraft(true);
     });
 
+    // Клик мимо поиска закрывает список. Проверяем ещё и то, ГДЕ нажали кнопку мыши: обработчик пункта списка
+    // успевает перерисовать #productResults (например, показать плитки размеров), и к моменту всплытия до document
+    // нажатый пункт уже не в документе — closest() тогда ничего не находит, и список закрылся бы зря.
+    var pressedInsideSearch = false;
+    document.addEventListener('mousedown', function (e) {
+        pressedInsideSearch = !!(e.target.closest('#productSearch') || e.target.closest('#productResults') || e.target.closest('.sell-cat'));
+    }, true);
     document.addEventListener('click', function (e) {
-        if (!e.target.closest('#productSearch') && !e.target.closest('#productResults') && !e.target.closest('.sell-cat')) { searchGen++; productResults.style.display = 'none'; }
+        var inside = pressedInsideSearch
+            || e.target.closest('#productSearch') || e.target.closest('#productResults') || e.target.closest('.sell-cat');
+        pressedInsideSearch = false;
+        if (!inside) { searchGen++; productResults.style.display = 'none'; }
     });
 
     // ---------- Горячие клавиши: F2 — товар, F4 — клиент, F9 — оформить ----------

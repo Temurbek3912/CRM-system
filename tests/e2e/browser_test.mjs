@@ -598,6 +598,15 @@ try {
     const chips = (await page.locator(`tr[data-product="${id717}"] .gd-vsize`).allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim());
     ok('«Товары»: у размеров свой остаток — «S 2», «M 3»', chips.join('|') === 'S 2|M 3', chips.join('|'));
 
+    // 1а) «Продать» МЫШЬЮ: пикнули товар в списке — плитки размеров остаются на экране. Путь отдельный
+    //     от сканера: обработчик пункта перерисовывает список, и общий обработчик «клик мимо» не должен его закрыть.
+    await page.goto(`${BASE}/sales/create`);
+    await page.fill('#productSearch', 'E2E размеры');
+    await waitFor(async () => (await page.locator('#productResults .sell-pitem').count()) > 0);
+    await page.locator('#productResults .sell-pitem').first().click();
+    ok('«Продать»: товар с размерами пикнули мышью — плитки размеров видны',
+      await waitFor(async () => (await page.locator('.sell-size').count()) === 2 && await page.locator('.sell-size').first().isVisible()));
+
     // 2) «Продать»: скан кода товара → плитки размеров, выбрали M.
     await page.goto(`${BASE}/sales/create`);
     await page.fill('#productSearch', code717);
