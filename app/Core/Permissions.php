@@ -46,7 +46,7 @@ final class Permissions
             'cash.pay_out'         => ['manager'],            // выдать из кассы (расход, инкассация, переплата)
             'cash.history'         => ['manager'],            // история смен и чужие Z-отчёты
             'reports.view'         => ['manager'],            // отчёты и прибыль
-            'hide.show_without_pin' => [],                    // открыть скрытые суммы без PIN владельца (этап 7.3)
+            'hide.show_without_pin' => [],                    // открыть скрытые суммы без пароля владельца (этап 7.3)
         ],
     ];
 

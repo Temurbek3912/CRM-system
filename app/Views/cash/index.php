@@ -137,7 +137,7 @@ $canShift = Auth::can('cash.shift');
                 <label for="closeNote"><?= t('shift.note') ?></label>
                 <input type="text" id="closeNote" name="note" maxlength="255">
             </div>
-            <button type="submit" class="ui-btn ui-btn--accent c-cash"><?= Icon::svg('receipt') ?> <?= t('shift.close') ?></button>
+            <button type="submit" class="ui-btn ui-btn--accent ui-btn--wrap c-cash"><?= Icon::svg('receipt') ?> <?= t('shift.close') ?></button>
         </form>
     </section>
 </div>

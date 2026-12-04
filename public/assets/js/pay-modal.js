@@ -112,4 +112,14 @@
     modal.addEventListener('click', function (e) { if (e.target === modal) { close(); } });
     modal.querySelector('.modal-close').addEventListener('click', close);
     syncSegments();
+
+    // Карточка клиента по ссылке …#pay (поиск «Принять платёж» на главной, этап 7.15): окно открывается само.
+    if (window.location.hash === '#pay') {
+        try { window.history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) { /* старый браузер */ }
+        var auto = document.querySelector('[data-pay-auto]');
+        if (auto) { open(auto); } else {
+            var none = document.querySelector('[data-pay-none]');
+            if (none) { none.hidden = false; }
+        }
+    }
 })();

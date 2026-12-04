@@ -49,7 +49,7 @@ $canPay = Auth::can('sales.create');
 <nav class="ui-acts home-acts" aria-label="<?= t('home.quick_title') ?>">
     <?php if ($canPay): ?>
         <a class="ui-act ui-act--big c-sell" href="/sales/create" aria-keyshortcuts="F2"><span class="ui-act__ico"><?= Icon::svg('cart') ?></span><b><?= t('ui.sell') ?></b><kbd>F2</kbd></a>
-        <a class="ui-act c-clients" href="/clients/debts" data-open-search><span class="ui-act__ico"><?= Icon::svg('cash') ?></span><span><b><?= t('ui.take_payment') ?></b><small><?= t('home.take_payment_sub') ?></small></span></a>
+        <a class="ui-act c-clients" href="/clients/debts" data-open-search="pay"><span class="ui-act__ico"><?= Icon::svg('cash') ?></span><span><b><?= t('ui.take_payment') ?></b><small><?= t('home.take_payment_sub') ?></small></span></a>
     <?php endif; ?>
     <?php if (Auth::can('clients.create')): ?>
         <a class="ui-act c-clients" href="/clients/create"><span class="ui-act__ico"><?= Icon::svg('user-plus') ?></span><span><b><?= t('clients.new') ?></b></span></a>

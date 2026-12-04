@@ -53,7 +53,7 @@ $hasTelegram = $telegramReady && !empty($client['telegram_chat_id']);
     </div>
     <div class="cl-card-acts">
         <?php if ($openPlans && Auth::can('sales.create')): ?>
-            <a class="ui-btn ui-btn--accent c-clients ui-btn--lg" href="#plans"
+            <a class="ui-btn ui-btn--accent c-clients ui-btn--lg" href="#plans" data-pay-auto
                data-pay-plans="<?= View::e(json_encode($openPlans, JSON_UNESCAPED_UNICODE)) ?>"
                data-pay-client="<?= View::e($client['full_name']) ?>"
                data-pay-redirect="/clients/<?= $cid ?>"><?= Icon::svg('cash') ?> <?= t('clients.accept_payment') ?></a>
@@ -89,6 +89,9 @@ $hasTelegram = $telegramReady && !empty($client['telegram_chat_id']);
     </div>
 </div>
 
+<?php if (!$openPlans && Auth::can('sales.create')): // пришли из «Принять платёж», а долга нет (этап 7.15) ?>
+<p class="ui-chip ui-chip--info cl-pay-none" role="status" data-pay-none hidden><?= Icon::svg('check') ?> <?= t('cl.pay_none') ?></p>
+<?php endif; ?>
 <div class="cl-trio cl-card-trio">
     <div>
         <span><?= t('cl.card_debt') ?></span>

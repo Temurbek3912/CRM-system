@@ -775,7 +775,7 @@ table.data.stack-sm.is-stacked td:first-child {
 table.data.stack-sm.is-stacked td:first-child::before { display: none; }
 /* Ссылки в карточках — удобная цель для пальца: в заголовке 44px (за счёт отрицательных полей высота карточки не растёт),
    в строках значений 40px. Раньше имя клиента переносилось на две строки и случайно было «достаточно высоким». */
-table.data.stack-sm.is-stacked td a { display: inline-flex; align-items: center; min-height: 40px; }
+table.data.stack-sm.is-stacked td a { display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap); min-height: var(--tap); }
 table.data.stack-sm.is-stacked td:first-child a { min-height: 44px; margin: -10px 0; }
 table.data.stack-sm.is-stacked td:not([data-label]) { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-start; gap: 0 8px; text-align: left; padding: 0; }
 table.data.stack-sm.is-stacked td:not([data-label])::before { display: none; }   /* пустой ::before иначе занимает место в ряду + gap = сдвиг на 8px */
@@ -1384,7 +1384,7 @@ table.data.stack-sm.is-stacked td .action-menu .menu a { display: flex; }
 .ui-btn--icon { padding: 0; width: var(--h-md); }
 .ui-btn--icon.ui-btn--sm { width: var(--h-sm); }
 .ui-btn--icon.ui-btn--lg { width: var(--h-lg); }
-.ui-btn kbd { background: transparent; color: inherit; border-color: currentColor; opacity: .8; }
+.ui-btn kbd { background: transparent; color: inherit; border-color: currentColor; opacity: .92; }
 .ui-btn[disabled], .ui-btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; filter: none; transform: none; }
 @media (pointer: coarse) {
   .ui-btn--sm { height: 40px; min-width: 40px; }
@@ -1411,7 +1411,7 @@ table.data.stack-sm.is-stacked td .action-menu .menu a { display: flex; }
 .ui-act--big .ui-act__ico { width: 58px; height: 58px; background: rgba(255, 255, 255, .18); color: var(--on-accent); }
 .ui-act--big b { font-size: 22px; }
 .ui-act--big small { color: inherit; }
-.ui-act--big kbd { margin-left: auto; background: rgba(255, 255, 255, .16); border-color: transparent; color: var(--on-accent); }
+.ui-act--big kbd { margin-left: auto; background: rgba(255, 255, 255, .10); border-color: transparent; color: var(--on-accent); }
 /* Большая плитка — во весь ряд: «span 2» при одной колонке (телефон) создавал лишнюю узкую колонку */
 @media (pointer: coarse) { .ui-act kbd { display: none; } }
 
@@ -1609,7 +1609,7 @@ body.has-shell { background: var(--bg); }
 .snav--sell:hover { background: var(--sell); filter: brightness(1.07); }
 .snav--sell .snav__ico, .snav--sell.is-on .snav__ico { background: rgba(255, 255, 255, .2); color: var(--on-accent); }
 .snav--sell.is-on { background: var(--sell); box-shadow: 0 0 0 3px var(--sell-soft); }
-.snav--sell kbd { margin-left: auto; background: rgba(255, 255, 255, .16); border-color: transparent; color: var(--on-accent); }
+.snav--sell kbd { margin-left: auto; background: rgba(255, 255, 255, .10); border-color: transparent; color: var(--on-accent); }
 
 .app-main { display: flex; flex-direction: column; min-width: 0; }
 .shell-top {
@@ -1644,6 +1644,9 @@ body.has-shell { background: var(--bg); }
 .shell-user__lang { display: flex; gap: 4px; padding: 4px 0; margin: 2px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .shell-user__lang form { flex: 1; }
 .shell-user .ui-drop__menu .shell-user__lang button { justify-content: center; }
+/* Этап 7.15: «солнце/луна» в меню пользователя — только на телефоне (в шапке её там нет). */
+.shell-user__mode { display: none; }
+.shell-user .ui-drop__menu .shell-user__mode button[aria-pressed="true"] { background: var(--sunk); color: var(--ink); }
 
 .main { width: 100%; max-width: 1320px; min-width: 0; padding: 22px 24px 40px; }
 
@@ -1684,12 +1687,16 @@ body.has-shell { background: var(--bg); }
   .shell-top__brand img { display: block; width: 38px; height: 38px; object-fit: contain; border-radius: var(--r-sm); background: var(--label-paper); border: 1px solid var(--line); padding: 2px; }
   .shell-search { flex: none; width: var(--tap); height: var(--tap); padding: 0; margin: 0; justify-content: center; }
   .shell-search kbd, .shell-hide kbd, .shell-user .ui-drop__chev { display: none; }
-  .shell-search__t, .shell-hide__t, .shell-shift__t, .shell-user__t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .shell-search__t, .shell-shift__t, .shell-user__t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  /* Этап 7.15: у «глаза» на телефоне подпись видна — одного значка мало, чтобы понять, что он делает. */
+  .shell-hide__t { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
   .shell-shift { width: var(--tap); height: var(--tap); padding: 0; justify-content: center; }
   .shell-shift .ui-dot { display: none; }
   .shell-shift__ico { display: block; width: 22px; height: 22px; }
-  .shell-hide { width: var(--tap); height: var(--tap); min-width: 0; padding: 0; }
-  .shell-top .ui-mode button[aria-pressed="true"] { display: none; }   /* одна кнопка: та тема, на которую переключить */
+  .shell-hide { width: auto; height: var(--tap); min-width: var(--tap); padding: 0 12px; gap: 6px; }
+  .shell-top > .ui-mode { display: none; }           /* тема уехала в меню пользователя — место нужно подписи «Скрыть» */
+  .shell-user__mode { display: flex; gap: 4px; padding: 4px 0; margin: 2px 0; border-bottom: 1px solid var(--line); }
+  .shell-user__mode button { flex: 1; justify-content: center; }
   .shell-user > summary { height: var(--tap); padding: 0 3px; }
   .main { padding: 16px 16px calc(96px + env(safe-area-inset-bottom)); }
   .phone-bar {
@@ -2996,4 +3003,79 @@ main > .ui-veil { margin-top: var(--gap-md, 16px); }
   .dev-rename { margin-left: 0; }
   .dev-ask__acts { flex: 1 1 100%; }
   .dev-ask__acts .ui-btn { flex: 1 1 auto; }
+}
+
+/* ===========================================================================
+   Этап 7.15 «понятно ли ребёнку»: читаемость и попадание пальцем.
+   Проверяется tests/e2e/ui_audit.mjs — контраст текста ≥ 4.5:1 на настоящем
+   фоне и область нажатия ≥ 44 px на телефоне. Исключения с причинами
+   записаны в docs/AUDIT_PLAN.md, пункт 7.15.
+   =========================================================================== */
+
+/* Подсказка в пустом поле: браузер рисует её светлее нашего --muted (в тёмной теме было 3.6:1). */
+::placeholder { color: var(--muted); opacity: 1; }
+
+/* «ещё N на складе» лежит прямо на фотографии товара — под подпись нужна своя подложка. */
+.gd-card__stock { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.gd-card__stock .gd-wh {
+  margin-top: 0; padding: 1px 8px; border-radius: var(--r-pill);
+  background: var(--surface); color: var(--ink); box-shadow: var(--shadow-xs);
+}
+
+/* Длинная подпись кнопки (узбекский «Smenani yopish va Z-hisobotni ko'rsatish») переносится по словам. */
+.ui-btn--wrap { height: auto; min-height: var(--h-md); padding-top: 9px; padding-bottom: 9px; white-space: normal; line-height: 1.25; text-align: center; }
+
+/* Плитки «Владелец» и «Сотрудник» на входе: значки на одной высоте, даже если подпись в две строки. */
+.login-role { justify-content: flex-start; padding-top: 28px; }
+
+/* «сум» у крупной суммы: --muted рядом с тенью открытого меню давал 4.46:1. */
+.ui-kpi > b em { color: var(--ink); opacity: .75; }
+
+/* Чип «у этого клиента нет долга» — показывается, когда пришли из «Принять платёж». */
+.cl-pay-none { margin: 0 0 var(--gap-md); }
+
+/* Мышь точнее пальца, но и на десктопе кнопка-подпись и галочка не должны быть меньше 32 px (этап 7.15). */
+.cl-link, .bc-link { padding-block: 7px; margin-block: -7px; }
+.set-check { min-height: 32px; }
+.bc-check input { inset: -6px; }
+.st-box input { left: -2px; top: -2px; width: calc(100% + 4px); height: calc(100% + 4px); }
+
+/* ---- Палец попадает: ≥ 44 px на телефоне и на любом сенсорном экране ---- */
+@media (max-width: 900px), (pointer: coarse) {
+  /* Кнопки, вкладки, переключатели и поля. */
+  .ui-btn, .ui-btn--sm, .btn, .chip, .sell-cat, .sell-seg2 button, .sell-terms button,
+  .sell-given button, .gd-size button, .gd-size-add, .gd-link, .credit-toggle, .print-bar .btn,
+  .ui-tabs > a, .set-nav a, .bc-chips label, .bc-all, .set-check, .segmented a, .segmented button, .segmented label,
+  .ui-seg > a, .ui-seg > button, .ui-seg > label, summary, input[type=file],
+  .plan-schedule > summary, .cash-moves > summary, .login-lang-switch button, .act-pages a,
+  .field input:not([type=checkbox]):not([type=radio]):not([type=hidden]), .field select, .field textarea,
+  .cl-search input, .rcv-supplier input, .rcv-scan input, .sell-scan input, .gd-field input {
+    min-height: var(--tap);
+  }
+  .ui-btn--icon.ui-btn--sm, .action-menu > summary,
+  .modal-box .modal-close, .modal-box.ui-drawer .modal-close { width: var(--tap); height: var(--tap); }
+  /* Коротким подписям-кнопкам нужна и ширина. */
+  .bc-link, .rp-more, .gd-size-add, .login-lang-switch button, .act-pages a, .home-card-h a { min-width: var(--tap); }
+  .stepper button, .ui-step > button { flex: none; }
+  /* Переключатель вида списка («Таблица / Плитка» в Товарах) — тоже .ui-mode, но не в шапке. */
+  .ui-mode > a, .ui-mode > button { min-width: var(--tap); min-height: var(--tap); }
+  /* У степпера рамка общая: сама коробка на 2 px выше, чтобы поле и кнопки внутри были по 44. */
+  .ui-step { height: calc(var(--tap) + 2px); }
+  .ui-step > button { width: var(--tap); }
+  .stepper button { width: var(--tap); height: var(--tap); }
+  .stepper input.qtyInput { min-height: var(--tap); }
+  /* Галочка: нажимается прозрачный input поверх — растягиваем его до 44. */
+  .bc-check input { inset: -9px; width: auto; height: auto; }
+  .st-box input { left: -8px; top: -8px; width: calc(100% + 16px); height: calc(100% + 16px); }
+  /* Значок магазина в шапке. */
+  .shell-top__brand { display: flex; align-items: center; justify-content: center; min-width: var(--tap); min-height: var(--tap); }
+  /* Ссылки-имена и мелкие ссылки в строках списка: область нажатия шире самой строчки текста.
+     Отрицательное поле возвращает строку на место — высота ряда не меняется. */
+  .tl-title a, .cl-sum a, .home-more a, .home-card-h a, .gd-cat__foot a,
+  .rp-muted a, .rp-more, .cl-link, .bc-link, .print-bar-set, a.gd-wh, a.tel-link {
+    padding-block: 14px; margin-block: -14px;
+  }
+  /* Имя и телефон стоят друг под другом в одной строке списка: раздвинуть их обоих до 44 px
+     нельзя — они перекроют друг друга. Здесь область нажатия даёт сама строка (см. 7.15 в плане). */
+  .home-who a, .cl-who__t a, .home-who a.tel-link, .cl-who__t a.tel-link { padding-block: 0; margin-block: 0; }
 }

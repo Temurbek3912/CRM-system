@@ -137,6 +137,13 @@ $navLink = function (array $s, string $extra = '') use ($active): string {
                 <div class="ui-drop__menu">
                     <a href="/settings"><?= Icon::svg('user') ?> <?= t('shell.profile') ?></a>
                     <?php if ($weakPassword): ?><a href="/settings" class="shell-user__warn"><?= Icon::svg('alert') ?> <?= t('shell.weak_password') ?></a><?php endif; ?>
+                    <?php // Этап 7.15: на телефоне «солнце/луна» уезжает сюда, а у «глаза» в шапке появляется подпись. ?>
+                    <form method="post" action="/settings/theme" class="shell-user__mode" role="group" aria-label="<?= t('theme.switch') ?>">
+                        <?= Csrf::field() ?>
+                        <input type="hidden" name="redirect" value="<?= View::e($fullPath) ?>">
+                        <button type="submit" name="theme" value="light"<?= $theme === 'light' ? ' class="is-on" aria-pressed="true"' : ' aria-pressed="false"' ?>><?= Icon::svg('sun') ?> <?= t('theme.light') ?></button>
+                        <button type="submit" name="theme" value="dark"<?= $theme === 'dark' ? ' class="is-on" aria-pressed="true"' : ' aria-pressed="false"' ?>><?= Icon::svg('moon') ?> <?= t('theme.dark') ?></button>
+                    </form>
                     <div class="shell-user__lang" role="group" aria-label="<?= t('shell.language') ?>">
                         <?php foreach (I18n::AVAILABLE as $code => $label): ?>
                             <form method="post" action="/lang/<?= $code ?>">
@@ -240,6 +247,9 @@ $navLink = function (array $s, string $extra = '') use ($active): string {
     ],
     'search' => [
         'hint'     => t('search.hint'),
+        // «Принять платёж» на главной (этап 7.15): тот же поиск, но только клиенты, и сразу окно платежа.
+        'payHint'  => t('search.pay_hint'),
+        'payPlaceholder' => t('search.pay_placeholder'),
         'nothing'  => t('search.nothing'),
         'failed'   => t('sales.search_failed'),
         'clients'  => t('nav.clients'),

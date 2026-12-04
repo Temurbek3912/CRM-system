@@ -257,7 +257,7 @@ grep -q 'data-pin-open="privacyPin"' <<<"$(curl -s -b "$CJAR" "$BASE/dashboard")
 cash_hide
 # shellcheck disable=SC2086
 setperms $DEFAULT_PERMS hide.show_without_pin >/dev/null
-[ "$(cash_show)" = 'data-amounts="shown"' ] && ok "выдали «Видеть суммы без PIN владельца» — кассир показывает без пароля" || bad "право hide.show_without_pin не действует"
+[ "$(cash_show)" = 'data-amounts="shown"' ] && ok "выдали «Видеть суммы без пароля владельца» — кассир показывает без пароля" || bad "право hide.show_without_pin не действует"
 cash_hide
 # shellcheck disable=SC2086
 setperms $DEFAULT_PERMS >/dev/null

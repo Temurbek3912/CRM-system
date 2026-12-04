@@ -1162,7 +1162,7 @@ $db->exec("INSERT INTO app_settings (setting_key, setting_value) VALUES ('privac
 check('включена — кассиру без права нужен пароль владельца', Privacy::pinRequired() && Privacy::needsPin());
 $_SESSION = $cashSess + ['perm_overrides' => ['hide.show_without_pin' => true]];
 $_SESSION['perm_overrides'] = ['hide.show_without_pin' => true];
-check('выдали «Видеть суммы без PIN владельца» — пароль не нужен', !Privacy::needsPin());
+check('выдали «Видеть суммы без пароля владельца» — пароль не нужен', !Privacy::needsPin());
 $_SESSION = $ownerSess;
 check('владельцу пароль не нужен никогда', !Privacy::needsPin());
 $_SESSION = $cashSess;

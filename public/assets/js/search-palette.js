@@ -2,6 +2,8 @@
  * Общий поиск: Ctrl+K (⌘K) на любой странице или кнопка [data-open-search]. Окно — #searchPalette в layout.php
  * (фокус, Tab-ловушку и Escape даёт dialog.js). Запрос — GET /search?q= (DashboardController::search):
  * клиенты, товары, чеки. ↓/↑ — выбор, Enter — открыть, Esc — закрыть. Тексты — app-data.search.
+ * [data-open-search="pay"] (плитка «Принять платёж», этап 7.15) — только клиенты, ссылка /clients/ID#pay: карточка
+ * сама открывает окно платежа (pay-modal.js), так платёж — два нажатия с главной.
  */
 (function () {
     'use strict';
@@ -16,6 +18,8 @@
     var active = -1;
     var timer = null;
     var seq = 0;
+    var mode = '';
+    var placeholder = input.getAttribute('placeholder') || '';
 
     function money(n) {
         var f = window.QP && QP.formatMoney ? QP.formatMoney(n) : String(Math.round(n));
@@ -28,7 +32,10 @@
         return e;
     }
 
-    function open() {
+    function open(how) {
+        mode = how === 'pay' ? 'pay' : '';
+        input.setAttribute('placeholder', mode === 'pay' && T.payPlaceholder ? T.payPlaceholder : placeholder);
+        input.setAttribute('aria-label', input.getAttribute('placeholder'));
         modal.style.display = 'flex';
         input.value = '';
         render(null);
@@ -82,15 +89,16 @@
         active = -1;
         input.removeAttribute('aria-activedescendant');
         if (data === null) {
-            list.appendChild(el('p', 'sp-empty', T.hint || ''));
+            list.appendChild(el('p', 'sp-empty', (mode === 'pay' ? T.payHint : T.hint) || ''));
             input.setAttribute('aria-expanded', 'false');
             return;
         }
         group(T.clients, data.clients, function (c) {
             var right = null;
             if (Number(c.debt) > 0) { right = el('span', 'badge danger', (T.debt || '') + ' ' + money(Number(c.debt))); }
-            return row('/clients/' + encodeURIComponent(c.id), c.full_name, c.phone1 || '', right);
+            return row('/clients/' + encodeURIComponent(c.id) + (mode === 'pay' ? '#pay' : ''), c.full_name, c.phone1 || '', right);
         });
+        if (mode === 'pay') { data = { products: [], sales: [] }; }
         group(T.products, data.products, function (p) {
             var right = el('span', 'sp-right', money(Number(p.sale_price)));
             return row('/products?q=' + encodeURIComponent(p.barcode || p.model), p.model, (p.barcode || '') + ' · ' + (T.stock || '') + ' ' + p.qty_in_stock, right);
@@ -139,11 +147,12 @@
     document.addEventListener('keydown', function (e) {
         if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K' || e.code === 'KeyK')) {
             e.preventDefault();
-            if (isOpen()) { input.focus(); input.select(); } else { open(); }
+            if (isOpen()) { input.focus(); input.select(); } else { open(''); }
         }
     });
     document.addEventListener('click', function (e) {
-        if (e.target.closest && e.target.closest('[data-open-search]')) { e.preventDefault(); open(); }
+        var btn = e.target.closest ? e.target.closest('[data-open-search]') : null;
+        if (btn) { e.preventDefault(); open(btn.getAttribute('data-open-search')); }
     });
     modal.addEventListener('click', function (e) { if (e.target === modal) { close(); } });
     modal.querySelector('.modal-close').addEventListener('click', close);

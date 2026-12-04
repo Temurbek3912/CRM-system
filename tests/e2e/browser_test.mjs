@@ -35,7 +35,12 @@
 // заявки приходит владельцу прямо в «Продать» и корзину не сбивает, «Разрешить» → на телефоне сам открывается вход без
 // имён → продажа с телефона → «Отключить» → доступа сразу нет. Телефон — это имя phone.test, которое браузер ведёт на
 // 127.0.0.1: для программы адрес в Host не localhost, значит, это не её компьютер. Порт в сеть не открывается.
+// Этап 7.15 «понятно ли ребёнку»: 4 задания (продать, принять платёж, напечатать наклейки, скрыть суммы) — каждое
+// за ≤ 2 нажатия с главной, у владельца и у кассира, на 1366 и 375 px; плюс замеры ui_audit.mjs: контраст текста
+// ≥ 4.5:1 в обеих темах, область нажатия ≥ 44 px на телефоне (≥ 32 на десктопе) и целые подписи.
+// Исключения и причины — в docs/AUDIT_PLAN.md, пункт 7.15.
 import { chromium } from 'playwright-core';
+import { lowContrast, smallTargets, clippedText } from './ui_audit.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -48,6 +53,8 @@ const CHANNEL = process.env.QARZ_E2E_CHANNEL || 'msedge';
 // Поиск ищет от 2 букв; «пл» есть в демо-товарах («платье»). На другой базе задайте QARZ_E2E_QUERY.
 const QUERY = process.env.QARZ_E2E_QUERY || 'пл';
 const CASH_LOGIN = process.env.QARZ_SMOKE_CASHIER || 'sardor';
+// Поиск клиента для задания «Принять платёж» (7.15): от 2 букв; в демо-базе есть «Aziza», «Nazarov» и др.
+const CLIENT_QUERY = process.env.QARZ_E2E_CLIENT || 'az';
 const CASH_PASS = process.env.QARZ_SMOKE_CASHIER_PASS || 'demo1234';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 // SQL и уборка — через Docker (как в smoke.sh).
@@ -65,6 +72,15 @@ let pinCashier = null;   // этап 7.13: кому задан тестовый 
 let lan714 = null;    // этап 7.14: устройства, выключатель, журнал и net/*.json до прогона
 let pr712 = null;     // этап 7.12: бумага по умолчанию (что было до прогона) и журнал
 
+// Исключения из правила «область нажатия ≥ 44 px» (этап 7.15; причины — в docs/AUDIT_PLAN.md):
+//   .home-who / .cl-who__t — имя и телефон стоят друг под другом в одной строке списка: раздвинуть обоих
+//     до 44 px нельзя — они перекроют друг друга; нажимается сама строка (она выше 44 px);
+//   .settings-notice, .alert, dd, p — ссылка внутри обычного текста абзаца: увеличенная область накрыла бы соседние строки;
+//   .print-bar — кнопка сама 44 px, но сверху её на 5 px перекрывает соседний ряд полоски печати.
+const TAP_SKIP = ['.home-who', '.cl-who__t', '.tl-title', '.settings-notice', '.alert', '.info-list', '.print-bar'];
+// На десктопе мышь точнее пальца: мерим только кнопки, поля и галочки (порог 32 px),
+// ссылки-подписи в строках и абзацах — исключение (WCAG AA их тоже не считает).
+const DESK_ONLY = 'button, summary, select, textarea, input:not([type=hidden]), [role=button], [role=tab], label:has(input[type=checkbox], input[type=radio], input[type=file])';
 let passed = 0;
 let failed = 0;
 const ok = (title, cond, details = '') => {
@@ -1220,6 +1236,124 @@ try {
       && (await page.goto(`${BASE}/dashboard`))?.status() === 200);
     await phoneCtx.close();
   }
+
+
+  console.log('== 4 задания «понятно ли ребёнку» (7.15): каждое за ≤ 2 нажатия с главной');
+  // Нажатие — это нажатие мышью или пальцем; набор текста и скан не считаются. Задание засчитано, когда
+  // открыт экран, где дело можно довести до конца: продать — поле скана в фокусе и «Оформить» на месте;
+  // платёж — окно «Принять платёж» нужного клиента с подставленной суммой; наклейки — товар отмечен и «Печать»
+  // доступна; скрыть — суммы скрыты. Деньги нигде не проводятся — только открываются экраны, потом Escape.
+  const fourTasks = async (p, who, width) => {
+    const tag = `${who}, ${width} px`;
+    const amountsOf = () => p.evaluate(() => document.body.getAttribute('data-amounts'));
+    const home = async () => { await p.goto(`${BASE}/dashboard`); await p.waitForLoadState('networkidle'); };
+    const show = async () => { if ((await amountsOf()) !== 'shown') { await Promise.all([p.waitForEvent('load'), p.click('.shell-top [data-privacy-toggle]')]); } };
+
+    // 1. Продать: плитка «Продать» (1 нажатие).
+    await home(); await show(); await home();
+    await Promise.all([p.waitForURL(/\/sales\/create$/), p.click('.home-acts .ui-act--big')]);
+    await p.waitForLoadState('networkidle');
+    ok(`${tag}: «Продать» — 1 нажатие, поле скана в фокусе, «Оформить» на экране`,
+      (await p.evaluate(() => document.activeElement && document.activeElement.id === 'productSearch'))
+      && await p.locator('#saleSubmit').isVisible(), p.url());
+
+    // 2. Принять платёж: плитка (1) → клиент из списка (2).
+    await home();
+    await p.click('.home-acts [data-open-search="pay"]');
+    await p.locator('#searchPalette').waitFor({ state: 'visible' });
+    const payPh = await p.locator('#spInput').getAttribute('placeholder');
+    await p.fill('#spInput', CLIENT_QUERY);
+    await p.locator('#spResults a.sp-item').first().waitFor({ timeout: 5000 });
+    const onlyClients = await p.locator('#spResults a.sp-item').evaluateAll((a) => a.every((x) => /\/clients\/\d+#pay$/.test(x.getAttribute('href'))));
+    await Promise.all([p.waitForURL(/\/clients\/\d+/), p.locator('#spResults a.sp-item').first().click()]);
+    await p.locator('#payModal').waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+    const paySum = await p.locator('#payAmount').inputValue().catch(() => '');
+    ok(`${tag}: «Принять платёж» — 2 нажатия, окно платежа с суммой открылось само`,
+      (payPh || '').length > 0 && onlyClients && await p.locator('#payModal').isVisible() && paySum !== '' && paySum !== '0',
+      `${payPh} | ${paySum} | ${p.url()}`);
+    ok(`${tag}: в адресе не осталось #pay — обновление не откроет окно заново`, !p.url().includes('#pay'), p.url());
+    await p.keyboard.press('Escape');
+
+    // 3. Напечатать наклейки: плитка (1) → галочка у товара (2) → «Печать» стала доступна.
+    await home();
+    await Promise.all([p.waitForURL(/\/barcodes$/), p.click('.home-acts .c-codes')]);
+    await p.waitForLoadState('networkidle');
+    const printBtn = width === 375 ? '#bcFloatPrint' : '#bcPrint';   // на телефоне кнопка внизу экрана
+    const offBefore = await p.locator(printBtn).isDisabled();
+    await p.locator('.bc-check input[data-pick]:not([disabled])').first().click();
+    await p.waitForTimeout(250);
+    ok(`${tag}: «Печать наклеек» — 2 нажатия, «Печать» стала доступна`,
+      offBefore && !(await p.locator(printBtn).isDisabled()) && await p.locator(printBtn).isVisible());
+    await p.locator('.bc-check input[data-pick]:checked').first().click();   // убрали за собой
+
+    // 4. Скрыть суммы: глаз в шапке (1).
+    await home(); await show(); await home();
+    const eyeText = (await p.locator('.shell-hide__t').first().textContent() || '').trim();
+    const eyeBox = await p.locator('.shell-hide').first().boundingBox();
+    await Promise.all([p.waitForEvent('load'), p.click('.shell-top [data-privacy-toggle]')]);
+    ok(`${tag}: «Скрыть» — 1 нажатие, суммы скрыты`, (await amountsOf()) === 'hidden'
+      && await p.locator('main .ui-veil').isVisible());
+    ok(`${tag}: у глаза видна подпись «${eyeText}» и кнопка не меньше 44 px`,
+      eyeText !== '' && !!eyeBox && eyeBox.width >= 43.5 && eyeBox.height >= 43.5, JSON.stringify(eyeBox));
+    await show();
+  };
+
+  for (const w of [1366, 375]) {
+    await page.setViewportSize({ width: w, height: w === 375 ? 812 : 840 });
+    await fourTasks(page, 'владелец', w);
+  }
+  await page.setViewportSize({ width: 1366, height: 840 });
+
+  // Те же 4 задания кассиром: права набора «кассир» (продажа, платёж, наклейки есть; скрыть может кто угодно).
+  for (const w of [1366, 375]) {
+    const cashCtx = await browser.newContext({ viewport: { width: w, height: w === 375 ? 812 : 840 }, locale: 'ru-RU', hasTouch: w === 375, isMobile: w === 375 });
+    const cash = await cashCtx.newPage();
+    cash.on('pageerror', (e) => jsErrors.push(`${cash.url()}: ${e.message}`));
+    await cash.goto(`${BASE}/login?as=owner`);
+    await cash.fill('#username', CASH_LOGIN);
+    await cash.fill('#password', CASH_PASS);
+    await Promise.all([cash.waitForURL(/\/dashboard/), cash.click('form[action="/login"] button[type=submit]')]);
+    ok(`кассир, ${w} px: на главной есть все три плитки заданий`,
+      (await cash.locator('.home-acts .ui-act--big').count()) === 1
+      && (await cash.locator('.home-acts [data-open-search="pay"]').count()) === 1
+      && (await cash.locator('.home-acts .c-codes').count()) === 1);
+    await fourTasks(cash, 'кассир', w);
+    await cashCtx.close();
+  }
+
+  console.log('== Замеры 7.15: контраст, область нажатия, целые подписи');
+  const lab = await (await browser.newContext()).newPage();
+  const setTheme715 = (p, t) => p.evaluate((x) => { if (x === 'dark') { document.documentElement.setAttribute('data-theme', x); } else { document.documentElement.removeAttribute('data-theme'); } }, t);
+  const AUDIT_PAGES = ['/dashboard', '/sales/create', '/clients', '/clients/1', '/products', '/barcodes', '/cash', '/settings?tab=shop'];
+  for (const w of [1366, 375]) {
+    await page.setViewportSize({ width: w, height: w === 375 ? 812 : 840 });
+    const badContrast = [];
+    const badTap = [];
+    const badClip = [];
+    for (const path of AUDIT_PAGES) {
+      const r = await page.goto(BASE + path);
+      if (r.status() !== 200) { continue; }
+      await page.waitForLoadState('networkidle');
+      if ((await page.evaluate(() => document.body.getAttribute('data-amounts'))) === 'hidden') {
+        await Promise.all([page.waitForEvent('load'), page.click('.shell-top [data-privacy-toggle]')]);
+        await page.goto(BASE + path); await page.waitForLoadState('networkidle');
+      }
+      for (const t of ['light', 'dark']) {
+        await setTheme715(page, t);
+        await page.waitForTimeout(200);
+        (await lowContrast(page, lab)).bad.forEach((m) => badContrast.push(`${path} ${t}: ${m}`));
+      }
+      await setTheme715(page, 'light');
+      await page.waitForTimeout(150);
+      (await smallTargets(page, w === 375 ? { min: 44, skip: TAP_SKIP } : { min: 32, only: DESK_ONLY, skip: TAP_SKIP })).bad.forEach((m) => badTap.push(`${path}: ${m}`));
+      (await clippedText(page)).forEach((m) => badClip.push(`${path}: ${m}`));
+    }
+    ok(`${w} px: весь текст читаем в обеих темах (≥ 4.5:1)`, badContrast.length === 0, badContrast.slice(0, 6).join(' | '));
+    ok(`${w} px: область нажатия ≥ ${w === 375 ? 44 : 32} px`, badTap.length === 0, badTap.slice(0, 6).join(' | '));
+    ok(`${w} px: подписи помещаются целиком`, badClip.length === 0, badClip.slice(0, 6).join(' | '));
+  }
+  await lab.context().close();
+  await page.setViewportSize({ width: 1366, height: 840 });
 
   console.log('== Телефон (375 px): нижняя панель, «Ещё», выход');
   await page.setViewportSize({ width: 375, height: 812 });

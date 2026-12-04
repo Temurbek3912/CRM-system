@@ -120,12 +120,13 @@ class View
     public static function avatarGradient(string $seed): string
     {
         $palette = [
-            ['#8f4478', '#5c2350'], // plum
-            ['#4c7188', '#2e4a5c'], // blue
-            ['#b9783a', '#8a5726'], // copper
-            ['#4f7d5f', '#2f5540'], // green
-            ['#a45a53', '#7a3c37'], // terracotta
-            ['#6d6088', '#443b5c'], // indigo
+            // Этап 7.15: оттенки темнее прежних — белые буквы поверх давали 3.7–4.4:1 вместо 4.5:1.
+            ['#7a3a66', '#4e1e44'], // plum
+            ['#3f6075', '#27404f'], // blue
+            ['#9a6020', '#6f4418'], // copper
+            ['#41694f', '#294a38'], // green
+            ['#8c463f', '#66302c'], // terracotta
+            ['#5b5075', '#39314e'], // indigo
         ];
         $i = crc32($seed) % count($palette);
         [$from, $to] = $palette[$i];
