@@ -98,6 +98,14 @@ function consistencyProblems(PDO $db): array
     foreach ($q("SELECT id, qty_in_stock FROM products WHERE qty_in_stock < 0") as $r) {
         $problems[] = "товар {$r['id']}: отрицательный остаток {$r['qty_in_stock']}";
     }
+    // Размеры (этап 7.17): у товара с размерами сумма размеров должна равняться остатку товара.
+    foreach ($q("SELECT v.product_id, SUM(v.qty) AS s, p.qty_in_stock FROM product_variants v JOIN products p ON p.id = v.product_id
+                 GROUP BY v.product_id, p.qty_in_stock HAVING s <> p.qty_in_stock") as $r) {
+        $problems[] = "товар {$r['product_id']}: сумма размеров {$r['s']} не равна остатку {$r['qty_in_stock']}";
+    }
+    foreach ($q("SELECT id, product_id, qty FROM product_variants WHERE qty < 0") as $r) {
+        $problems[] = "размер {$r['id']} товара {$r['product_id']}: отрицательный остаток {$r['qty']}";
+    }
     return $problems;
 }
 
@@ -138,6 +146,11 @@ try {
                            FROM sale_items si
                            LEFT JOIN (SELECT sale_item_id, SUM(quantity) AS qty FROM returns GROUP BY sale_item_id) r ON r.sale_item_id = si.id
                            WHERE si.id IN (' . in($items) . ') GROUP BY si.product_id')->fetchAll(PDO::FETCH_KEY_PAIR);
+    // То же по размерам (этап 7.17): штуки возвращаются в тот же размер, иначе сумма размеров разошлась бы с остатком.
+    $restockVariants = $db->query('SELECT si.variant_id, SUM(si.quantity) - COALESCE(SUM(r.qty), 0) AS q
+                           FROM sale_items si
+                           LEFT JOIN (SELECT sale_item_id, SUM(quantity) AS qty FROM returns GROUP BY sale_item_id) r ON r.sale_item_id = si.id
+                           WHERE si.variant_id IS NOT NULL AND si.id IN (' . in($items) . ') GROUP BY si.variant_id')->fetchAll(PDO::FETCH_KEY_PAIR);
 
     $movements = $col('SELECT id FROM cash_movements WHERE sale_id IN (' . in($sales) . ') OR plan_id IN (' . in($plans) . ')
                        OR payment_id IN (' . in(array_merge($payments, $planPayments)) . ') OR return_id IN (' . in($returns) . ')
@@ -180,6 +193,10 @@ try {
     $stock = $db->prepare('UPDATE products SET qty_in_stock = qty_in_stock + :q WHERE id = :id');
     foreach ($restock as $pid => $q) {
         $stock->execute(['q' => (int) $q, 'id' => (int) $pid]);
+    }
+    $stockV = $db->prepare('UPDATE product_variants SET qty = qty + :q WHERE id = :id');
+    foreach ($restockVariants as $vid => $q) {
+        $stockV->execute(['q' => (int) $q, 'id' => (int) $vid]);
     }
     $debts = new DebtService($db);
     foreach ($touchedPlans as $planId) {

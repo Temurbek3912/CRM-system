@@ -5,7 +5,7 @@
  * скриптов нет, CSP script-src 'self'. Деньги считает сервер (SaleService) — здесь только подсказки кассиру.
  */
 (function () {
-    var cart = [];               // [{product_id, model, photo, quantity, unit_price, stock, payment_method}]
+    var cart = [];               // [{product_id, variant_id, variant_name, model, photo, quantity, unit_price, stock, payment_method}]
     var selectedClient = null;   // строка из /clients/search: id, full_name, phone1, debt, overdue, grade, credit_limit
     var payMode = 'cash';        // 'cash' | 'card' | 'credit'
     var nowMethod = 'cash';      // чем платят сейчас при рассрочке (взнос и товары без «в долг»)
@@ -130,6 +130,8 @@
                 + (onlyWh ? '<span class="sell-wh">' + esc(whText(p)) + '</span>' : esc(MSG.stockWord) + ' ' + Number(p.qty_in_stock)) + '</div></div>';
             div.addEventListener('click', function () {
                 onProductInput.cancel(); searchGen++;
+                // Товар с размерами (этап 7.17) — сначала выбрать размер плиткой.
+                if (hasSizes(p) && !onlyWh) { showSizePick(p); return; }
                 if (!addToCart(p)) { return; }
                 productResults.style.display = 'none'; productSearch.value = ''; focusSearchQuietly();
             });
@@ -179,8 +181,16 @@
         searchGen++;   // ответы на прежние запросы (набор, фокус) больше не нужны
         runProductSearch(q, function (items) {
             var exact = items.find(function (p) { return p.barcode === q; });
-            if (items.length === 1 || exact) {
-                if (!addToCart(exact || items[0])) { return; }
+            // Штрихкод размера (этап 7.17): сервер прислал pick_variant — добавляем сразу этот размер.
+            var picked = items.find(function (p) { return Number(p.pick_variant || 0) > 0; });
+            if (picked) {
+                if (!addToCart(picked, Number(picked.pick_variant))) { return; }
+                productSearch.value = '';
+                productResults.style.display = 'none';
+            } else if (items.length === 1 || exact) {
+                var one = exact || items[0];
+                if (hasSizes(one) && !onlyInWarehouse(one)) { showSizePick(one); return; }
+                if (!addToCart(one)) { return; }
                 productSearch.value = '';
                 productResults.style.display = 'none';
             } else if (!items.length) {
@@ -219,20 +229,80 @@
     function onlyInWarehouse(p) { return Number(p.qty_in_stock) <= 0 && Number(p.qty_wh) > 0; }
     function whText(p) { return tpl(MSG.inWarehouse, { n: Number(p.qty_wh) }); }
 
-    // false — товар не добавлен (лежит только на складе): подсказка остаётся в списке под поиском.
-    function addToCart(p) {
+    // ---------- Размеры (этап 7.17) ----------
+    function hasSizes(p) { return !!(p.variants && p.variants.length); }
+    function variantById(p, id) {
+        var found = null;
+        (p.variants || []).forEach(function (v) { if (Number(v.id) === Number(id)) { found = v; } });
+        return found;
+    }
+
+    /**
+     * Выбор размера плитками: товар с размерами нельзя продать «вообще» — продаётся конкретный размер, и остаток
+     * меняется у него. Плитки показываются там же, где список товаров, — кассиру не нужно никуда переходить.
+     * Размер, которого нет, отключён. Esc и «Назад» возвращают список.
+     */
+    function showSizePick(p) {
+        productResults.innerHTML = '';
+        var head = document.createElement('div');
+        head.className = 'item muted sell-sizes__head';
+        head.innerHTML = '<b>' + esc(p.model) + '</b><span>' + esc(MSG.pickSize) + '</span>';
+        productResults.appendChild(head);
+        var box = document.createElement('div');
+        box.className = 'sell-sizes';
+        (p.variants || []).forEach(function (v) {
+            var left = Math.min(Number(v.qty), Number(p.qty_in_stock));
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'sell-size';
+            b.innerHTML = '<b>' + esc(v.name) + '</b><small>' + esc(MSG.stockWord) + ' ' + left + '</small>';
+            if (left <= 0) {
+                b.disabled = true;
+                b.title = MSG.sizeOut;
+            } else {
+                b.addEventListener('click', function () {
+                    if (!addToCart(p, v.id)) { return; }
+                    productResults.style.display = 'none'; productSearch.value = ''; focusSearchQuietly();
+                });
+            }
+            box.appendChild(b);
+        });
+        productResults.appendChild(box);
+        var back = document.createElement('button');
+        back.type = 'button';
+        back.className = 'ui-btn ui-btn--ghost ui-btn--sm sell-sizes__back';
+        back.textContent = MSG.sizeBack;
+        back.addEventListener('click', function () { productSearch.focus(); browse(); });
+        productResults.appendChild(back);
+        productResults.style.display = 'block';
+        var first = box.querySelector('button:not([disabled])');
+        if (first) { first.focus(); }
+    }
+
+    // false — товар не добавлен (лежит только на складе или у размера нечего продать): подсказка остаётся под поиском.
+    function addToCart(p, variantId) {
         if (onlyInWarehouse(p)) {
             showSearchNote(p.model + ': ' + whText(p));
             return false;
         }
         var id = Number(p.id);
-        var existing = cart.find(function (c) { return c.product_id === id; });
+        // Размер (этап 7.17): остаток строки — меньшее из остатка размера и остатка товара в магазине.
+        var v = variantId ? variantById(p, variantId) : null;
+        if (hasSizes(p) && !v) { showSizePick(p); return false; }
+        var stock = v ? Math.min(Number(v.qty), Number(p.qty_in_stock)) : Number(p.qty_in_stock);
+        if (v && stock <= 0) {
+            showSearchNote(p.model + ' · ' + v.name + ': ' + MSG.sizeOut);
+            return false;
+        }
+        var vid = v ? Number(v.id) : null;
+        var existing = cart.find(function (c) { return c.product_id === id && (c.variant_id || null) === vid; });
         if (existing) {
             if (existing.quantity < existing.stock) existing.quantity++;
             lastTouchedIdx = cart.indexOf(existing);
         } else {
-            cart.push({ product_id: id, model: p.model, photo: p.photo || '', quantity: 1, unit_price: Number(p.sale_price), card_price: Number(p.sale_price),
-                stock: Number(p.qty_in_stock), payment_method: payMode === 'credit' ? 'installment' : 'cash' });
+            cart.push({ product_id: id, variant_id: vid, variant_name: v ? v.name : '', model: p.model, photo: p.photo || '', quantity: 1,
+                unit_price: Number(p.sale_price), card_price: Number(p.sale_price),
+                stock: stock, payment_method: payMode === 'credit' ? 'installment' : 'cash' });
             lastTouchedIdx = cart.length - 1;
         }
         renderCart();
@@ -260,7 +330,9 @@
             var tr = document.createElement('tr');
             if (idx === lastTouchedIdx) { tr.className = 'just-added'; }
             tr.innerHTML =
-                '<td><div class="sell-name">' + thumbHtml(item.photo, item.model) + '<div><strong>' + esc(item.model) + '</strong><span class="sub">' + esc(tpl(MSG.inStock, { count: item.stock })) + '</span></div></div></td>' +
+                '<td><div class="sell-name">' + thumbHtml(item.photo, item.model) + '<div><strong>' + esc(item.model) + '</strong>'
+                    + (item.variant_name ? '<span class="gd-vsize gd-vsize--row">' + esc(item.variant_name) + '</span>' : '')
+                    + '<span class="sub">' + esc(tpl(MSG.inStock, { count: item.stock })) + '</span></div></div></td>' +
                 '<td class="num"><input type="number" min="0" step="any" value="' + item.unit_price + '" data-idx="' + idx + '" class="priceInput" aria-label="' + escAttr(MSG.price + ': ' + item.model) + '"' + (CAN_CHANGE_PRICE ? '' : ' readonly tabindex="-1" title="' + escAttr(MSG.priceLocked) + '"') + '></td>' +
                 '<td><span class="stepper">' +
                     '<button type="button" class="qtyStep" data-idx="' + idx + '" data-d="-1" aria-label="' + escAttr(MSG.less + ': ' + item.model) + '"' + (item.quantity <= 1 ? ' disabled' : '') + '>−</button>' +
@@ -691,7 +763,7 @@
                 user: D.userId, mark: D.loginMark, at: Date.now(), sent: sent === true,
                 once: form.querySelector('input[name=_once]').value, client: selectedClient ? Number(selectedClient.id) : 0,
                 pay: payMode, now: nowMethod, months: monthsInput.value, down: downInput.value,
-                items: cart.map(function (i) { return { id: i.product_id, n: i.quantity, price: i.unit_price, card: i.card_price, pay: i.payment_method }; })
+                items: cart.map(function (i) { return { id: i.product_id, v: i.variant_id || 0, n: i.quantity, price: i.unit_price, card: i.card_price, pay: i.payment_method }; })
             }));
         } catch (e) { /* хранилище закрыто или полно — корзина просто не запомнится */ }
     }
@@ -714,16 +786,22 @@
             var changed = false;
             var restored = 0;
             d.items.forEach(function (i) {
-                if (cart.some(function (c) { return c.product_id === Number(i.id); })) { return; }   // уже успели добавить заново
+                var vid = Number(i.v) || null;
+                if (cart.some(function (c) { return c.product_id === Number(i.id) && (c.variant_id || null) === vid; })) { return; }   // уже успели добавить заново
                 var p = res[0].find(function (x) { return Number(x.id) === Number(i.id); });
-                var stock = p ? Number(p.qty_in_stock) : 0;
+                if (!p) { changed = true; return; }
+                // Размер (этап 7.17): остаток берём свежий у самого размера; размер убрали — строка не возвращается.
+                var v = vid ? variantById(p, vid) : null;
+                if (hasSizes(p) && !v) { changed = true; return; }
+                var stock = v ? Math.min(Number(v.qty), Number(p.qty_in_stock)) : Number(p.qty_in_stock);
                 var n = Math.min(Math.max(1, Number(i.n) || 1), stock);
                 if (n < Number(i.n)) { changed = true; }
                 if (n < 1) { return; }
                 // Цена — из карточки товара на сейчас; своя цена остаётся, только если её можно менять и карточка прежняя.
                 var card = Number(p.sale_price);
                 var own = CAN_CHANGE_PRICE && Number(i.card) === card && Number(i.price) >= 0;
-                cart.push({ product_id: Number(p.id), model: p.model, photo: p.photo || '', quantity: n, unit_price: own ? Number(i.price) : card,
+                cart.push({ product_id: Number(p.id), variant_id: v ? Number(v.id) : null, variant_name: v ? v.name : '',
+                    model: p.model, photo: p.photo || '', quantity: n, unit_price: own ? Number(i.price) : card,
                     card_price: card, stock: stock, payment_method: i.pay === 'installment' ? 'installment' : 'cash' });
                 restored++;
             });
@@ -775,7 +853,7 @@
         }
         document.getElementById('cashMethodInput').value = effectiveMethod();
         document.getElementById('cartJsonInput').value = JSON.stringify(cart.map(function (i) {
-            return { product_id: i.product_id, quantity: i.quantity, unit_price: i.unit_price, payment_method: i.payment_method };
+            return { product_id: i.product_id, variant_id: i.variant_id || null, quantity: i.quantity, unit_price: i.unit_price, payment_method: i.payment_method };
         }));
         saveDraft(true);
     });

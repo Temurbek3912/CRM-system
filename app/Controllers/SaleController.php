@@ -259,7 +259,8 @@ class SaleController
         $stmt->execute(['id' => $sale['client_id']]);
         $client = $stmt->fetch(\PDO::FETCH_ASSOC) ?: [];
         $stmt = $db->prepare(
-            "SELECT si.quantity, si.unit_price, si.line_total, p.model FROM sale_items si JOIN products p ON p.id = si.product_id
+            "SELECT si.quantity, si.unit_price, si.line_total, p.model, v.name AS variant_name
+             FROM sale_items si JOIN products p ON p.id = si.product_id LEFT JOIN product_variants v ON v.id = si.variant_id
              WHERE si.sale_id = :id AND si.payment_method = 'installment' ORDER BY si.id"
         );
         $stmt->execute(['id' => $saleId]);
@@ -361,7 +362,8 @@ class SaleController
         }
 
         $items = $db->prepare(
-            'SELECT si.*, p.model FROM sale_items si JOIN products p ON p.id = si.product_id WHERE si.sale_id = :id'
+            'SELECT si.*, p.model, v.name AS variant_name FROM sale_items si JOIN products p ON p.id = si.product_id'
+            . ' LEFT JOIN product_variants v ON v.id = si.variant_id WHERE si.sale_id = :id'
         );
         $items->execute(['id' => $id]);
 

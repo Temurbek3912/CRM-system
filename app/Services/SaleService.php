@@ -20,6 +20,7 @@ final class SaleService
      *   cash_method:string, can_change_price:bool, can_exceed_limit?:bool, default_credit_limit?:?float
      * } $in
      *   cart — строки из формы: product_id, quantity, unit_price (необязательно), payment_method ('cash'|'installment').
+     *          variant_id — размер (этап 7.17): у товара с размерами обязателен, у остальных не нужен.
      *   can_change_price — можно ли продать не по цене из карточки товара (кассиру нельзя — решение владельца).
      *   can_exceed_limit — можно ли продать в долг сверх лимита клиента (кассиру нельзя); default_credit_limit — общий лимит.
      *
@@ -75,6 +76,33 @@ final class SaleService
                 throw new FinanceException('err.sale_insufficient_stock', ['model' => $product['model'], 'qty' => $shop]);
             }
 
+            // Размер (этап 7.17): у товара с размерами продаётся конкретный размер, и остаток меняется у него.
+            // Без размеров всё как раньше — variant_id остаётся NULL.
+            $variantId = (int) ($line['variant_id'] ?? 0) ?: null;
+            $variantName = null;
+            if (Variants::has($this->db, $productId)) {
+                if ($variantId === null) {
+                    throw new FinanceException('err.sale_variant_required', ['model' => $product['model']]);
+                }
+                $variant = null;
+                foreach (Variants::listFor($this->db, $productId) as $v) {
+                    if ((int) $v['id'] === $variantId) {
+                        $variant = $v;
+                    }
+                }
+                if ($variant === null) {
+                    throw new FinanceException('err.sale_variant_missing', ['model' => $product['model']]);
+                }
+                $variantName = (string) $variant['name'];
+                $vQty = (int) $variant['qty'];
+                if ($qty > $vQty) {
+                    throw new FinanceException('err.sale_variant_short', ['model' => $product['model'], 'size' => $variantName, 'qty' => $vQty]);
+                }
+            } else {
+                // Размер прислали товару без размеров — просто не записываем его (чек остаётся как раньше).
+                $variantId = null;
+            }
+
             $listPrice = (float) $product['sale_price'];
             $unitPrice = isset($line['unit_price']) ? Amount::round((float) $line['unit_price']) : $listPrice;
             if ($unitPrice < 0) {
@@ -89,6 +117,8 @@ final class SaleService
 
             $lines[] = [
                 'product'        => $product,
+                'variant_id'     => $variantId,
+                'variant_name'   => $variantName,
                 'quantity'       => $qty,
                 'unit_price'     => $unitPrice,
                 // Себестоимость — всегда из базы, не из браузера.
@@ -168,8 +198,8 @@ final class SaleService
             $this->db->prepare('UPDATE sales SET receipt_number = :r WHERE id = :id')->execute(['r' => $receipt, 'id' => $saleId]);
 
             $itemStmt = $this->db->prepare(
-                'INSERT INTO sale_items (sale_id, product_id, quantity, unit_price, unit_cost, line_total, payment_method)
-                 VALUES (:sale, :product, :qty, :price, :cost, :total, :method)'
+                'INSERT INTO sale_items (sale_id, product_id, variant_id, quantity, unit_price, unit_cost, line_total, payment_method)
+                 VALUES (:sale, :product, :variant, :qty, :price, :cost, :total, :method)'
             );
             // Остаток магазина — под блокировкой строки товара (тот же порядок, что у перемещения Stock::move):
             // одновременные продажа и перемещение одного товара идут по очереди.
@@ -177,7 +207,7 @@ final class SaleService
             $stockStmt = $this->db->prepare('UPDATE products SET qty_in_stock = qty_in_stock - :qty WHERE id = :id AND qty_in_stock >= :qty2');
             foreach ($lines as $l) {
                 $itemStmt->execute([
-                    'sale' => $saleId, 'product' => $l['product']['id'], 'qty' => $l['quantity'],
+                    'sale' => $saleId, 'product' => $l['product']['id'], 'variant' => $l['variant_id'], 'qty' => $l['quantity'],
                     'price' => $l['unit_price'], 'cost' => $l['unit_cost'],
                     'total' => Amount::round($l['unit_price'] * $l['quantity']), 'method' => $l['payment_method'],
                 ]);
@@ -192,6 +222,17 @@ final class SaleService
                 if ($rows === 0) {
                     // Кто-то другой успел продать этот же товар первым — отменяем всё.
                     throw new FinanceException('err.sale_sold_out', ['model' => $l['product']['model']]);
+                }
+                // Размер (этап 7.17): остаток размера под блокировкой его строки, в той же транзакции и после
+                // блокировки товара — сумма размеров остаётся равной общему остатку. Не хватило (кто-то успел
+                // продать этот же размер) — весь чек отменяется.
+                if ($l['variant_id'] !== null) {
+                    $v = Variants::lockOne($this->db, $l['variant_id'], (int) $l['product']['id']);
+                    if ($v === null || (int) $v['qty'] < $l['quantity'] || !Variants::addQty($this->db, $l['variant_id'], -$l['quantity'])) {
+                        throw new FinanceException('err.sale_variant_sold_out', [
+                            'model' => $l['product']['model'], 'size' => (string) $l['variant_name'],
+                        ]);
+                    }
                 }
             }
 

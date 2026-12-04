@@ -26,6 +26,16 @@ class Barcode
         return $base . $check;
     }
 
+    /**
+     * Код размера товара (этап 7.17): тот же внутренний диапазон, но с префиксом «201», чтобы код размера
+     * никогда не совпал с кодом товара («200…»). Нужен, чтобы сканер находил сразу размер, если бирка на нём.
+     */
+    public static function generateForVariant(int $variantId): string
+    {
+        $base = '201' . str_pad((string) $variantId, 9, '0', STR_PAD_LEFT);
+        return $base . self::checksum($base);
+    }
+
     private static function checksum(string $code12): string
     {
         $sum = 0;

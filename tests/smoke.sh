@@ -761,11 +761,13 @@ grep -q "\"id\":$SP1," <<<"$page" && grep -q 'data-cost-col' <<<"$page" && ok "/
 srch="$(curl -s -b "$JAR" "$BASE/products/receive/search?q=$TAG")"
 grep -q "\"id\":$SP2," <<<"$srch" && grep -q '"cost":' <<<"$srch" && ok "поиск для прихода по коду с бирки, закупка видна владельцу" || bad "поиск прихода: $srch"
 Q1="$(qsql0 "SELECT qty_in_stock FROM products WHERE id=$SP1")"; Q2="$(qsql0 "SELECT qty_in_stock FROM products WHERE id=$SP2")"
+# У товара 7.6 есть размеры (этап 7.17): приход идёт строкой на размер, общий остаток считается так же.
+V1S="$(qsql0 "SELECT id FROM product_variants WHERE product_id=${SP1:-0} AND name='S'")"
 rcv() {
   curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$T" --data-urlencode "_once=$ONCE" \
-    --data-urlencode "items[0][id]=$SP1" --data-urlencode "items[0][qty]=3" --data-urlencode "items[0][cost]=210 000" \
+    --data-urlencode "items[0][id]=$SP1" --data-urlencode "items[0][variant_id]=$V1S" --data-urlencode "items[0][qty]=3" --data-urlencode "items[0][cost]=210 000" \
     --data-urlencode "items[1][id]=$SP2" --data-urlencode "items[1][qty]=4" --data-urlencode "items[1][cost]=" \
-    --data-urlencode "items[2][id]=$SP1" --data-urlencode "items[2][qty]=1" --data-urlencode "supplier=Smoke supplier" "$BASE/products/receive"
+    --data-urlencode "items[2][id]=$SP1" --data-urlencode "items[2][variant_id]=$V1S" --data-urlencode "items[2][qty]=1" --data-urlencode "supplier=Smoke supplier" "$BASE/products/receive"
 }
 res="$(rcv)"
 RC="$(qsql0 "SELECT MAX(id) FROM stock_receipts WHERE supplier='Smoke supplier'")"
@@ -786,7 +788,7 @@ page="$(curl -s -b "$JAR" -c "$JAR" "$BASE/products/receive")"
 T="$(grep -o 'name="_csrf" value="[^"]*"' <<<"$page" | head -1 | sed 's/.*value="//;s/"$//')"
 ONCE="$(grep -o 'name="_once" value="[^"]*"' <<<"$page" | sed 's/.*value="//;s/"$//')"
 res=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$T" --data-urlencode "_once=$ONCE" \
-  --data-urlencode "items[0][id]=$SP1" --data-urlencode "items[0][qty]=2" --data-urlencode "items[1][id]=999999" --data-urlencode "items[1][qty]=1" "$BASE/products/receive")
+  --data-urlencode "items[0][id]=$SP1" --data-urlencode "items[0][variant_id]=$V1S" --data-urlencode "items[0][qty]=2" --data-urlencode "items[1][id]=999999" --data-urlencode "items[1][qty]=1" "$BASE/products/receive")
 [ "$(qsql0 "SELECT qty_in_stock FROM products WHERE id=$SP1")" = "$N1" ] && [ "$(qsql0 "SELECT COUNT(*) FROM stock_receipts WHERE id > $RC")" = "0" ] \
   && ok "приход с чужим/несуществующим товаром не проводится целиком (откат)" || bad "приход с чужим товаром частично проведён"
 grep -q "Smoke supplier" <<<"$page" && grep -q "/barcodes?receipt=$RC" <<<"$page" && ok "«Последние приходы»: поставщик и наклейки на приход" || bad "нет последних приходов"
@@ -886,6 +888,98 @@ docker compose exec -T db mariadb -uqarz -pqarz qarz_pro -e "DELETE FROM stock_m
 [ "$(qsql0 "SELECT GROUP_CONCAT(id, ':', qty_in_stock ORDER BY id) FROM products")" = "$ST77" ] \
   && [ "$(qsql0 "SELECT COALESCE(GROUP_CONCAT(product_id, ':', qty ORDER BY product_id), '') FROM product_stock")" = "$WH77" ] \
   && ok "тестовый товар и перемещения убраны; остатки демо по местам как были" || bad "после 7.7 остались следы"
+
+echo "== Этап 7.17: размеры товара — остаток у каждого"
+show_amounts "$JAR"
+P717="$(qsql0 "SELECT COALESCE(MAX(id),0) FROM products")"
+R717="$(qsql0 "SELECT COALESCE(MAX(id),0) FROM stock_receipts")"
+LOG717="$(qsql0 "SELECT COALESCE(MAX(id),0) FROM activity_log")"
+ST717="$(qsql0 "SELECT GROUP_CONCAT(id, ':', qty_in_stock ORDER BY id) FROM products")"
+[ "$(qsql0 "SELECT COUNT(*) FROM product_variants")" = "0" ] && ok "миграция 021 на демо-базе: у нынешних товаров размеров нет" || bad "в демо-базе появились размеры у старых товаров"
+[ "$(qsql0 "SELECT COUNT(*) FROM sale_items WHERE variant_id IS NOT NULL")" = "0" ] && ok "в прежних чеках размер не записан (как было)" || bad "в прежних чеках появился размер"
+# Товар с размерами: S·2, M·3 → остаток товара 5, остаток у каждого размера свой.
+T="$(csrf /products)"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" -F "_csrf=$T" -F "model=Smoke 717 sizes" -F "sale_price=120000" \
+  -F "size_name[]=S" -F "size_qty[]=2" -F "size_name[]=M" -F "size_qty[]=3" "$BASE/products"
+SP17="$(qsql0 "SELECT id FROM products WHERE model='Smoke 717 sizes' ORDER BY id DESC LIMIT 1")"
+sizes17() { qsql0 "SELECT GROUP_CONCAT(name, ':', qty ORDER BY sort, id) FROM product_variants WHERE product_id=${SP17:-0}"; }
+total17() { qsql0 "SELECT qty_in_stock FROM products WHERE id=${SP17:-0}"; }
+[ -n "$SP17" ] && [ "$(sizes17)" = "S:2,M:3" ] && [ "$(total17)" = "5" ] \
+  && ok "новый товар №$SP17 с размерами: S·2, M·3, остаток товара 5 = сумма размеров" || bad "товар с размерами: $SP17 $(sizes17) $(total17)"
+VM17="$(qsql0 "SELECT id FROM product_variants WHERE product_id=${SP17:-0} AND name='M'")"
+VMC17="$(qsql0 "SELECT barcode FROM product_variants WHERE id=${VM17:-0}")"
+case "$VMC17" in 201*) ok "у размера свой штрихкод $VMC17";; *) bad "штрихкод размера: $VMC17";; esac
+page="$(curl -s -b "$JAR" "$BASE/products?q=Smoke+717")"
+grep -q 'gd-vsize' <<<"$page" && grep -q 'S <b>2</b>' <<<"$page" && grep -q 'M <b>3</b>' <<<"$page" \
+  && ok "«Товары»: у размеров виден свой остаток" || bad "в списке товаров нет остатков по размерам"
+srch="$(curl -s -b "$JAR" "$BASE/products/search?q=Smoke+717")"
+grep -q "\"variants\":\[{\"id\":[0-9]*,\"name\":\"S\",\"qty\":2},{\"id\":$VM17,\"name\":\"M\",\"qty\":3}\]" <<<"$srch" \
+  && ok "«Продать»: поиск отдаёт размеры с остатками" || bad "поиск продажи без размеров: $srch"
+scan="$(curl -s -b "$JAR" "$BASE/products/search?q=$VMC17")"
+grep -q "\"pick_variant\":$VM17" <<<"$scan" && ok "сканер нашёл размер по его штрихкоду" || bad "сканер не нашёл размер: $scan"
+# Продажа размера M: меняется остаток именно этого размера.
+TOKEN="$(csrf /sales/create)"
+loc=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$TOKEN" --data-urlencode "months=3" --data-urlencode "down_payment=0" \
+  --data-urlencode "cart_json=[{\"product_id\":$SP17,\"variant_id\":$VM17,\"quantity\":1,\"unit_price\":\"120000\",\"payment_method\":\"cash\"}]" "$BASE/sales")
+S717="$(grep -o 'sales/[0-9]*' <<<"$loc" | grep -o '[0-9]*')"
+[ -n "$S717" ] && [ "$(sizes17)" = "S:2,M:2" ] && [ "$(total17)" = "4" ] \
+  && ok "продали M: M 3 → 2, S не тронут, остаток товара 4 = сумма размеров" || bad "продажа размера: $loc $(sizes17) $(total17)"
+I717="$(qsql0 "SELECT id FROM sale_items WHERE sale_id=${S717:-0}")"
+[ "$(qsql0 "SELECT variant_id FROM sale_items WHERE id=${I717:-0}")" = "$VM17" ] && ok "в строке чека записан проданный размер" || bad "размер в чеке не записан"
+grep -q 'Smoke 717 sizes · M' <<<"$(curl -s -b "$JAR" "$BASE/sales/${S717:-0}/receipt")" && ok "на чеке виден размер" || bad "на чеке нет размера"
+# Товар с размерами без размера продать нельзя.
+TOKEN="$(csrf /sales/create)"
+body="$(curl -s -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$TOKEN" --data-urlencode "months=3" --data-urlencode "down_payment=0" \
+  --data-urlencode "cart_json=[{\"product_id\":$SP17,\"quantity\":1,\"unit_price\":\"120000\",\"payment_method\":\"cash\"}]" "$BASE/sales")"
+grep -q 'выберите размер' <<<"$body" && [ "$(sizes17)" = "S:2,M:2" ] && ok "продажа без размера отклонена, остатки прежние" || bad "продажа без размера прошла: $(sizes17)"
+TOKEN="$(csrf /sales/create)"
+body="$(curl -s -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$TOKEN" --data-urlencode "months=3" --data-urlencode "down_payment=0" \
+  --data-urlencode "cart_json=[{\"product_id\":$SP17,\"variant_id\":$VM17,\"quantity\":9,\"unit_price\":\"120000\",\"payment_method\":\"cash\"}]" "$BASE/sales")"
+[ "$(sizes17)" = "S:2,M:2" ] && [ "$(total17)" = "4" ] && ok "продажа размера сверх остатка отклонена, остатки прежние" || bad "продажа сверх остатка размера: $(sizes17)"
+# Возврат возвращает штуки в тот же размер.
+TOKEN="$(csrf "/sales/${S717:-0}/return")"
+loc=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$TOKEN" --data-urlencode "sale_item_id=${I717:-0}" \
+  --data-urlencode "quantity=1" --data-urlencode "reason=smoke 717" "$BASE/sales/${S717:-0}/return")
+[ "$(sizes17)" = "S:2,M:3" ] && [ "$(total17)" = "5" ] && ok "возврат вернул штуку в размер M: снова S·2, M·3, товар 5" || bad "возврат размера: $loc $(sizes17) $(total17)"
+# Приход — строка на размер.
+page="$(curl -s -b "$JAR" -c "$JAR" "$BASE/products/receive?add=$SP17")"
+grep -q "\"variants\":\[{\"id\":[0-9]*,\"name\":\"S\",\"qty\":2},{\"id\":$VM17,\"name\":\"M\",\"qty\":3}\]" <<<"$page" \
+  && ok "«Приход»: у товара строка на каждый размер" || bad "в приходе нет размеров"
+T="$(grep -o 'name="_csrf" value="[^"]*"' <<<"$page" | head -1 | sed 's/.*value="//;s/"$//')"
+ONCE="$(grep -o 'name="_once" value="[^"]*"' <<<"$page" | sed 's/.*value="//;s/"$//')"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$T" --data-urlencode "_once=$ONCE" \
+  --data-urlencode "items[0][id]=$SP17" --data-urlencode "items[0][variant_id]=$VM17" --data-urlencode "items[0][qty]=2" "$BASE/products/receive"
+[ "$(sizes17)" = "S:2,M:5" ] && [ "$(total17)" = "7" ] \
+  && [ "$(qsql0 "SELECT variant_id FROM stock_receipt_items WHERE receipt_id=(SELECT MAX(id) FROM stock_receipts)")" = "$VM17" ] \
+  && ok "приход +2 на размер M: M 3 → 5, товар 7, в журнале прихода размер" || bad "приход на размер: $(sizes17) $(total17)"
+# Приход товару с размерами без размера не проводится.
+page="$(curl -s -b "$JAR" -c "$JAR" "$BASE/products/receive?add=$SP17")"
+T="$(grep -o 'name="_csrf" value="[^"]*"' <<<"$page" | head -1 | sed 's/.*value="//;s/"$//')"
+ONCE="$(grep -o 'name="_once" value="[^"]*"' <<<"$page" | sed 's/.*value="//;s/"$//')"
+R_BEFORE="$(qsql0 "SELECT COUNT(*) FROM stock_receipts")"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$T" --data-urlencode "_once=$ONCE" \
+  --data-urlencode "items[0][id]=$SP17" --data-urlencode "items[0][qty]=3" "$BASE/products/receive"
+[ "$(sizes17)" = "S:2,M:5" ] && [ "$(total17)" = "7" ] && [ "$(qsql0 "SELECT COUNT(*) FROM stock_receipts")" = "$R_BEFORE" ] \
+  && ok "приход товару с размерами без размера не проводится" || bad "приход без размера прошёл: $(sizes17) $(total17)"
+# Правка товара: строка размеров собрана из самих размеров и руками не меняется.
+page="$(curl -s -b "$JAR" "$BASE/products/$SP17/edit")"
+grep -q 'gd-vsize' <<<"$page" && ! grep -q 'name="sizes"' <<<"$page" && ok "правка товара: размеры с остатком, поле «Размеры» не правится" || bad "в правке товара поле размеров осталось"
+T="$(csrf "/products/$SP17/edit")"
+curl -s -o /dev/null -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$T" --data-urlencode "model=Smoke 717 sizes" --data-urlencode "sale_price=120000" \
+  --data-urlencode "sizes=XXL" --data-urlencode "is_active=1" "$BASE/products/$SP17"
+[ "$(qsql0 "SELECT sizes FROM products WHERE id=$SP17")" = "S, M" ] && ok "подсунутая строка размеров не записывается" || bad "строку размеров переписали: $(qsql0 "SELECT sizes FROM products WHERE id=$SP17")"
+# Уборка: продажа через общий сценарий (он возвращает штуки и в размер), потом тестовый товар и приход.
+if [ -n "${S717:-}" ]; then
+  out="$(docker compose exec -T app php tests/purge_test_traces.php --sales="$S717" --apply 2>&1)"
+  grep -q 'Удалено' <<<"$out" && ok "тестовая продажа 7.17 удалена, база сходится" || bad "уборка продажи 7.17: $out"
+fi
+qsql0 "DELETE FROM stock_receipts WHERE id > $R717; DELETE FROM products WHERE id > $P717;
+  DELETE FROM activity_log WHERE id > $LOG717 AND entity_type IN ('product','stock_receipt');
+  ALTER TABLE products AUTO_INCREMENT = 1; ALTER TABLE product_variants AUTO_INCREMENT = 1;
+  ALTER TABLE stock_receipts AUTO_INCREMENT = 1; ALTER TABLE stock_receipt_items AUTO_INCREMENT = 1; ALTER TABLE activity_log AUTO_INCREMENT = 1"
+[ "$(qsql0 "SELECT GROUP_CONCAT(id, ':', qty_in_stock ORDER BY id) FROM products")" = "$ST717" ] \
+  && [ "$(qsql0 "SELECT COUNT(*) FROM product_variants")" = "0" ] \
+  && ok "тестовый товар с размерами убран; остатки демо как были" || bad "после 7.17 остались следы"
 
 echo "== Этап 7.9: касса, отчёты, настройки в новом стиле"
 show_amounts "$JAR"

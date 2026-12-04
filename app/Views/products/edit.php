@@ -9,6 +9,7 @@ use App\Core\View;
  * @var array $product
  * @var array $categories
  * @var array $errors
+ * @var array $variants   размеры товара с остатком (этап 7.17); есть размеры — строка «Размеры» только для чтения
  */
 ?>
 <div class="ui-ph fm-ph">
@@ -45,8 +46,17 @@ use App\Core\View;
 
             <div class="field">
                 <label for="sizes"><?= t('gd.sizes_text') ?></label>
-                <input type="text" id="sizes" name="sizes" maxlength="120" value="<?= View::e($product['sizes'] ?? '') ?>" placeholder="S, M, L">
-                <p class="field-hint"><?= t('gd.sizes_text_hint') ?></p>
+                <?php if (!empty($variants)): // остаток ведётся по каждому размеру (этап 7.17) — строку не правят руками ?>
+                    <span class="gd-vsizes" id="sizes">
+                        <?php foreach ($variants as $v): ?>
+                            <span class="gd-vsize<?= (int) $v['qty'] <= 0 ? ' is-zero' : '' ?>"><?= View::e($v['name']) ?> <b><?= (int) $v['qty'] ?></b></span>
+                        <?php endforeach; ?>
+                    </span>
+                    <p class="field-hint"><?= t('gd.sizes_stock_hint') ?></p>
+                <?php else: ?>
+                    <input type="text" id="sizes" name="sizes" maxlength="120" value="<?= View::e($product['sizes'] ?? '') ?>" placeholder="S, M, L">
+                    <p class="field-hint"><?= t('gd.sizes_text_hint') ?></p>
+                <?php endif; ?>
             </div>
 
             <div class="fm-2">

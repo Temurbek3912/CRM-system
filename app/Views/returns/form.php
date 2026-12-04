@@ -38,7 +38,7 @@ use App\Core\View;
                         $methodLabel = $it['payment_method'] === 'installment' ? t('sales.on_credit') : t('sales.cash_word');
                         ?>
                         <option value="<?= (int)$it['id'] ?>">
-                            <?= View::e($it['model']) ?> (<?= $methodLabel ?>) — <?= t('returns.available_qty', ['qty' => $left]) ?>
+                            <?= View::e($it['model']) ?><?php if (!empty($it['variant_name'])): ?> · <?= View::e($it['variant_name']) ?><?php endif; ?> (<?= $methodLabel ?>) — <?= t('returns.available_qty', ['qty' => $left]) ?>
                         </option>
                     <?php endforeach; ?>
                 </select>

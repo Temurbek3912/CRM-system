@@ -66,6 +66,15 @@ final class ReturnService
 
             $this->db->prepare('UPDATE products SET qty_in_stock = qty_in_stock + :q WHERE id = :id')
                 ->execute(['q' => $qty, 'id' => $item['product_id']]);
+            // Размер (этап 7.17): штуки возвращаются в ТОТ ЖЕ размер, который продали, — в этой же транзакции,
+            // чтобы сумма размеров снова сошлась с общим остатком. Размер потом убрали (variant_id = NULL) —
+            // возврат идёт по товару целиком, как до 7.17.
+            if (!empty($item['variant_id'])) {
+                $variantId = (int) $item['variant_id'];
+                if (Variants::lockOne($this->db, $variantId, (int) $item['product_id']) !== null) {
+                    Variants::addQty($this->db, $variantId, $qty);
+                }
+            }
 
             // 1) Зачёт в остаток долга по этому же чеку.
             $credit = 0.0;

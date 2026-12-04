@@ -196,6 +196,10 @@ $canCreateClient = Auth::can('clients.create');
         'draftChanged' => t('sell.draft_changed'),
         'stockWord'   => t('sales.stock_word'),
         'inWarehouse' => t('sell.in_warehouse', ['n' => '{n}']),
+        // Размеры (этап 7.17): выбор размера плиткой вместо прямого добавления товара.
+        'pickSize'    => t('sell.pick_size'),
+        'sizeOut'     => t('sell.size_out'),
+        'sizeBack'    => t('sell.size_back'),
         'emptyCart'   => t('sell.cart_empty'),
         'needProduct' => t('sales.alert_need_product'),
         'searchFailed'=> t('sales.search_failed'),

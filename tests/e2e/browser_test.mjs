@@ -67,6 +67,7 @@ const testPayments = [];   // платежи этапа 7.5 (из панели �
 let payLogFrom = null;
 let goods76 = null;   // этап 7.6: тестовые товар, категории, приход и файлы фото — убираются в конце
 let stock77 = null;   // этап 7.7: тестовый товар «только на складе» и его перемещения — убираются в конце
+let sizes717 = null;  // этап 7.17: тестовый товар с размерами — убирается в конце
 let bc711 = null;     // этап 7.11: три тестовых товара (короткое, длинное название, без кода) и настройки наклейки
 let pinCashier = null;   // этап 7.13: кому задан тестовый PIN — убирается в конце
 let lan714 = null;    // этап 7.14: устройства, выключатель, журнал и net/*.json до прогона
@@ -451,8 +452,8 @@ try {
   const full = await page.request.get(BASE + (p76[5] || '/x'));
   ok('фото ≤ 400 КБ, маленькая копия отдаётся и стоит в списке', full.ok() && (await full.body()).length <= 400 * 1024 && tr.ok()
     && (await page.locator(`tr[data-product="${p76[0]}"] img.gd-thumb`).getAttribute('src')) === thumb76);
-  ok('в строке: метка категории и размеры, «Изменить» и «Наклейки»', await page.locator(`tr[data-product="${p76[0]}"] .gd-tag`).isVisible()
-    && /S, M/.test(await page.locator(`tr[data-product="${p76[0]}"] .gd-sizes`).textContent())
+  ok('в строке: метка категории и остаток у каждого размера (7.17), «Изменить» и «Наклейки»', await page.locator(`tr[data-product="${p76[0]}"] .gd-tag`).isVisible()
+    && (await page.locator(`tr[data-product="${p76[0]}"] .gd-vsize`).allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim()).join('|') === 'S 2|M 3'
     && (await page.locator(`tr[data-product="${p76[0]}"] a[href="/products/${p76[0]}/edit"]`).count()) === 1
     && (await page.locator(`tr[data-product="${p76[0]}"] a[href="/barcodes?pick=${p76[0]}"]`).count()) === 1);
   await page.goto(`${BASE}/products?view=grid`);
@@ -480,18 +481,23 @@ try {
   await page.goto(`${BASE}/products/receive`);
   await page.fill('#rcvSearch', p76[6] || '');
   await page.keyboard.press('Enter');
-  const rowSel = `#rcvBody tr[data-rcv-id="${p76[0]}"]`;
-  ok('сканер: код товара + Enter → строка прихода', await waitFor(() => page.locator(rowSel).count().then((n) => n === 1)));
+  // У товара есть размеры (этап 7.17): скан кода товара ставит строку на каждый размер.
+  ok('сканер: код товара + Enter → строка на каждый размер',
+    await waitFor(() => page.locator(`#rcvBody tr[data-rcv-product="${p76[0]}"]`).count().then((n) => n === 2)));
+  const vS76 = Number(sql(`SELECT id FROM product_variants WHERE product_id = ${Number(p76[0]) || 0} AND name = 'S'`));
+  const rowSel = `#rcvBody tr[data-rcv-variant="${vS76}"]`;
   await page.locator(`${rowSel} button[data-step="1"]`).click();
   await page.locator(`${rowSel} .rcv-cost`).fill('210000');
-  ok('«было 5 / пришло 2 / станет 7», сумма 420 000', (await page.locator(`${rowSel} td:nth-child(2)`).textContent()).trim() === '5'
-    && (await page.locator(`${rowSel} .rcv-will`).textContent()).trim() === '7'
-    && (await page.locator('#rcvSumMoney').textContent()).replace(/\s/g, '') === '420000');
+  ok('у размера S: «было 2 / пришло 1 / станет 3», сумма 210 000', (await page.locator(`${rowSel} td:nth-child(2)`).textContent()).trim() === '2'
+    && (await page.locator(`${rowSel} .rcv-will`).textContent()).trim() === '3'
+    && (await page.locator('#rcvSumMoney').textContent()).replace(/\s/g, '') === '210000');
   await page.fill('#receiveForm input[name=supplier]', 'E2E поставщик');
   await page.click('#receiveForm label.ui-switch:has(input[name=print_labels])');
   await Promise.all([page.waitForURL(/\/products\/receive\?done=\d+/), page.click('#rcvSubmit')]);
   const r76 = sql(`SELECT CONCAT_WS('|', p.qty_in_stock, ROUND(p.purchase_price), r.supplier, i.qty_before, i.qty) FROM stock_receipt_items i JOIN stock_receipts r ON r.id = i.receipt_id JOIN products p ON p.id = i.product_id WHERE i.product_id = ${Number(p76[0]) || 0}`);
-  ok('приход проведён: остаток 7, закупка 210 000, журнал «было 5 + 2»', r76 === '7|210000|E2E поставщик|5|2', r76);
+  ok('приход проведён: остаток 6, закупка 210 000, журнал «было 5 + 1»', r76 === '6|210000|E2E поставщик|5|1', r76);
+  ok('размер S вырос до 3, M остался 3, сумма размеров = остаток товара',
+    sql(`SELECT GROUP_CONCAT(name, ':', qty ORDER BY sort) FROM product_variants WHERE product_id = ${Number(p76[0]) || 0}`) === 'S:3,M:3');
   ok('итог прихода в «Последних приходах»', await page.locator('.rcv-recent li.is-new').isVisible());
 
   // Телефон.
@@ -570,6 +576,101 @@ try {
     await page.goto(`${BASE}/dashboard`);
     if ((await amounts()) === 'hidden') { await f8(); }
     ok('«Склад» 7.7 без ошибок JavaScript', jsErrors.length === before77, jsErrors.slice(before77).join(' | '));
+  }
+
+  console.log('== «Размеры» (7.17): товар S·2, M·3 → продали M → M·2');
+  {
+    const before717 = jsErrors.length;
+    sizes717 = { p: Number(sql('SELECT COALESCE(MAX(id), 0) FROM products')), log: Number(sql('SELECT COALESCE(MAX(id), 0) FROM activity_log')) };
+    const code717 = '2999999917007';
+    const codeM = '2019999917002';
+    sql(`INSERT INTO products (branch_id, model, barcode, sizes, purchase_price, sale_price, qty_in_stock, min_stock_alert, created_at)
+         VALUES (1, 'E2E размеры 7.17', '${code717}', 'S, M', 40000, 90000, 5, 1, NOW())`);
+    const id717 = Number(sql(`SELECT id FROM products WHERE barcode = '${code717}'`));
+    sql(`INSERT INTO product_variants (product_id, name, barcode, qty, sort, created_at) VALUES
+         (${id717}, 'S', '2019999917001', 2, 0, NOW()), (${id717}, 'M', '${codeM}', 3, 1, NOW())`);
+    const vM = Number(sql(`SELECT id FROM product_variants WHERE product_id = ${id717} AND name = 'M'`));
+    const sizeState = () => sql(`SELECT CONCAT((SELECT GROUP_CONCAT(name, ':', qty ORDER BY sort) FROM product_variants WHERE product_id = ${id717}), '/', p.qty_in_stock) FROM products p WHERE p.id = ${id717}`);
+    const pieces = () => page.evaluate(() => Array.from(document.querySelectorAll('#cartBody .qtyInput')).reduce((n, i) => n + Number(i.value), 0));
+
+    // 1) «Товары»: у каждого размера свой остаток.
+    await page.goto(`${BASE}/products?q=E2E+%D1%80%D0%B0%D0%B7%D0%BC%D0%B5%D1%80%D1%8B`);
+    const chips = (await page.locator(`tr[data-product="${id717}"] .gd-vsize`).allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim());
+    ok('«Товары»: у размеров свой остаток — «S 2», «M 3»', chips.join('|') === 'S 2|M 3', chips.join('|'));
+
+    // 2) «Продать»: скан кода товара → плитки размеров, выбрали M.
+    await page.goto(`${BASE}/sales/create`);
+    await page.fill('#productSearch', code717);
+    await page.press('#productSearch', 'Enter');
+    ok('«Продать»: у товара с размерами — выбор размера плитками', await waitFor(async () => (await page.locator('.sell-size').count()) === 2)
+      && (await page.locator('.sell-size').allTextContents()).join('|').includes('S'));
+    await page.locator('.sell-size', { has: page.locator('b:text-is("M")') }).click();
+    ok('выбрали размер M — в корзине 1 шт. и виден размер', await waitFor(async () => (await pieces()) === 1)
+      && (await page.locator('#cartBody .gd-vsize').textContent()).trim() === 'M');
+    await Promise.all([page.waitForURL(/\/sales\/\d+\/receipt/, { timeout: 10000 }), page.keyboard.press('F9')]);
+    const sid717 = (page.url().match(/sales\/(\d+)\/receipt/) || [])[1] || null;
+    if (sid717) { uiSales.push(sid717); }
+    ok(`продажа №${sid717}: M 3 → 2, S не тронут, остаток товара 4`, !!sid717 && sizeState() === 'S:2,M:2/4', sizeState());
+    ok('на чеке виден размер', /E2E размеры 7.17 · M/.test(await page.locator('.rc-items, table, body').first().innerText()));
+
+    // 3) Сканер по штрихкоду размера добавляет сразу этот размер, без выбора плиткой.
+    await page.goto(`${BASE}/sales/create`);
+    await page.fill('#productSearch', codeM);
+    await page.press('#productSearch', 'Enter');
+    ok('скан штрихкода размера — размер сразу в корзине, плиток нет', await waitFor(async () => (await pieces()) === 1)
+      && (await page.locator('.sell-size').count()) === 0
+      && (await page.locator('#cartBody .gd-vsize').textContent()).trim() === 'M');
+
+    // 4) Размера нет — плитка не нажимается.
+    sql(`UPDATE product_variants SET qty = 0 WHERE id = ${vM}`);
+    sql(`UPDATE products SET qty_in_stock = 2 WHERE id = ${id717}`);
+    await page.goto(`${BASE}/sales/create`);
+    await page.fill('#productSearch', code717);
+    await page.press('#productSearch', 'Enter');
+    await waitFor(async () => (await page.locator('.sell-size').count()) === 2);
+    ok('размера нет — его плитка не нажимается, другой размер берётся',
+      await page.locator('.sell-size', { has: page.locator('b:text-is("M")') }).isDisabled()
+      && !(await page.locator('.sell-size', { has: page.locator('b:text-is("S")') }).isDisabled()));
+    sql(`UPDATE product_variants SET qty = 2 WHERE id = ${vM}`);
+    sql(`UPDATE products SET qty_in_stock = 4 WHERE id = ${id717}`);
+
+    // 5) «Приход»: строка на каждый размер, «было / пришло / станет» у размера.
+    await page.goto(`${BASE}/products/receive`);
+    await page.fill('#rcvSearch', code717);
+    await page.keyboard.press('Enter');
+    ok('«Приход»: скан товара с размерами → строка на каждый размер',
+      await waitFor(async () => (await page.locator(`#rcvBody tr[data-rcv-product="${id717}"]`).count()) === 2));
+    const rowM = page.locator(`#rcvBody tr[data-rcv-variant="${vM}"]`);
+    await rowM.locator('button[data-step="1"]').click();
+    ok('у размера M: «было 2 / пришло 1 / станет 3»', (await rowM.locator('td:nth-child(2)').textContent()).trim() === '2'
+      && (await rowM.locator('.rcv-will').textContent()).trim() === '3');
+    await page.click('#receiveForm label.ui-switch:has(input[name=print_labels])');
+    await Promise.all([page.waitForURL(/\/products\/receive\?done=\d+/), page.click('#rcvSubmit')]);
+    ok('приход на размер M: M 2 → 3, S 2, остаток товара 5', sizeState() === 'S:2,M:3/5', sizeState());
+
+    // 6) Возврат возвращает штуку в тот же размер.
+    if (sid717) {
+      await page.goto(`${BASE}/sales/${sid717}/return`);
+      const retForm = page.locator(`form[action="/sales/${sid717}/return"]`);
+      ok('в возврате виден размер', /· M/.test(await retForm.locator('#sale_item_id').innerText()));
+      await retForm.locator('#reason').fill('E2E 7.17');
+      await Promise.all([page.waitForURL(/\/sales\/\d+\/receipt|\/reports\/returns/, { timeout: 15000 }), retForm.locator('button[type=submit]').click()]);
+      ok('возврат вернул штуку в размер M: M 3 → 4, остаток товара 6', sizeState() === 'S:2,M:4/6', sizeState());
+    }
+
+    // 7) Телефон: плитки размеров не шире экрана.
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(`${BASE}/sales/create`);
+    await page.fill('#productSearch', code717);
+    await page.press('#productSearch', 'Enter');
+    await waitFor(async () => (await page.locator('.sell-size').count()) === 2);
+    const tile = await page.locator('.sell-size').first().boundingBox();
+    ok('телефон: плитки размеров видны и не шире экрана, высота ≥ 44 px',
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth) && !!tile && tile.height >= 44, JSON.stringify(tile));
+    await page.setViewportSize({ width: 1366, height: 840 });
+    await page.goto(`${BASE}/dashboard`);
+    if ((await amounts()) === 'hidden') { await f8(); }
+    ok('«Размеры» 7.17 без ошибок JavaScript', jsErrors.length === before717, jsErrors.slice(before717).join(' | '));
   }
 
   console.log('== «Отчёты» (7.9): период, 4 цифры, столбики, «Чеки», «Возвраты», «Товары и клиенты»');
@@ -1426,6 +1527,13 @@ try {
       sql('ALTER TABLE products AUTO_INCREMENT = 1; ALTER TABLE stock_moves AUTO_INCREMENT = 1');
       ok('уборка 7.7: тестовый товар и перемещения удалены', sql(`SELECT COUNT(*) FROM products WHERE id > ${stock77.p}`) === '0'
         && sql(`SELECT COUNT(*) FROM stock_moves WHERE id > ${stock77.mv}`) === '0');
+    }
+    if (sizes717) {
+      sql(`DELETE FROM products WHERE id > ${sizes717.p}`);
+      sql(`DELETE FROM activity_log WHERE id > ${sizes717.log} AND entity_type IN ('product', 'stock_receipt')`);
+      sql('ALTER TABLE products AUTO_INCREMENT = 1; ALTER TABLE product_variants AUTO_INCREMENT = 1; ALTER TABLE stock_receipts AUTO_INCREMENT = 1; ALTER TABLE stock_receipt_items AUTO_INCREMENT = 1');
+      ok('уборка 7.17: тестовый товар с размерами удалён', sql(`SELECT COUNT(*) FROM products WHERE id > ${sizes717.p}`) === '0'
+        && sql('SELECT COUNT(*) FROM product_variants') === '0');
     }
     if (bc711) {
       sql(`DELETE FROM products WHERE id > ${bc711.p}`);

@@ -12,6 +12,7 @@ use App\Core\View;
  * @var string $view
  * @var array $categories  id, name, color, icon
  * @var array|null $drawer open, old, errors (null — нет права products.manage)
+ * @var array $variants   product_id => размеры с остатком (этап 7.17)
  */
 $canManage = Auth::can('products.manage');
 $canReceive = Auth::can('products.receive');
@@ -22,6 +23,19 @@ $url = static function (array $over = []) use ($state): string {
     return '/products' . ($s ? '?' . http_build_query($s) : '');
 };
 $filtered = $state['q'] !== '' || $state['cat'] !== '' || $state['stock'] !== '';
+// Размеры товара (этап 7.17): у товара с размерами — остаток у каждого («S · 2»), иначе прежняя справочная строка.
+$sizeChips = static function (array $p) use ($variants): string {
+    $rows = $variants[(int) $p['id']] ?? [];
+    if (!$rows) {
+        return !empty($p['sizes']) ? '<span class="gd-sizes">' . View::e($p['sizes']) . '</span>' : '';
+    }
+    $out = '<span class="gd-vsizes">';
+    foreach ($rows as $v) {
+        $zero = (int) $v['qty'] <= 0 ? ' is-zero' : '';
+        $out .= '<span class="gd-vsize' . $zero . '">' . View::e($v['name']) . ' <b>' . (int) $v['qty'] . '</b></span>';
+    }
+    return $out . '</span>';
+};
 $catById = [];
 foreach ($categories as $c) {
     $catById[$c['id']] = $c;
@@ -125,7 +139,7 @@ $actions = static function (array $p) use ($canManage, $canLabel): string {
                             <?= $thumb($p, 'gd-thumb') ?>
                             <div>
                                 <b><?= View::e($p['model']) ?></b>
-                                <small class="gd-meta"><?= $catChip($p) ?><?php if (!empty($p['sizes'])): ?> <span class="gd-sizes"><?= View::e($p['sizes']) ?></span><?php endif; ?></small>
+                                <small class="gd-meta"><?= $catChip($p) ?> <?= $sizeChips($p) ?></small>
                             </div>
                         </div>
                     </td>
@@ -145,7 +159,7 @@ $actions = static function (array $p) use ($canManage, $canLabel): string {
                 <div class="gd-card__body">
                     <b><?= View::e($p['model']) ?></b>
                     <small class="gd-meta"><?= $catChip($p) ?></small>
-                    <?php if (!empty($p['sizes'])): ?><small class="gd-sizes"><?= View::e($p['sizes']) ?></small><?php endif; ?>
+                    <?php if ($sizeChips($p) !== ''): ?><small class="gd-meta"><?= $sizeChips($p) ?></small><?php endif; ?>
                     <span class="gd-card__price money"><?= View::money($p['sale_price']) ?></span>
                 </div>
                 <?php if ($canManage || $canLabel || $canMove): ?><div class="gd-acts gd-card__foot"><?= $actions($p) ?></div><?php endif; ?>

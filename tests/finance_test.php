@@ -31,6 +31,7 @@ use App\Services\ReturnService;
 use App\Services\SaleService;
 use App\Services\ShiftService;
 use App\Services\Stock;
+use App\Services\Variants;
 
 $host = getenv('QARZ_TEST_DB_HOST') ?: 'db';
 $user = getenv('QARZ_TEST_DB_USER') ?: 'root';
@@ -715,6 +716,150 @@ $root->exec("DROP DATABASE IF EXISTS `{$sname}`");
 
 $root = new PDO("mysql:host={$host};charset=utf8mb4", $user, $pass);
 $root->exec("DROP DATABASE IF EXISTS `{$name}`");
+
+
+echo "== Этап 7.17: размеры товара — остаток у каждого\n";
+// Отдельная база. Товары вставлены ДО миграций 009+ (как у 7.7), значит миграция 021 прошла по ним —
+// проверяем, что она ничего им не поменяла: вариантов нет, остатки прежние, товар продаётся как раньше.
+$vname = 'qarz_finance_test_s717';
+$vdb = freshDb($host, $user, $pass, $vname);
+(new Migrator($vdb, $dir))->run(function () use ($vdb): void {
+    $vdb->exec("INSERT INTO products (id, branch_id, model, purchase_price, sale_price, qty_in_stock, location) VALUES
+               (1, 1, 'Платье', 10000, 30000, 5, 'shop'),
+               (2, 1, 'Без размеров', 10000, 30000, 4, 'shop')");
+});
+// Подсказка размеров из 7.6 (строка products.sizes) — у таких товаров остаток по-прежнему по товару целиком.
+$vdb->exec("UPDATE products SET sizes = 'S, M' WHERE id = 1");
+check('миграция 021: у нынешних товаров вариантов нет, остатки прежние (5 и 4)',
+    (int) val($vdb, 'SELECT COUNT(*) FROM product_variants') === 0
+    && rows($vdb, 'SELECT id, qty_in_stock FROM products ORDER BY id') === [
+        ['id' => 1, 'qty_in_stock' => 5], ['id' => 2, 'qty_in_stock' => 4]]);
+check('миграция 021: в строках чека и прихода появился variant_id',
+    (int) val($vdb, "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()
+                     AND column_name = 'variant_id' AND table_name IN ('sale_items', 'stock_receipt_items')") === 2);
+
+$vdb->exec("INSERT INTO users (id, branch_id, full_name, username, password_hash, role) VALUES (1, 1, 'Владелец', 'owner', 'x', 'owner')");
+$vdb->exec("INSERT INTO clients (id, branch_id, full_name) VALUES (1, 1, 'Клиент')");
+$vDebts = new DebtService($vdb, $today);
+$vSales = new SaleService($vdb, $vDebts);
+$vReturns = new ReturnService($vdb, $vDebts);
+$sellSize = fn(int $pid, int $qty, ?int $variant) => $vSales->create(['branch_id' => 1, 'user_id' => 1, 'client_id' => null,
+    'cart' => [['product_id' => $pid, 'variant_id' => $variant, 'quantity' => $qty, 'payment_method' => 'cash']], 'months' => 3,
+    'down_payment' => 0, 'cash_method' => 'cash', 'can_change_price' => false]);
+
+// Товар со старой подсказкой размеров, но без вариантов, продаётся целиком — как до 7.17.
+$oldWay = $sellSize(1, 1, null);
+check('товар с подсказкой «S, M» и без вариантов продаётся как раньше: остаток 4, размер в чеке пустой',
+    (int) val($vdb, 'SELECT qty_in_stock FROM products WHERE id = 1') === 4
+    && val($vdb, 'SELECT variant_id FROM sale_items WHERE sale_id = ?', [$oldWay['sale_id']]) === null);
+$vReturns->process($oldWay['sale_id'], 1, (int) val($vdb, 'SELECT id FROM sale_items WHERE sale_id = ?', [$oldWay['sale_id']]), 1, 'назад', 1, 'cash');
+
+// Размеры задали после обновления: S·2, M·3 — общий остаток товара тот же, 5.
+$vS = Variants::create($vdb, 1, 'S', 2, 0);
+$vM = Variants::create($vdb, 1, 'M', 3, 1);
+Variants::refreshSizes($vdb, 1);
+$sizeQty = fn(int $id) => (int) val($vdb, 'SELECT qty FROM product_variants WHERE id = ?', [$id]);
+$total1 = fn() => (int) val($vdb, 'SELECT qty_in_stock FROM products WHERE id = 1');
+check('размеры S·2 и M·3: сумма размеров = остаток товара (5), подсказка собрана из размеров',
+    Variants::sum($vdb, 1) === 5 && $total1() === 5 && (string) val($vdb, 'SELECT sizes FROM products WHERE id = 1') === 'S, M');
+check('у каждого размера свой внутренний штрихкод «201…», и сканер находит по нему размер',
+    (int) val($vdb, "SELECT COUNT(*) FROM product_variants WHERE barcode LIKE '201%' AND LENGTH(barcode) = 13") === 2
+    && (int) (Variants::findByBarcode($vdb, (string) val($vdb, 'SELECT barcode FROM product_variants WHERE id = ?', [$vM]), 1)['id'] ?? 0) === $vM
+    && Variants::findByBarcode($vdb, (string) val($vdb, 'SELECT barcode FROM product_variants WHERE id = ?', [$vM]), 2) === null);
+
+$sold = $sellSize(1, 1, $vM);
+check('продали 1 шт. размера M: M 3 → 2, S не тронут (2), остаток товара 4 = сумма размеров',
+    $sizeQty($vM) === 2 && $sizeQty($vS) === 2 && $total1() === 4 && Variants::sum($vdb, 1) === 4,
+    ['M' => $sizeQty($vM), 'S' => $sizeQty($vS), 'total' => $total1()]);
+$soldItem = (int) val($vdb, 'SELECT id FROM sale_items WHERE sale_id = ?', [$sold['sale_id']]);
+check('в строке чека записан проданный размер',
+    (int) val($vdb, 'SELECT variant_id FROM sale_items WHERE id = ?', [$soldItem]) === $vM);
+
+$vReturns->process($sold['sale_id'], 1, $soldItem, 1, 'не подошёл размер', 1, 'cash');
+check('возврат вернул штуку в ТОТ ЖЕ размер: M снова 3, S 2, товар 5',
+    $sizeQty($vM) === 3 && $sizeQty($vS) === 2 && $total1() === 5 && Variants::sum($vdb, 1) === 5,
+    ['M' => $sizeQty($vM), 'S' => $sizeQty($vS), 'total' => $total1()]);
+
+expectError('товар с размерами без размера не продаётся', 'err.sale_variant_required', fn() => $sellSize(1, 1, null));
+expectError('чужой размер в корзине', 'err.sale_variant_missing', fn() => $sellSize(1, 1, 999));
+expectError('размера меньше, чем просят (M 3, просят 4)', 'err.sale_variant_short', fn() => $sellSize(1, 4, $vM));
+try {
+    $sellSize(1, 4, $vM);
+} catch (FinanceException $e) {
+    check('подсказка называет товар, размер и остаток', $e->params === ['model' => 'Платье', 'size' => 'M', 'qty' => 3], $e->params);
+}
+check('ни один отказ не сдвинул остатки', $sizeQty($vM) === 3 && $sizeQty($vS) === 2 && $total1() === 5);
+
+// Товар без размеров — всё как до 7.17.
+$plain = $sellSize(2, 2, null);
+check('товар без размеров продаётся как раньше: остаток 2, размер в чеке не записан',
+    (int) val($vdb, 'SELECT qty_in_stock FROM products WHERE id = 2') === 2
+    && val($vdb, 'SELECT variant_id FROM sale_items WHERE sale_id = ?', [$plain['sale_id']]) === null);
+$plainItem = (int) val($vdb, 'SELECT id FROM sale_items WHERE sale_id = ?', [$plain['sale_id']]);
+$vReturns->process($plain['sale_id'], 1, $plainItem, 1, 'без размера', 1, 'cash');
+check('и возврат без размера работает по-прежнему (остаток 3)',
+    (int) val($vdb, 'SELECT qty_in_stock FROM products WHERE id = 2') === 3);
+$strange = $sellSize(2, 1, $vM);
+check('размер, присланный товару без размеров, в чек не попадает и чужой остаток не трогает',
+    val($vdb, 'SELECT variant_id FROM sale_items WHERE sale_id = ?', [$strange['sale_id']]) === null
+    && $sizeQty($vM) === 3);
+
+// Склад (7.7) и размеры вместе: склад ведётся по товару целиком, продать можно то, что есть и в магазине, и у размера.
+Stock::move($vdb, 1, 1, [1 => 3], Stock::WAREHOUSE);          // товар 1: общий 5, склад 3, магазин 2
+expectError('размер есть (M 3), а в магазине только 2 — прежняя подсказка про склад',
+    'err.sale_in_warehouse', fn() => $sellSize(1, 3, $vM));
+$okWh = $sellSize(1, 2, $vM);
+check('продали 2 шт. M из магазина: M 1, общий 3, склад 3 не тронут, сумма размеров = общий',
+    $sizeQty($vM) === 1 && $sizeQty($vS) === 2 && $total1() === 3 && Stock::warehouseQty($vdb, 1) === 3 && Variants::sum($vdb, 1) === 3,
+    ['M' => $sizeQty($vM), 'total' => $total1(), 'wh' => Stock::warehouseQty($vdb, 1)]);
+$whItem = (int) val($vdb, 'SELECT id FROM sale_items WHERE sale_id = ?', [$okWh['sale_id']]);
+$vReturns->process($okWh['sale_id'], 1, $whItem, 2, 'вернули оба', 1, 'cash');
+check('возврат при складе: M снова 3, общий 5, склад 3, сумма размеров = общий',
+    $sizeQty($vM) === 3 && $total1() === 5 && Stock::warehouseQty($vdb, 1) === 3 && Variants::sum($vdb, 1) === 5);
+
+// В минус размер не уходит даже при прямом вызове.
+check('остаток размера не уходит в минус', Variants::addQty($vdb, $vM, -99) === false && $sizeQty($vM) === 3);
+check('размер с тем же названием не дублируется — штуки прибавляются к нему',
+    Variants::create($vdb, 1, 'M', 2, 5) === $vM && $sizeQty($vM) === 5
+    && (int) val($vdb, 'SELECT COUNT(*) FROM product_variants WHERE product_id = 1') === 2);
+Variants::addQty($vdb, $vM, -2);
+check('форма размеров: пустые и нулевые не считаются, повтор один раз',
+    Variants::readForm(['S', 'M', 'L', 's', ' '], ['2', '3', '0', '4', '7']) === ['S' => 2, 'M' => 3]
+    && Variants::readForm('x', []) === [] && Variants::readForm([' 26–32 '], ['-5']) === []);
+
+// Две кассы продают один размер: пока первая не закончила, вторая ждёт строку товара и после получает отказ.
+$vdb2 = new PDO("mysql:host={$host};dbname={$vname};charset=utf8mb4", $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false]);
+$vdb2->exec('SET SESSION innodb_lock_wait_timeout = 1');
+Stock::move($vdb, 1, 1, [1 => 3], Stock::SHOP);               // всё в магазин: общий 5, M 3, S 2
+$vdb->beginTransaction();
+$vdb->prepare('SELECT qty_in_stock FROM products WHERE id = 1 FOR UPDATE')->execute();
+$vdb->prepare('UPDATE products SET qty_in_stock = qty_in_stock - 3 WHERE id = 1')->execute();
+Variants::addQty($vdb, $vM, -3);
+$waited = false;
+try {
+    (new SaleService($vdb2, new DebtService($vdb2, $today)))->create(['branch_id' => 1, 'user_id' => 1, 'client_id' => null,
+        'cart' => [['product_id' => 1, 'variant_id' => $vM, 'quantity' => 3, 'payment_method' => 'cash']], 'months' => 3,
+        'down_payment' => 0, 'cash_method' => 'cash', 'can_change_price' => false]);
+} catch (\PDOException $e) {
+    $waited = true;
+} catch (FinanceException $e) {
+    $waited = false;
+}
+$vdb->commit();
+check('вторая касса ждёт первую (блокировка строки товара), а не читает старый остаток размера', $waited);
+expectError('после первой кассы размера M нет — вторая получает отказ, в минус не ушло', 'err.sale_variant_short',
+    fn() => (new SaleService($vdb2, new DebtService($vdb2, $today)))->create(['branch_id' => 1, 'user_id' => 1, 'client_id' => null,
+        'cart' => [['product_id' => 1, 'variant_id' => $vM, 'quantity' => 1, 'payment_method' => 'cash']], 'months' => 3,
+        'down_payment' => 0, 'cash_method' => 'cash', 'can_change_price' => false]));
+check('итог: M 0, S 2, общий остаток 2 = сумма размеров, в минус ничего не ушло',
+    $sizeQty($vM) === 0 && $sizeQty($vS) === 2 && $total1() === 2 && Variants::sum($vdb, 1) === 2
+    && (int) val($vdb, 'SELECT COUNT(*) FROM product_variants WHERE qty < 0') === 0);
+$vdb2 = null;
+
+$root = new PDO("mysql:host={$host};charset=utf8mb4", $user, $pass);
+$root->exec("DROP DATABASE IF EXISTS `{$vname}`");
+
 
 echo "\nПройдено: {$passed}, упало: {$failed}\n";
 exit($failed ? 1 : 0);

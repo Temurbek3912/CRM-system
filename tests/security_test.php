@@ -1338,12 +1338,7 @@ check('правила сжатия в одном месте: стороны 1600
 check('фото клиента: маленькая копия «_t» отдаётся по фото-владельцу (проверка входа и филиала та же)',
     str_contains($clientSrc, "preg_replace('/_t\\.(jpg|jpeg|png|webp)\$/', '.\$1', \$name)"));
 
-// Размеры с количеством → один товар.
-check('размеры S·2, M·3 → «S, M», остаток 5; без количества и повторы не считаются',
-    App\Controllers\ProductController::readSizes(['S', 'M', 'L', 's'], ['2', '3', '0', '4']) === ['S, M', 5]
-    && App\Controllers\ProductController::readSizes(['XL'], ['0']) === [null, 0]
-    && App\Controllers\ProductController::readSizes('x', []) === [null, 0]
-    && App\Controllers\ProductController::readSizes([' 26–32 '], ['-5']) === [null, 0]);
+// Размеры с количеством — теперь остаток у каждого (этап 7.17, блок ниже).
 
 // Права и адреса.
 $productSrc = (string) file_get_contents(dirname(__DIR__) . '/app/Controllers/ProductController.php');
@@ -1368,7 +1363,7 @@ check('новые адреса 7.6 в роутере, старые работа�
     && str_contains($indexSrc, "\$router->post('/products/receive', [\$products, 'receiveSubmit'])")
     && str_contains($indexSrc, "\$router->post('/categories/quick'") && str_contains($indexSrc, "\$router->get('/products/{id}/receive'")
     && str_contains($indexSrc, "\$router->post('/products/{id}/receive'") && str_contains($productSrc, "header('Location: /products?new=1');"));
-check('код с бирки: формат, не «200…» из 13 цифр, не занят', str_contains($productSrc, "preg_match('/^200\\d{10}\$/', \$code)")
+check('код с бирки: формат, не «200…» и не «201…» из 13 цифр (7.17), не занят', str_contains($productSrc, "preg_match('/^20[01]\\d{10}\$/', \$code)")
     && str_contains($productSrc, "preg_match('/^[0-9A-Za-z\\-]{4,50}\$/', \$code)"));
 $mig = (string) file_get_contents(dirname(__DIR__) . '/database/migrations/017_goods_categories_receipts.sql');
 check('миграция 017: categories.color/icon/photo/quick, products.sizes, журнал прихода', str_contains($mig, 'ADD COLUMN quick')
@@ -2236,6 +2231,57 @@ putenv('QARZ_NET_DIR');
 $_SERVER = $srv714;
 $_COOKIE = $cookie714;
 $_SESSION = $sess714;
+
+// =====================================================================================================
+echo "\n== Этап 7.17: размеры товара — остаток у каждого\n";
+$varSvc = (string) file_get_contents(dirname(__DIR__) . '/app/Services/Variants.php');
+$saleSvc717 = (string) file_get_contents(dirname(__DIR__) . '/app/Services/SaleService.php');
+$retSvc717 = (string) file_get_contents(dirname(__DIR__) . '/app/Services/ReturnService.php');
+$prodSrc717 = (string) file_get_contents(dirname(__DIR__) . '/app/Controllers/ProductController.php');
+$mig21 = (string) file_get_contents(dirname(__DIR__) . '/database/migrations/021_product_variants.sql');
+check('миграция 021: product_variants, variant_id в строках чека и прихода, уникальный штрихкод размера',
+    str_contains($mig21, 'CREATE TABLE IF NOT EXISTS product_variants')
+    && str_contains($mig21, 'ALTER TABLE sale_items') && str_contains($mig21, 'ALTER TABLE stock_receipt_items')
+    && str_contains($mig21, 'UNIQUE KEY uq_product_variants_barcode (barcode)')
+    && str_contains($mig21, 'UNIQUE KEY uq_product_variants_name (product_id, name)'));
+check('миграция 021 ничего не переносит: нынешние товары остаются без размеров',
+    !preg_match('/INSERT INTO product_variants/i', $mig21));
+check('продажа размера: остаток размера под блокировкой его строки и только внутри транзакции продажи',
+    str_contains($varSvc, 'FOR UPDATE') && (bool) preg_match('/Variants::lockOne\(\$this->db, \$l\[.variant_id.\].*?Variants::addQty\(\$this->db, \$l\[.variant_id.\], -\$l\[.quantity.\]\)/s', $saleSvc717));
+check('товар с размерами нельзя продать без размера, чужой размер и нехватку размера сервер отклоняет',
+    str_contains($saleSvc717, "'err.sale_variant_required'") && str_contains($saleSvc717, "'err.sale_variant_missing'")
+    && str_contains($saleSvc717, "'err.sale_variant_short'") && str_contains($saleSvc717, "'err.sale_variant_sold_out'"));
+check('возврат возвращает штуки в тот же размер (в той же транзакции)',
+    (bool) preg_match('/UPDATE products SET qty_in_stock = qty_in_stock \+ :q.*?Variants::lockOne\(\$this->db, \$variantId, \(int\) \$item\[.product_id.\]\).*?Variants::addQty\(\$this->db, \$variantId, \$qty\)/s', $retSvc717));
+check('остаток размера не уходит в минус (условие прямо в UPDATE)',
+    str_contains($varSvc, 'SET qty = qty + :d WHERE id = :id AND qty + :d2 >= 0'));
+check('приход: строка на размер под блокировкой, товару с размерами приход без размера не проводится',
+    (bool) preg_match('/Variants::lockOne\(\$db, \$variantId, \$id\) === null/', $prodSrc717)
+    && (bool) preg_match('/\$variantId === null && Variants::has\(\$db, \$id\)/', $prodSrc717)
+    && str_contains($prodSrc717, 'INSERT INTO stock_receipt_items (receipt_id, product_id, variant_id, qty, qty_before, unit_cost)'));
+check('штрихкод размера — свой диапазон «201…», код с бирки из диапазонов программы не берут',
+    strlen(\App\Core\Barcode::generateForVariant(7)) === 13 && str_starts_with(\App\Core\Barcode::generateForVariant(7), '201')
+    && \App\Core\Barcode::generateForVariant(7) !== \App\Core\Barcode::generateForProduct(7)
+    && str_contains($prodSrc717, "preg_match('/^20[01]\\d{10}$/', \$code)")
+    && str_contains($prodSrc717, 'SELECT id FROM product_variants WHERE barcode = :c'));
+check('сканер ищет размер только в своём филиале и только уактивного товара',
+    (bool) preg_match('/FROM product_variants v\s*JOIN products p ON p\.id = v\.product_id\s*WHERE v\.barcode = :c AND p\.branch_id = :b AND p\.is_active = 1/s', $varSvc));
+check('размеры в «Продать» и в приходе отдаются только своего филиала (прежние запросы не меняли)',
+    str_contains($prodSrc717, "Variants::findByBarcode(Database::connection(), \$q, Auth::branchId())")
+    && str_contains($prodSrc717, "Variants::findByBarcode(\$db, \$q, Auth::branchId())"));
+check('новых прав и адресов 7.17 не появилось: размеры идут прежними правами и маршрутами',
+    !str_contains($prodSrc717, "'products.variants'") && !str_contains($indexSrc, '/products/variants')
+    && (bool) preg_match("/function store\\(\\): void\\s*\\{\\s*Auth::requirePermission\\('products\\.manage'\\);\\s*Csrf::requireValid\\(\\);/s", $prodSrc717));
+check('размеры S·2, M·3 → остатки по размерам; без количества и повторы не считаются',
+    App\Services\Variants::readForm(['S', 'M', 'L', 's'], ['2', '3', '0', '4']) === ['S' => 2, 'M' => 3]
+    && App\Services\Variants::readForm(['XL'], ['0']) === []
+    && App\Services\Variants::readForm('x', []) === []
+    && App\Services\Variants::readForm([' 26–32 '], ['-5']) === []);
+check('название размера: не длиннее 16, запятые и переводы строк убираются',
+    App\Services\Variants::normalizeName("  42 \n, 44 ") === '42 44'
+    && mb_strlen(App\Services\Variants::normalizeName(str_repeat('X', 40))) === 16);
+check('переводы 7.17 ru и uz', I18n::t('err.sale_variant_required') !== 'err.sale_variant_required'
+    && I18n::t('sell.pick_size') !== 'sell.pick_size' && I18n::t('gd.sizes_stock_hint') !== 'gd.sizes_stock_hint');
 
 // =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {

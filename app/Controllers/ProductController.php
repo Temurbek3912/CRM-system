@@ -15,6 +15,7 @@ use App\Core\View;
 use App\Services\FinanceException;
 use App\Services\LabelSettings;
 use App\Services\Stock;
+use App\Services\Variants;
 use PDO;
 
 class ProductController
@@ -79,13 +80,17 @@ class ProductController
              ORDER BY " . self::SORTS[$sort]
         );
         $stmt->execute($params);
+        $products = $stmt->fetchAll();
+        // Размеры с остатком (этап 7.17): в списке у товара с размерами видно «S · 2», «M · 3».
+        $variants = Variants::mapFor($db, array_map('intval', array_column($products, 'id')));
 
         $form = $_SESSION['product_form'] ?? null;
         unset($_SESSION['product_form']);
         $canManage = Auth::can('products.manage');
 
         View::render('products/index', [
-            'products'   => $stmt->fetchAll(),
+            'products'   => $products,
+            'variants'   => $variants,
             'state'      => ['q' => $q, 'cat' => $categoryId > 0 ? (string) $categoryId : '', 'stock' => $stock === 'all' ? '' : $stock,
                              'sort' => $sort === 'new' ? '' : $sort],
             'view'       => $view,
@@ -128,8 +133,10 @@ class ProductController
         // Закупку задаёт только тот, кому её видно (products.view_cost, этап 7.8); остальным — 0, владелец допишет.
         $purchasePrice  = Auth::can('products.view_cost') ? Money::parse($_POST['purchase_price'] ?? '0') : 0.0;
         $salePrice      = Money::parse($_POST['sale_price'] ?? '0');
-        [$sizes, $sizesQty] = self::readSizes($_POST['size_name'] ?? [], $_POST['size_qty'] ?? []);
-        $qty            = $sizes !== null ? $sizesQty : max(0, min(100000, (int) ($_POST['qty_in_stock'] ?? 0)));
+        // Размеры с количеством (этап 7.17): S·2, M·3 → у товара два размера со своими остатками, общий остаток 5.
+        $sizeQty        = Variants::readForm($_POST['size_name'] ?? [], $_POST['size_qty'] ?? []);
+        $sizes          = $sizeQty ? mb_substr(implode(', ', array_keys($sizeQty)), 0, 120) : null;
+        $qty            = $sizeQty ? array_sum($sizeQty) : max(0, min(100000, (int) ($_POST['qty_in_stock'] ?? 0)));
         $minStock       = max(0, (int) ($_POST['min_stock_alert'] ?? 2));
         $location       = ($_POST['location'] ?? 'shop') === 'warehouse' ? 'warehouse' : 'shop';
         $ownCode        = ($_POST['barcode_mode'] ?? 'auto') === 'tag' ? trim((string) ($_POST['barcode'] ?? '')) : '';
@@ -199,6 +206,11 @@ class ProductController
                 'photo'          => $photo ?: null,
             ]);
             $productId = (int) $db->lastInsertId();
+            // Размеры (этап 7.17): строка на каждый размер со своим остатком; сумма = общий остаток товара.
+            $sort = 0;
+            foreach ($sizeQty as $name => $n) {
+                Variants::create($db, $productId, (string) $name, (int) $n, $sort++);
+            }
             // Новый товар «на складе» — весь остаток строкой склада (этап 7.7), в магазине 0.
             if ($location === Stock::WAREHOUSE && $qty > 0) {
                 Stock::addToWarehouse($db, $productId, $qty);
@@ -232,45 +244,24 @@ class ProductController
         exit;
     }
 
-    /**
-     * Размеры с количеством из панели: size_name[] / size_qty[] → ['S, M', 5]. Размеры без количества не считаются;
-     * ни одного с количеством — [null, 0] (тогда остаток берётся из обычного поля «Сколько пришло»).
-     * @return array{0: ?string, 1: int}
-     */
-    public static function readSizes(mixed $names, mixed $counts): array
-    {
-        if (!is_array($names) || !is_array($counts)) {
-            return [null, 0];
-        }
-        $list = [];
-        $total = 0;
-        foreach ($names as $i => $name) {
-            $name = mb_substr(trim(preg_replace('/[\s,]+/u', ' ', (string) $name) ?? ''), 0, 12);
-            $n = max(0, min(10000, (int) ($counts[$i] ?? 0)));
-            if ($name === '' || $n === 0 || isset($list[mb_strtoupper($name)])) {
-                continue;
-            }
-            $list[mb_strtoupper($name)] = $name;
-            $total += $n;
-        }
-        if (!$list) {
-            return [null, 0];
-        }
-        return [mb_substr(implode(', ', $list), 0, 120), $total];
-    }
-
     /** Код с бирки: 4–50 букв/цифр/дефисов, не из диапазона кодов программы («200…» из 13 цифр), не занят. */
     private static function checkOwnBarcode(PDO $db, string $code, ?int $exceptId): ?string
     {
         if (!preg_match('/^[0-9A-Za-z\-]{4,50}$/', $code)) {
             return t('gd.err_barcode_format');
         }
-        if (preg_match('/^200\d{10}$/', $code)) {
+        // «200…» — коды товаров, «201…» — коды размеров (этап 7.17): их программа выдаёт сама.
+        if (preg_match('/^20[01]\d{10}$/', $code)) {
             return t('gd.err_barcode_internal');
         }
         $stmt = $db->prepare('SELECT id FROM products WHERE barcode = :c' . ($exceptId !== null ? ' AND id <> :id' : ''));
         $stmt->execute(['c' => $code] + ($exceptId !== null ? ['id' => $exceptId] : []));
-        return $stmt->fetchColumn() ? t('gd.err_barcode_taken') : null;
+        if ($stmt->fetchColumn()) {
+            return t('gd.err_barcode_taken');
+        }
+        $v = $db->prepare('SELECT id FROM product_variants WHERE barcode = :c');
+        $v->execute(['c' => $code]);
+        return $v->fetchColumn() ? t('gd.err_barcode_taken') : null;
     }
 
     /** Печатная страница со штрихкодом только что созданного (или любого) товара. */
@@ -311,6 +302,18 @@ class ProductController
             $params['cat'] = $cat;
         }
         $limit = $cat > 0 ? 24 : 8;
+        // Сканер и размеры (этап 7.17): если набранное — штрихкод размера, отдаём его товар и говорим,
+        // какой именно размер сканировали, — «Продать» добавит сразу этот размер, без выбора плиткой.
+        $pickVariant = 0;
+        if ($q !== '' && !isset($_GET['ids'])) {
+            $v = Variants::findByBarcode(Database::connection(), $q, Auth::branchId());
+            if ($v !== null) {
+                $pickVariant = (int) $v['id'];
+                $q = '';
+                $where .= ' AND p.id = :vp';
+                $params['vp'] = (int) $v['product_id'];
+            }
+        }
         if (isset($_GET['ids'])) {
             // Незаконченная корзина (этап 7.13): свежие цены и остатки этих товаров — по номерам, только своего филиала.
             $ids = is_string($_GET['ids']) ? array_filter(array_map('intval', array_slice(explode(',', $_GET['ids']), 0, 200))) : [];
@@ -327,7 +330,25 @@ class ProductController
              FROM products p ' . Stock::JOIN . " WHERE {$where} ORDER BY p.model LIMIT {$limit}"
         );
         $stmt->execute($params);
-        echo json_encode($stmt->fetchAll(), JSON_UNESCAPED_UNICODE);
+        $rows = $stmt->fetchAll();
+        // Размеры с остатком — чтобы «Продать» показало плитки размеров и не дало продать размер, которого нет.
+        $variants = Variants::mapFor(Database::connection(), array_map('intval', array_column($rows, 'id')));
+        foreach ($rows as &$row) {
+            $list = $variants[(int) $row['id']] ?? [];
+            $row['variants'] = array_map(
+                static fn(array $v): array => ['id' => (int) $v['id'], 'name' => (string) $v['name'], 'qty' => (int) $v['qty']],
+                $list
+            );
+            if ($pickVariant > 0) {
+                foreach ($row['variants'] as $v) {
+                    if ($v['id'] === $pickVariant) {
+                        $row['pick_variant'] = $pickVariant;
+                    }
+                }
+            }
+        }
+        unset($row);
+        echo json_encode($rows, JSON_UNESCAPED_UNICODE);
     }
 
     /**
@@ -386,7 +407,8 @@ class ProductController
         }
 
         $categories = $db->query('SELECT id, name FROM categories ORDER BY name')->fetchAll();
-        View::render('products/edit', ['product' => $product, 'categories' => $categories, 'errors' => []]);
+        View::render('products/edit', ['product' => $product, 'categories' => $categories, 'errors' => [],
+            'variants' => Variants::listFor($db, $id)]);
     }
 
     public function update(int $id): void
@@ -404,8 +426,12 @@ class ProductController
 
         $model         = mb_substr(trim((string) ($_POST['model'] ?? '')), 0, 150);
         $categoryId    = (int) ($_POST['category_id'] ?? 0) ?: null;
-        // Размеры — справочно одной строкой «S, M, L» (этап 7.6; учёт остатка по размерам — пункт 7.17).
-        $sizes         = mb_substr(trim(preg_replace('/\s+/u', ' ', (string) ($_POST['sizes'] ?? '')) ?? '', ' ,'), 0, 120);
+        // Размеры: у товара с размерами (этап 7.17) строка собирается из самих размеров и руками не правится —
+        // иначе подпись разошлась бы с остатками. У товара без размеров — как в 7.6: справочная строка «S, M, L».
+        $variants      = Variants::listFor($db, $id);
+        $sizes         = $variants
+            ? Variants::sizesLine($variants)
+            : mb_substr(trim(preg_replace('/\s+/u', ' ', (string) ($_POST['sizes'] ?? '')) ?? '', ' ,'), 0, 120);
         // Без права видеть закупку поле не показывается — прежняя закупка остаётся (этап 7.8).
         $purchasePrice = Auth::can('products.view_cost') ? Money::parse($_POST['purchase_price'] ?? '0') : (float) $product['purchase_price'];
         $salePrice     = Money::parse($_POST['sale_price'] ?? '0');
@@ -427,7 +453,8 @@ class ProductController
 
         if ($errors) {
             $categories = $db->query('SELECT id, name FROM categories ORDER BY name')->fetchAll();
-            View::render('products/edit', ['product' => array_merge($product, $_POST), 'categories' => $categories, 'errors' => $errors]);
+            View::render('products/edit', ['product' => array_merge($product, $_POST), 'categories' => $categories,
+                'errors' => $errors, 'variants' => $variants]);
             return;
         }
 
@@ -476,7 +503,11 @@ class ProductController
             exit;
         }
         $cost = Auth::can('products.view_cost') ? trim((string) ($_POST['purchase_price'] ?? '')) : '';
-        $receiptId = $this->applyReceipt([$id => ['qty' => $qty, 'cost' => $cost !== '' ? Money::parse($cost) : null]], null, Stock::SHOP);
+        $receiptId = $this->applyReceipt(
+            [$id . ':0' => ['product_id' => $id, 'variant_id' => null, 'qty' => $qty, 'cost' => $cost !== '' ? Money::parse($cost) : null]],
+            null,
+            Stock::SHOP
+        );
         if ($receiptId === null) {
             http_response_code(404);
             View::render('errors/404', [], withLayout: false);
@@ -536,8 +567,21 @@ class ProductController
             echo '[]';
             return;
         }
+        $db = Database::connection();
+        // Сканер по штрихкоду размера (этап 7.17): отдаём его товар и помечаем, какой размер сканировали.
+        $v = Variants::findByBarcode($db, $q, Auth::branchId());
+        if ($v !== null) {
+            $rows = self::receiveRows($db, 'p.id = :vp', ['vp' => (int) $v['product_id']], 1);
+            if ($rows) {
+                $rows[0]['pick_variant'] = (int) $v['id'];
+                // Чтобы сканер добавил строку сразу, как при точном коде товара.
+                $rows[0]['barcode'] = $q;
+            }
+            echo json_encode($rows, JSON_UNESCAPED_UNICODE);
+            return;
+        }
         $like = '%' . addcslashes($q, '%_\\') . '%';
-        echo json_encode(self::receiveRows(Database::connection(), '(p.barcode = :exact OR p.model LIKE :q OR p.barcode LIKE :q2)',
+        echo json_encode(self::receiveRows($db, '(p.barcode = :exact OR p.model LIKE :q OR p.barcode LIKE :q2)',
             ['exact' => $q, 'q' => $like, 'q2' => $like], 10, $q), JSON_UNESCAPED_UNICODE);
     }
 
@@ -553,11 +597,18 @@ class ProductController
         );
         $stmt->execute($params + ['b' => Auth::branchId(), 'ex' => $exact]);
         $canCost = Auth::can('products.view_cost');
+        $found = $stmt->fetchAll();
+        // Размеры с остатком (этап 7.17): у товара с размерами приход — строка на каждый размер.
+        $variants = Variants::mapFor($db, array_map('intval', array_column($found, 'id')));
         $out = [];
-        foreach ($stmt->fetchAll() as $r) {
+        foreach ($found as $r) {
             $row = ['id' => (int) $r['id'], 'model' => (string) $r['model'], 'barcode' => (string) $r['barcode'], 'sizes' => (string) ($r['sizes'] ?? ''),
                 'qty' => (int) $r['qty_in_stock'], 'cat' => (string) ($r['category_name'] ?? ''), 'color' => (string) ($r['category_color'] ?? 'goods'),
-                'thumb' => Upload::thumbUrl($r['photo'] ?? ''), 'ini' => View::initials((string) $r['model'], 2), 'wh' => (int) $r['wh_qty']];
+                'thumb' => Upload::thumbUrl($r['photo'] ?? ''), 'ini' => View::initials((string) $r['model'], 2), 'wh' => (int) $r['wh_qty'],
+                'variants' => array_map(
+                    static fn(array $v): array => ['id' => (int) $v['id'], 'name' => (string) $v['name'], 'qty' => (int) $v['qty']],
+                    $variants[(int) $r['id']] ?? []
+                )];
             if ($canCost) {
                 $row['cost'] = (float) $r['purchase_price'];
             }
@@ -584,8 +635,13 @@ class ProductController
             if ($id <= 0 || $qty <= 0) {
                 continue;
             }
+            // Строка на размер (этап 7.17): ключ — товар и размер, поэтому две строки одного товара с разными
+            // размерами складываются каждая в свой размер, а не в одну кучу.
+            $variantId = (int) ($row['variant_id'] ?? 0);
+            $key = $id . ':' . $variantId;
             $cost = $canCost && trim((string) ($row['cost'] ?? '')) !== '' ? Money::parse($row['cost']) : null;
-            $items[$id] = ['qty' => ($items[$id]['qty'] ?? 0) + $qty, 'cost' => $cost ?? ($items[$id]['cost'] ?? null)];
+            $items[$key] = ['product_id' => $id, 'variant_id' => $variantId ?: null,
+                'qty' => ($items[$key]['qty'] ?? 0) + $qty, 'cost' => $cost ?? ($items[$key]['cost'] ?? null)];
         }
         foreach ($items as $it) {
             if ($it['qty'] > 100000 || ($it['cost'] !== null && $it['cost'] < 0)) {
@@ -622,7 +678,11 @@ class ProductController
      * Одна транзакция: каждый товар блокируется (FOR UPDATE), остаток +пришло, новая закупка (если указана и > 0),
      * строка журнала «было → стало» (общий остаток). «На склад» (этап 7.7) — пришедшее ещё и строкой склада: общий
      * остаток растёт так же, магазин не меняется. Хотя бы одного товара нет в этом филиале — ничего не проводится (null).
-     * @param array<int, array{qty:int, cost:?float}> $items
+     *
+     * Размеры (этап 7.17): строка прихода с variant_id добавляет штуки и этому размеру — под блокировкой его строки,
+     * в той же транзакции, поэтому сумма размеров остаётся равной общему остатку товара. Товару С размерами приход
+     * без размера не проводится (ничего не проводится вовсе) — иначе сумма размеров разошлась бы с общим остатком.
+     * @param array<string, array{product_id:int, variant_id:?int, qty:int, cost:?float}> $items
      */
     private function applyReceipt(array $items, ?string $supplier, string $location): ?int
     {
@@ -635,10 +695,21 @@ class ProductController
             $lock = $db->prepare('SELECT id, qty_in_stock, purchase_price FROM products WHERE id = :id AND branch_id = :b FOR UPDATE');
             $totalQty = 0;
             $totalCost = 0.0;
-            foreach ($items as $id => $it) {
+            foreach ($items as $it) {
+                $id = (int) $it['product_id'];
                 $lock->execute(['id' => $id, 'b' => Auth::branchId()]);
                 $p = $lock->fetch();
                 if (!$p) {
+                    $db->rollBack();
+                    return null;
+                }
+                // Размер: он должен быть у этого товара, а у товара с размерами строка без размера не принимается.
+                $variantId = $it['variant_id'] !== null ? (int) $it['variant_id'] : null;
+                if ($variantId !== null && Variants::lockOne($db, $variantId, $id) === null) {
+                    $db->rollBack();
+                    return null;
+                }
+                if ($variantId === null && Variants::has($db, $id)) {
                     $db->rollBack();
                     return null;
                 }
@@ -651,12 +722,16 @@ class ProductController
                     $db->prepare('UPDATE products SET qty_in_stock = qty_in_stock + :qty WHERE id = :id')
                        ->execute(['qty' => $it['qty'], 'id' => $id]);
                 }
+                if ($variantId !== null) {
+                    Variants::addQty($db, $variantId, $it['qty']);
+                }
                 if ($location === Stock::WAREHOUSE) {
-                    Stock::addToWarehouse($db, (int) $id, $it['qty']);
+                    Stock::addToWarehouse($db, $id, $it['qty']);
                 }
                 $unit = $cost ?? (float) $p['purchase_price'];
-                $db->prepare('INSERT INTO stock_receipt_items (receipt_id, product_id, qty, qty_before, unit_cost) VALUES (:r, :p, :q, :before, :c)')
-                   ->execute(['r' => $receiptId, 'p' => $id, 'q' => $it['qty'], 'before' => (int) $p['qty_in_stock'], 'c' => $unit]);
+                $db->prepare('INSERT INTO stock_receipt_items (receipt_id, product_id, variant_id, qty, qty_before, unit_cost)
+                              VALUES (:r, :p, :v, :q, :before, :c)')
+                   ->execute(['r' => $receiptId, 'p' => $id, 'v' => $variantId, 'q' => $it['qty'], 'before' => (int) $p['qty_in_stock'], 'c' => $unit]);
                 $totalQty += $it['qty'];
                 $totalCost += $unit * $it['qty'];
             }
@@ -670,8 +745,9 @@ class ProductController
             AppLog::write('Stock receipt failed: ' . $e->getMessage());
             return null;
         }
-        foreach ($items as $id => $it) {
-            Activity::log('stock_receive', 'product', (int) $id, "qty=+{$it['qty']}, receipt={$receiptId}, to={$location}");
+        foreach ($items as $it) {
+            $size = $it['variant_id'] !== null ? ", variant={$it['variant_id']}" : '';
+            Activity::log('stock_receive', 'product', (int) $it['product_id'], "qty=+{$it['qty']}, receipt={$receiptId}, to={$location}{$size}");
         }
         Activity::log('create', 'stock_receipt', $receiptId, 'qty=' . $totalQty . ($supplier !== null ? ", supplier={$supplier}" : ''));
         return $receiptId;

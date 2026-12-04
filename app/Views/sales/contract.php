@@ -37,7 +37,7 @@ ob_start(); ?>
         <thead><tr><th><?= View::e($T('contract.col_item')) ?></th><th class="num"><?= View::e($T('contract.col_qty')) ?></th><th class="num"><?= View::e($T('contract.col_price')) ?></th><th class="num"><?= View::e($T('print.col_amount')) ?></th></tr></thead>
         <tbody>
         <?php foreach ($items as $it): ?>
-            <tr><td><?= View::e($it['model']) ?></td><td class="num"><?= (int) $it['quantity'] ?></td><td class="num"><?= $fmt($it['unit_price']) ?></td><td class="num"><?= $fmt($it['line_total']) ?></td></tr>
+            <tr><td><?= View::e($it['model']) ?><?php if (!empty($it['variant_name'])): ?> · <?= View::e($it['variant_name']) ?><?php endif; ?></td><td class="num"><?= (int) $it['quantity'] ?></td><td class="num"><?= $fmt($it['unit_price']) ?></td><td class="num"><?= $fmt($it['line_total']) ?></td></tr>
         <?php endforeach; ?>
         <tr class="doc-total"><td colspan="3"><?= View::e($T('contract.total')) ?></td><td class="num"><?= $fmt($creditTotal) ?></td></tr>
         </tbody>

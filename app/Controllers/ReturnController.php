@@ -66,10 +66,10 @@ class ReturnController
         }
 
         $items = $db->prepare(
-            "SELECT si.*, p.model,
+            "SELECT si.*, p.model, v.name AS variant_name,
                     COALESCE((SELECT SUM(r.quantity) FROM returns r WHERE r.sale_item_id = si.id), 0) AS already_returned
              FROM sale_items si
-             JOIN products p ON p.id = si.product_id
+             JOIN products p ON p.id = si.product_id LEFT JOIN product_variants v ON v.id = si.variant_id
              WHERE si.sale_id = :id"
         );
         $items->execute(['id' => $saleId]);
@@ -139,9 +139,9 @@ class ReturnController
         $sale->execute(['id' => $saleId]);
 
         $items = $db->prepare(
-            "SELECT si.*, p.model,
+            "SELECT si.*, p.model, v.name AS variant_name,
                     COALESCE((SELECT SUM(r.quantity) FROM returns r WHERE r.sale_item_id = si.id), 0) AS already_returned
-             FROM sale_items si JOIN products p ON p.id = si.product_id WHERE si.sale_id = :id"
+             FROM sale_items si JOIN products p ON p.id = si.product_id LEFT JOIN product_variants v ON v.id = si.variant_id WHERE si.sale_id = :id"
         );
         $items->execute(['id' => $saleId]);
 

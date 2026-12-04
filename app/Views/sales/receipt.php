@@ -52,7 +52,7 @@ $shop = \App\Core\ShopInfo::all();
                 ?>
                 <tr>
                     <td colspan="2">
-                        <?= View::e($it['model']) ?>
+                        <?= View::e($it['model']) ?><?php if (!empty($it['variant_name'])): ?> · <?= View::e($it['variant_name']) ?><?php endif; ?>
                         <?php if ($sale['sale_type'] === 'mixed'): ?>
                             <span style="font-size:.9em; color:var(--ink-secondary);">(<?= $isCredit ? t('sales.on_credit') : t('sales.cash_word') ?>)</span>
                         <?php endif; ?>

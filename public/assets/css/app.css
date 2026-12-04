@@ -3041,6 +3041,27 @@ main > .ui-veil { margin-top: var(--gap-md, 16px); }
 .st-box input { left: -2px; top: -2px; width: calc(100% + 4px); height: calc(100% + 4px); }
 
 /* ---- Палец попадает: ≥ 44 px на телефоне и на любом сенсорном экране ---- */
+/* ---------- Размеры товара с остатком (этап 7.17) ---------- */
+/* Список товаров, карточка, приход и корзина: у каждого размера свой остаток. */
+.gd-vsizes { display: inline-flex; flex-wrap: wrap; gap: 6px; vertical-align: middle; }
+.gd-vsize { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-pill);
+  background: var(--sunk); color: var(--muted); font: 600 var(--fs-sm)/1.4 var(--f-head); white-space: nowrap; }
+.gd-vsize b { color: var(--ink); font-weight: 800; }
+.gd-vsize.is-zero b { color: var(--bad); }
+.gd-vsize--row { margin-left: 6px; }
+
+/* «Продать»: выбор размера плитками там же, где список товаров. */
+.sell-sizes { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; padding: 10px 12px 4px; }
+.sell-sizes__head { display: flex; flex-direction: column; gap: 2px; }
+.sell-size { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 56px; padding: 6px 4px;
+  border: 2px solid var(--line-strong); border-radius: 14px; background: var(--surface); color: var(--ink); cursor: pointer; }
+.sell-size b { font: 800 18px/1.1 var(--f-head); }
+.sell-size small { color: var(--muted); font: 600 var(--fs-sm)/1.1 var(--f-body); }
+.sell-size:hover:not([disabled]) { border-color: var(--sell); background: var(--sell-soft); }
+.sell-size:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.sell-size[disabled] { opacity: .55; cursor: not-allowed; }
+.sell-sizes__back { margin: 4px 12px 10px; }
+
 @media (max-width: 900px), (pointer: coarse) {
   /* Кнопки, вкладки, переключатели и поля. */
   .ui-btn, .ui-btn--sm, .btn, .chip, .sell-cat, .sell-seg2 button, .sell-terms button,
