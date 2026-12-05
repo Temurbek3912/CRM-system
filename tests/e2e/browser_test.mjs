@@ -747,22 +747,31 @@ try {
   ok('«О программе»: версия программы первой строкой',
     (await page.locator('.set-pane table.data tbody tr').first().locator('td').allTextContents())
       .map((x) => x.trim()).join('|') === 'Версия программы|не из установщика');
-  // После аудита, совет 5: «Собрать отчёт для поддержки». Нажатие по кнопке Playwright превращает в скачивание,
-  // а незавершённый переход такой страницы валит прогон в самом конце — поэтому отправляем ту же форму тем же
-  // сеансом через page.request (настоящий POST с токеном формы). Живое нажатие проверено в tests/smoke.sh.
+  // После аудита, совет 5: «Собрать отчёт для поддержки».
   {
     const supCsrf = await page.locator('form[action="/settings/support-report"] input[name=_csrf]').getAttribute('value');
     ok('«О программе»: кнопка «Собрать отчёт для поддержки» на месте',
       await page.locator('[data-support-report]').isVisible() && !!supCsrf);
-    // connection: close обязателен: иначе открытый сокет этого запроса занимает единственный процесс php -S
-    // в Docker, и следующие страницы прогона начинают отваливаться по тайм-ауту.
-    const supRes = await page.request.post(`${BASE}/settings/support-report`, { form: { _csrf: supCsrf }, headers: { connection: 'close' } });
-    const supBody = await supRes.body();
+    // Отправляем ту же форму из самой страницы (fetch), а не кликом: клик Playwright превращает в скачивание,
+    // и незавершённый переход такой страницы валит прогон в самом конце. То же через page.request держало
+    // открытым сокет и занимало единственный процесс php -S в Docker — следующие страницы отваливались по
+    // тайм-ауту. Живое нажатие по кнопке проверено в tests/smoke.sh.
+    const supRes = await page.evaluate(async (csrf) => {
+      const r = await fetch('/settings/support-report', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: '_csrf=' + encodeURIComponent(csrf),
+      });
+      const buf = new Uint8Array(await r.arrayBuffer());
+      return { status: r.status, type: r.headers.get('content-type'),
+               disposition: r.headers.get('content-disposition'),
+               head: String.fromCharCode(buf[0], buf[1]), size: buf.length };
+    }, supCsrf);
     ok('«Собрать отчёт для поддержки» — отдаётся zip с именем shopbase-support-….zip',
-      supRes.status() === 200 && supRes.headers()['content-type'] === 'application/zip'
-      && /filename="shopbase-support-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}\.zip"/.test(supRes.headers()['content-disposition'] || '')
-      && supBody.subarray(0, 2).toString() === 'PK' && supBody.length > 500,
-      `${supRes.status()} ${supRes.headers()['content-disposition'] || ''} ${supBody.length} байт`);
+      supRes.status === 200 && supRes.type === 'application/zip'
+      && /filename="shopbase-support-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}\.zip"/.test(supRes.disposition || '')
+      && supRes.head === 'PK' && supRes.size > 500,
+      `${supRes.status} ${supRes.disposition || ''} ${supRes.size} байт`);
     await page.goto(`${BASE}/settings/activity`);
     ok('сбор отчёта виден в журнале действий',
       ((await page.locator('table').first().textContent()) || '').includes('Собран отчёт для поддержки'));
