@@ -2430,6 +2430,36 @@ check('переводы отчёта ru и uz', I18n::t('settings.support_btn') 
     && I18n::t('log.support_report') !== 'log.support_report' && I18n::t('support.sec_app') !== 'support.sec_app');
 
 // =====================================================================================================
+echo "\n== После аудита, совет 1: сборка готова к цифровой подписи (сертификата нет — проверяем текстом)\n";
+$signPs = (string) file_get_contents(dirname(__DIR__) . '/installer/build_installer.ps1');
+$signMake = (string) file_get_contents(dirname(__DIR__) . '/installer/make_installer.ps1');
+check('у сборки есть необязательные параметры подписи, по умолчанию пустые',
+    str_contains($signPs, "[string]\$CertThumbprint = ''") && str_contains($signPs, "[string]\$SignTool = ''")
+    && str_contains($signPs, "[string]\$TimestampUrl = 'http://timestamp.digicert.com'")
+    && str_contains($signPs, "[string]\$SignDescription = 'ShopBase'"));
+check('без отпечатка сертификата ничего не подписывается (сборка как раньше)',
+    (bool) preg_match('/function Invoke-CodeSign\(\[string\]\$Path\) \{\s*if \(-not \$CertThumbprint\) \{ return \}/', $signPs));
+check('подписываются оба файла: ShopBase.exe до сборки установщика и сам установщик',
+    (bool) preg_match('/Не удалось собрать ShopBase\.exe.*?Invoke-CodeSign \$exeOut.*?Собираю установщик/s', $signPs)
+    && str_contains($signPs, 'Invoke-CodeSign $exe'));
+check('подпись идёт с SHA-256 и меткой времени, иначе она протухнет вместе с сертификатом',
+    str_contains($signPs, 'sign /fd SHA256 /sha1 $CertThumbprint /tr $TimestampUrl /td SHA256')
+    && str_contains($signPs, 'verify /pa /q $Path'));
+check('ошибка подписи останавливает сборку — неподписанный установщик молча не уедет',
+    substr_count($signPs, 'if ($LASTEXITCODE -ne 0) {') >= 2
+    && str_contains($signPs, 'Не удалось подписать ') && str_contains($signPs, 'Подпись легла, но Windows её не принимает'));
+check('кривой отпечаток и пропавший signtool.exe ловятся до сборки',
+    str_contains($signPs, "if (\$CertThumbprint -notmatch '^[0-9A-Fa-f]{40}\$')")
+    && str_contains($signPs, 'Не найден signtool.exe'));
+check('make_installer.ps1 передаёт параметры подписи дальше',
+    str_contains($signMake, 'if ($CertThumbprint) { $buildArgs.CertThumbprint = $CertThumbprint }')
+    && str_contains($signMake, 'if ($SignTool) { $buildArgs.SignTool = $SignTool }'));
+check('в docs/INSTALLER.md есть раздел про подпись: что купить и как собрать с ней',
+    str_contains($signDoc = (string) file_get_contents(dirname(__DIR__) . '/docs/INSTALLER.md'), '## 2а. Цифровая подпись установщика')
+    && str_contains($signDoc, 'Microsoft Trusted Signing') && str_contains($signDoc, '-CertThumbprint')
+    && str_contains($signDoc, 'Метка времени обязательна'));
+
+// =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {
     @unlink($f);
 }

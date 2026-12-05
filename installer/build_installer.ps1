@@ -13,6 +13,11 @@
       -VcRedist    (по желанию) vc_redist.x64.exe от Microsoft           — тогда установщик сам доставит
                    Visual C++, если её нет на компьютере (без неё PHP и MariaDB не запустятся)
       -CaBundle    (по желанию) cacert.pem с https://curl.se/docs/caextract.html — сертификаты для Telegram
+      -CertThumbprint (по желанию) отпечаток сертификата подписи кода из хранилища Windows — тогда
+                   скрипт подпишет ShopBase.exe и готовый установщик (см. docs\INSTALLER.md, раздел 2а).
+                   Без него всё как раньше: файлы не подписываются, покупатель видит «Windows защитила
+                   ваш компьютер». Рядом: -SignTool (путь к signtool.exe, обычно находится сам),
+                   -TimestampUrl (служба меток времени) и -SignDescription (подпись в окне UAC).
 
     Пример:
       .\build_installer.ps1 -PhpZip C:\dl\php-8.3.14-nts-Win32-vs16-x64.zip `
@@ -27,7 +32,11 @@ param(
     [string]$VcRedist = '',
     [string]$CaBundle = '',
     [string]$Version = '1.0.0',
-    [string]$Iscc = ''
+    [string]$Iscc = '',
+    [string]$CertThumbprint = '',
+    [string]$SignTool = '',
+    [string]$TimestampUrl = 'http://timestamp.digicert.com',
+    [string]$SignDescription = 'ShopBase'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -47,6 +56,24 @@ function Fail([string]$Text) {
     exit 1
 }
 
+# Подпись кода. Вызывается для ShopBase.exe и для готового установщика; без -CertThumbprint не делает
+# ничего — сборка без сертификата должна работать ровно как раньше. Метка времени (/tr) обязательна:
+# без неё подпись «протухает» вместе с сертификатом, и через год-два уже собранный установщик у магазина
+# снова станет «неизвестным издателем».
+function Invoke-CodeSign([string]$Path) {
+    if (-not $CertThumbprint) { return }
+    & $script:SignToolPath sign /fd SHA256 /sha1 $CertThumbprint /tr $TimestampUrl /td SHA256 `
+        /d $SignDescription $Path
+    if ($LASTEXITCODE -ne 0) {
+        Fail ('Не удалось подписать ' + $Path + ' (signtool вернул код ' + $LASTEXITCODE + ').')
+    }
+    & $script:SignToolPath verify /pa /q $Path
+    if ($LASTEXITCODE -ne 0) {
+        Fail ('Подпись легла, но Windows её не принимает: ' + $Path + ' (signtool verify, код ' + $LASTEXITCODE + ').')
+    }
+    Write-Host ('Подписано: ' + $Path) -ForegroundColor Green
+}
+
 # -------------------------- проверки аргументов --------------------------
 Step 'Проверяю, что всё нужное есть'
 foreach ($f in @($PhpZip, $MariaDbZip)) {
@@ -60,6 +87,35 @@ if ($Version -notmatch '^\d{1,4}(\.\d{1,4}){0,3}$') {
 }
 if (-not (Test-Path -LiteralPath (Join-Path $project 'public\index.php'))) {
     Fail 'Не нахожу проект: скрипт должен лежать в папке installer внутри qarz-pro.'
+}
+
+# -------------------------- подпись кода (по желанию) --------------------------
+$script:SignToolPath = ''
+if ($CertThumbprint) {
+    if ($CertThumbprint -notmatch '^[0-9A-Fa-f]{40}$') {
+        Fail ('Отпечаток сертификата — это 40 шестнадцатеричных знаков без пробелов (получено: ' + $CertThumbprint + ').')
+    }
+    if (-not $TimestampUrl) {
+        Fail 'Без метки времени подпись протухнет вместе с сертификатом. Укажите -TimestampUrl или не задавайте его вовсе (возьмётся значение по умолчанию).'
+    }
+    $script:SignToolPath = $SignTool
+    if (-not $script:SignToolPath) {
+        # signtool.exe приходит с Windows SDK: берём самую новую сборку x64.
+        foreach ($kitBase in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
+            if (-not $kitBase) { continue }
+            $kitDir = Join-Path $kitBase 'Windows Kits\10\bin'
+            if (-not (Test-Path -LiteralPath $kitDir)) { continue }
+            $found = Get-ChildItem -LiteralPath $kitDir -Filter 'signtool.exe' -Recurse -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -like '*\x64\*' } | Sort-Object FullName -Descending | Select-Object -First 1
+            if ($found -and (-not $script:SignToolPath)) { $script:SignToolPath = $found.FullName }
+        }
+    }
+    if (-not $script:SignToolPath -or -not (Test-Path -LiteralPath $script:SignToolPath)) {
+        Fail 'Не найден signtool.exe. Поставьте Windows SDK («Windows App Certification Kit» хватает) или укажите путь параметром -SignTool.'
+    }
+    Write-Host ('Подпись кода: ' + $script:SignToolPath + ', отпечаток ' + $CertThumbprint)
+} else {
+    Write-Host 'Сертификат не указан (-CertThumbprint): файлы не будут подписаны, при установке Windows покажет «Windows защитила ваш компьютер». Как это исправить - docs\INSTALLER.md, раздел 2а.' -ForegroundColor Yellow
 }
 
 if (-not $Iscc) {
@@ -159,6 +215,8 @@ $exeOut = Join-Path $stage 'ShopBase.exe'
 & $csc -nologo -target:winexe -platform:anycpu -optimize+ -codepage:65001 `
     ('-win32icon:' + (Join-Path $launcherDest 'app_icon.ico')) ('-out:' + $exeOut) (Join-Path $launcherDest 'ShopBase.cs')
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $exeOut)) { Fail 'Не удалось собрать ShopBase.exe (csc.exe).' }
+# Подписываем ДО сборки установщика: внутрь установщика должен попасть уже подписанный файл.
+Invoke-CodeSign $exeOut
 if ($VcRedist) {
     $vcDir = Join-Path $stage 'vcredist'
     New-Item -ItemType Directory -Force -Path $vcDir | Out-Null
@@ -175,6 +233,7 @@ if ($LASTEXITCODE -ne 0) { Fail ('Inno Setup завершился с ошибк�
 
 $exe = Join-Path $here ('output\ShopBase-Setup-' + $Version + '.exe')
 if (Test-Path -LiteralPath $exe) {
+    Invoke-CodeSign $exe
     $mb = [math]::Round((Get-Item -LiteralPath $exe).Length / 1MB, 1)
     Write-Host ''
     Write-Host ('ГОТОВО: ' + $exe + ' (' + $mb + ' МБ)') -ForegroundColor Green

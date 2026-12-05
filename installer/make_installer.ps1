@@ -16,13 +16,18 @@
     Всё скачанное лежит в installer\downloads — при повторной сборке заново не качается.
     Параметры:  -Version 1.0.1   номер версии в имени установщика
                 -Fresh           удалить скачанное и скачать заново (чтобы взять свежие версии)
+                -CertThumbprint  отпечаток сертификата подписи кода (если он уже куплен и стоит
+                                 в хранилище Windows) — тогда ShopBase.exe и установщик будут
+                                 подписаны; подробнее — docs\INSTALLER.md, раздел 2а
 
     Если что-то не скачалось (сайт недоступен, изменился адрес) — скрипт скажет, какой файл взять
     вручную; тогда запустите build_installer.ps1 с параметрами (см. docs\INSTALLER.md).
 #>
 param(
     [string]$Version = '1.0.0',
-    [switch]$Fresh
+    [switch]$Fresh,
+    [string]$CertThumbprint = '',
+    [string]$SignTool = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -204,4 +209,6 @@ $buildArgs = @{
 }
 if ($vc) { $buildArgs.VcRedist = $vc }
 if ($ca) { $buildArgs.CaBundle = $ca }
+if ($CertThumbprint) { $buildArgs.CertThumbprint = $CertThumbprint }
+if ($SignTool) { $buildArgs.SignTool = $SignTool }
 & (Join-Path $here 'build_installer.ps1') @buildArgs
