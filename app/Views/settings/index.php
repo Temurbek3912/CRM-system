@@ -589,6 +589,7 @@ $bfRest = array_diff_key(\App\Core\ShopInfo::FIELDS, array_flip(['shop_name', 's
 
             <table class="data">
                 <tbody>
+                    <tr><td class="rp-muted"><?= t('settings.app_version') ?></td><td><strong data-app-version><?= View::e($healthAppVersion) ?></strong></td></tr>
                     <tr><td class="rp-muted"><?= t('settings.data_size') ?></td><td><strong><?= View::e($healthDataSize ?? '—') ?></strong></td></tr>
                     <tr><td class="rp-muted"><?= t('settings.php_version') ?></td><td><?= View::e($healthPhpVersion) ?></td></tr>
                     <tr><td class="rp-muted"><?= t('settings.telegram_send_method') ?></td><td><?= $healthCurl ? t('settings.curl_reliable') : t('settings.fallback_method') ?></td></tr>

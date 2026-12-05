@@ -1003,6 +1003,15 @@ done
 grep -q 'action="/settings/password"' <<<"$(curl -s -b "$JAR" "$BASE/settings?tab=profile")" && ok "старое ?tab=profile → «Мой пароль»" || bad "?tab=profile не открыл пароль"
 code="$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -g "$BASE/settings?tab[]=x")"
 [ "$code" = "200" ] && ok "?tab[]=… не ломает страницу" || bad "?tab[]= → $code"
+# После аудита, совет 3: номер версии в «О программе». В Docker файла version.txt нет — ждём «не из установщика».
+page="$(curl -s -b "$JAR" "$BASE/settings?tab=system")"
+grep -q '<strong data-app-version>не из установщика</strong>' <<<"$page" \
+  && ok "«О программе»: версия без version.txt — «не из установщика»" || bad "в «О программе» нет строки с версией"
+printf '9.9.9\n' > version.txt
+page="$(curl -s -b "$JAR" "$BASE/settings?tab=system")"
+rm -f version.txt
+grep -q '<strong data-app-version>9.9.9</strong>' <<<"$page" \
+  && ok "«О программе»: version.txt от сборки — показан его номер" || bad "version.txt есть, а номер в настройках не появился"
 CJAR="$(mktemp)"
 CTOKEN="$(curl -s -b "$CJAR" -c "$CJAR" "$BASE/login" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')"
 curl -s -o /dev/null -b "$CJAR" -c "$CJAR" --data-urlencode "_csrf=$CTOKEN" --data-urlencode "username=$CASH_LOGIN" --data-urlencode "password=$CASH_PASS" "$BASE/login"

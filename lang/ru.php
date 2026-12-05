@@ -317,6 +317,8 @@ return [
     'settings.activity_log' => 'Журнал действий',
     'settings.add_employee' => 'Добавить сотрудника',
     'settings.add_employee_submit' => 'Добавить сотрудника',
+    'settings.app_version' => 'Версия программы',
+    'settings.app_version_dev' => 'не из установщика',
     'settings.backup_now' => 'Сделать копию прямо сейчас',
     'settings.bot_step1' => 'В Telegram напишите боту @BotFather → команда /newbot.',
     'settings.bot_step1_staff' => 'Создайте у @BotFather ещё одного, отдельного бота (командой /newbot ещё раз).',

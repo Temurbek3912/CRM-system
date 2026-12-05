@@ -55,6 +55,9 @@ foreach ($f in @($PhpZip, $MariaDbZip)) {
 foreach ($f in @($VcRedist, $CaBundle)) {
     if ($f -and -not (Test-Path -LiteralPath $f)) { Fail ('Не найден файл: ' + $f) }
 }
+if ($Version -notmatch '^\d{1,4}(\.\d{1,4}){0,3}$') {
+    Fail ('Версия должна быть числами через точку, например 1.0.4 (получено: ' + $Version + ').')
+}
 if (-not (Test-Path -LiteralPath (Join-Path $project 'public\index.php'))) {
     Fail 'Не нахожу проект: скрипт должен лежать в папке installer внутри qarz-pro.'
 }
@@ -95,6 +98,13 @@ foreach ($must in @('app\Core\Config.php', 'app\Core\Paths.php', 'public\index.p
     if (-not (Test-Path -LiteralPath (Join-Path $projectDest $must))) { Fail ('В сборку не попал файл ' + $must) }
 }
 if (Test-Path -LiteralPath (Join-Path $projectDest 'config\config.php')) { Fail 'В сборку попал config\config.php разработчика (с паролями) - так нельзя.' }
+
+# Номер версии — в файл version.txt рядом с кодом: программа показывает его в «Настройки → О программе»
+# и кладёт в отчёт для поддержки (app\Core\AppVersion.php). Тот же номер уходит в Inno Setup (AppVersion)
+# и в имя установщика, поэтому разъехаться они не могут.
+$versionFile = Join-Path $projectDest 'version.txt'
+[System.IO.File]::WriteAllText($versionFile, $Version, (New-Object System.Text.UTF8Encoding($false)))
+Write-Host ('Версия сборки: ' + $Version + ' (' + $versionFile + ')')
 
 # -------------------------- 2. PHP --------------------------
 Step '2/5  Распаковываю PHP'

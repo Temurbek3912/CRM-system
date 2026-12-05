@@ -743,6 +743,10 @@ try {
   ok('без «Сохранить» ничего не поменялось', ((await page.locator('#shop_name').inputValue()) || (await page.locator('#shop_name').getAttribute('placeholder'))) === shop);
   await Promise.all([page.waitForURL(/tab=system/), page.click('.set-nav a[data-tab=system]')]);
   ok('«О программе» открывается', (await page.locator('.set-nav a[aria-current=page]').getAttribute('data-tab')) === 'system');
+  // После аудита, совет 3: номер версии — первая строка таблицы. В Docker version.txt нет: «не из установщика».
+  ok('«О программе»: версия программы первой строкой',
+    (await page.locator('.set-pane table.data tbody tr').first().locator('td').allTextContents())
+      .map((x) => x.trim()).join('|') === 'Версия программы|не из установщика');
   await page.goto(`${BASE}/settings?tab=notify`);
   ok('старое имя вкладки ?tab=notify → «Telegram»', (await page.locator('.set-nav a[aria-current=page]').getAttribute('data-tab')) === 'telegram');
 

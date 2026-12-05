@@ -321,6 +321,8 @@ return [
     'settings.activity_log' => 'Amallar jurnali',
     'settings.add_employee' => 'Xodim qo\'shish',
     'settings.add_employee_submit' => 'Xodim qo\'shish',
+    'settings.app_version' => 'Dastur versiyasi',
+    'settings.app_version_dev' => "o'rnatuvchidan emas",
     'settings.backup_now' => 'Hozir nusxa olish',
     'settings.bot_step1' => 'Telegram\'da @BotFather botiga yozing → /newbot buyrug\'i.',
     'settings.bot_step1_staff' => '@BotFather\'da yana bitta, alohida bot yarating (/newbot buyrug\'i bilan яна bir marta).',

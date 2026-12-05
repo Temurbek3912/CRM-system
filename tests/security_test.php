@@ -2284,6 +2284,49 @@ check('переводы 7.17 ru и uz', I18n::t('err.sale_variant_required') !==
     && I18n::t('sell.pick_size') !== 'sell.pick_size' && I18n::t('gd.sizes_stock_hint') !== 'gd.sizes_stock_hint');
 
 // =====================================================================================================
+echo "\n== После аудита, совет 3: номер версии программы\n";
+$verFile = dirname(__DIR__) . '/' . App\Core\AppVersion::FILE;
+$verSaved = is_file($verFile) ? (string) file_get_contents($verFile) : null;
+check('version.txt: номер читается, пробелы и BOM не мешают',
+    App\Core\AppVersion::parse('1.0.4') === '1.0.4' && App\Core\AppVersion::parse("  1.0.4\r\n") === '1.0.4'
+    && App\Core\AppVersion::parse("\xEF\xBB\xBF1.0") === '1.0' && App\Core\AppVersion::parse('2') === '2'
+    && App\Core\AppVersion::parse('1.0.4.2') === '1.0.4.2');
+check('version.txt: мусор, пустота и слишком длинное — как будто файла нет',
+    App\Core\AppVersion::parse('') === null && App\Core\AppVersion::parse('<?php echo 1;') === null
+    && App\Core\AppVersion::parse('1.0.4-beta') === null && App\Core\AppVersion::parse('99999.1') === null
+    && App\Core\AppVersion::parse('1.0.4.2.1') === null && App\Core\AppVersion::parse(str_repeat('1', 40)) === null);
+try {
+    @unlink($verFile);
+    App\Core\AppVersion::resetCache();
+    check('без version.txt (Docker, свой хостинг) — версии нет и в интерфейсе «не из установщика»',
+        App\Core\AppVersion::number() === null && App\Core\AppVersion::label() === I18n::t('settings.app_version_dev')
+        && I18n::t('settings.app_version_dev') !== 'settings.app_version_dev');
+    file_put_contents($verFile, "9.9.9\n");
+    App\Core\AppVersion::resetCache();
+    check('version.txt от сборки — этот номер и показываем', App\Core\AppVersion::number() === '9.9.9'
+        && App\Core\AppVersion::label() === '9.9.9');
+    file_put_contents($verFile, 'rm -rf /');
+    App\Core\AppVersion::resetCache();
+    check('подменённый version.txt не попадает в интерфейс', App\Core\AppVersion::number() === null);
+} finally {
+    @unlink($verFile);
+    if ($verSaved !== null) {
+        file_put_contents($verFile, $verSaved);
+    }
+    App\Core\AppVersion::resetCache();
+}
+$setSrcV = (string) file_get_contents(dirname(__DIR__) . '/app/Controllers/SettingsController.php');
+$setViewV = (string) file_get_contents(dirname(__DIR__) . '/app/Views/settings/index.php');
+check('«Настройки → О программе» показывает версию первой строкой',
+    str_contains($setSrcV, "'healthAppVersion'   => AppVersion::label(),")
+    && (bool) preg_match("/t\('settings\.app_version'\).*data-app-version.*\n.*t\('settings\.data_size'\)/", $setViewV));
+check('номер версии в сборку кладёт installer\build_installer.ps1, он же проверяет его формат',
+    str_contains($buildPs = (string) file_get_contents(dirname(__DIR__) . '/installer/build_installer.ps1'), "Join-Path \$projectDest 'version.txt'")
+    && str_contains($buildPs, 'WriteAllText($versionFile, $Version')
+    && str_contains($buildPs, 'if ($Version -notmatch ') && str_contains($buildPs, '^\d{1,4}(\.\d{1,4}){0,3}$'));
+check('переводы версии ru и uz', I18n::t('settings.app_version') !== 'settings.app_version');
+
+// =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {
     @unlink($f);
 }

@@ -5,6 +5,7 @@ namespace App\Controllers;
 use App\Core\Activity;
 use App\Core\AdminBotService;
 use App\Core\AppLog;
+use App\Core\AppVersion;
 use App\Core\Auth;
 use App\Core\BotLinks;
 use App\Core\BackupGenerator;
@@ -87,6 +88,7 @@ class SettingsController
             'healthLog'          => $isOwner ? AppLog::recentLines(30) : [],
             // Размер данных — из information_schema, а не генерацией полного дампа при каждом открытии страницы.
             'healthDataSize'     => $isOwner ? $this->formatBytes((new BackupService($db))->databaseSize()) : null,
+            'healthAppVersion'   => AppVersion::label(),
             'healthPhpVersion'   => PHP_VERSION,
             'healthCurl'         => function_exists('curl_init'),
             'errors'             => [],

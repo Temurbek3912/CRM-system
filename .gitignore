@@ -22,6 +22,10 @@ storage/uploads/clients/*
 docker/.env
 docker/data/
 
+# Номер версии кладёт сборка установщика (installer/build_installer.ps1) — в репозитории его нет,
+# иначе он быстро разъедется с настоящей версией сборки
+/version.txt
+
 # Сборка установщика
 installer/output/
 installer/build/

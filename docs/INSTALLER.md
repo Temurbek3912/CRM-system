@@ -37,7 +37,9 @@ MySQL, файлов `.bat` и «запуска кода».
    необходимости поставит **Inno Setup** (через `winget`, запасной путь — релиз на GitHub автора), затем соберёт
    установщик. Окно не закрывайте: 5–15 минут, около 250 МБ.
 3. В конце зелёная надпись `ГОТОВО`. Файл — `installer\output\ShopBase-Setup-<версия>.exe` (около 90 МБ).
-   Номер версии: `make_installer.cmd -Version 1.0.1`.
+   Номер версии: `make_installer.cmd -Version 1.0.1`. Этот же номер сборка кладёт в `app\version.txt`, и программа
+   показывает его первой строкой в **«Настройки → О программе»** — по нему в поддержке видно, какая версия стоит
+   у магазина. Запуск не из установщика (Docker разработчика) версии не знает и честно пишет «не из установщика».
 
 Если что-то не скачалось — скрипт напишет, что взять вручную (раздел 7).
 
@@ -291,6 +293,10 @@ C:\ProgramData\ShopBase\     ВСЁ изменяемое: mysql, backups, logs, 
 - `installer\build_installer.ps1`: `installer\stage` (проект через robocopy с проверкой, что `app\Core\Config.php` и
   остальное на месте, а `config\config.php` разработчика — нет), PHP и MariaDB с проверкой состава, `ShopBase.exe`,
   `ISCC.exe`. «Одной кнопкой» — `make_installer.ps1`.
+- Номер версии: `-Version` проверяется на формат (только числа через точку) и пишется в `stage\app\version.txt`;
+  он же уходит в Inno Setup как `AppVersion` и в имя файла установщика — разъехаться они не могут. В рантайме файл
+  читает `App\Core\AppVersion` (мусор в файле = «версии нет», выдумывать номер нельзя: по нему потом решается,
+  предлагать ли обновление). В репозитории `version.txt` нет — он в `.gitignore`.
 - Значок: `installer\tools\make_icon.php` рисует `launcher\app_icon.ico` из того же знака, что
   `public\assets\img\shopbase-icon.svg` (нужен GD: `docker compose exec -T app php installer/tools/make_icon.php`).
 - **Кодировка:** `.ps1` и `.iss` с русским текстом — **UTF-8 с BOM** (иначе Windows PowerShell 5.1 ломается на буквах
