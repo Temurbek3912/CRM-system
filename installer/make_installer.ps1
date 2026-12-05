@@ -18,7 +18,9 @@
                 -Fresh           удалить скачанное и скачать заново (чтобы взять свежие версии)
                 -CertThumbprint  отпечаток сертификата подписи кода (если он уже куплен и стоит
                                  в хранилище Windows) — тогда ShopBase.exe и установщик будут
-                                 подписаны; подробнее — docs\INSTALLER.md, раздел 2а
+                                 подписаны; подробнее — docs\CODE_SIGNING.md
+                -SignDlib и -SignMetadata — второй способ подписи: облако Microsoft
+                                 (Trusted Signing / Artifact Signing), ключа на машине нет
 
     Если что-то не скачалось (сайт недоступен, изменился адрес) — скрипт скажет, какой файл взять
     вручную; тогда запустите build_installer.ps1 с параметрами (см. docs\INSTALLER.md).
@@ -27,6 +29,8 @@ param(
     [string]$Version = '1.0.0',
     [switch]$Fresh,
     [string]$CertThumbprint = '',
+    [string]$SignDlib = '',
+    [string]$SignMetadata = '',
     [string]$SignTool = ''
 )
 
@@ -210,5 +214,7 @@ $buildArgs = @{
 if ($vc) { $buildArgs.VcRedist = $vc }
 if ($ca) { $buildArgs.CaBundle = $ca }
 if ($CertThumbprint) { $buildArgs.CertThumbprint = $CertThumbprint }
+if ($SignDlib) { $buildArgs.SignDlib = $SignDlib }
+if ($SignMetadata) { $buildArgs.SignMetadata = $SignMetadata }
 if ($SignTool) { $buildArgs.SignTool = $SignTool }
 & (Join-Path $here 'build_installer.ps1') @buildArgs

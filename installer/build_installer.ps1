@@ -13,11 +13,16 @@
       -VcRedist    (по желанию) vc_redist.x64.exe от Microsoft           — тогда установщик сам доставит
                    Visual C++, если её нет на компьютере (без неё PHP и MariaDB не запустятся)
       -CaBundle    (по желанию) cacert.pem с https://curl.se/docs/caextract.html — сертификаты для Telegram
-      -CertThumbprint (по желанию) отпечаток сертификата подписи кода из хранилища Windows — тогда
-                   скрипт подпишет ShopBase.exe и готовый установщик (см. docs\INSTALLER.md, раздел 2а).
-                   Без него всё как раньше: файлы не подписываются, покупатель видит «Windows защитила
-                   ваш компьютер». Рядом: -SignTool (путь к signtool.exe, обычно находится сам),
-                   -TimestampUrl (служба меток времени) и -SignDescription (подпись в окне UAC).
+      Цифровая подпись (по желанию, подробно — docs\CODE_SIGNING.md). Два способа, выбрать нужно один:
+      -CertThumbprint  отпечаток обычного сертификата (Certum, SSL.com, DigiCert…) из хранилища Windows:
+                   сертификат лежит на USB-токене или в облачном HSM с драйвером.
+      -SignDlib    путь к Azure.CodeSigning.Dlib.dll для облачной подписи Microsoft (Trusted Signing /
+                   Artifact Signing); вместе с ним обязателен -SignMetadata — путь к metadata.json
+                   (Endpoint, CodeSigningAccountName, CertificateProfileName).
+                   Без этих параметров всё как раньше: файлы не подписываются, покупатель видит
+                   «Windows защитила ваш компьютер». Рядом: -SignTool (путь к signtool.exe, обычно
+                   находится сам), -TimestampUrl (служба меток времени; без него берётся подходящая
+                   для выбранного способа) и -SignDescription (подпись в окне UAC).
 
     Пример:
       .\build_installer.ps1 -PhpZip C:\dl\php-8.3.14-nts-Win32-vs16-x64.zip `
@@ -34,8 +39,10 @@ param(
     [string]$Version = '1.0.0',
     [string]$Iscc = '',
     [string]$CertThumbprint = '',
+    [string]$SignDlib = '',
+    [string]$SignMetadata = '',
     [string]$SignTool = '',
-    [string]$TimestampUrl = 'http://timestamp.digicert.com',
+    [string]$TimestampUrl = '',
     [string]$SignDescription = 'ShopBase'
 )
 
@@ -56,14 +63,24 @@ function Fail([string]$Text) {
     exit 1
 }
 
-# Подпись кода. Вызывается для ShopBase.exe и для готового установщика; без -CertThumbprint не делает
-# ничего — сборка без сертификата должна работать ровно как раньше. Метка времени (/tr) обязательна:
-# без неё подпись «протухает» вместе с сертификатом, и через год-два уже собранный установщик у магазина
-# снова станет «неизвестным издателем».
+# Подпись кода. Вызывается для ShopBase.exe и для готового установщика; без параметров подписи
+# не делает ничего — сборка без сертификата должна работать ровно как раньше.
+# Два способа (выбирается в блоке проверок ниже, $script:SignMode):
+#   thumbprint — обычный сертификат в хранилище Windows: signtool /sha1 <отпечаток>;
+#   dlib       — облачная подпись Microsoft: ключа на машине нет, signtool вызывает библиотеку
+#                Azure.CodeSigning.Dlib.dll (/dlib) с настройками из metadata.json (/dmdf).
+# Метка времени (/tr) обязательна в обоих: без неё подпись «протухает» вместе с сертификатом,
+# и уже собранный установщик у магазина снова станет «неизвестным издателем» (у Microsoft сертификат
+# живёт всего три дня, там без метки времени подпись бессмысленна).
 function Invoke-CodeSign([string]$Path) {
-    if (-not $CertThumbprint) { return }
-    & $script:SignToolPath sign /fd SHA256 /sha1 $CertThumbprint /tr $TimestampUrl /td SHA256 `
-        /d $SignDescription $Path
+    if (-not $script:SignMode) { return }
+    if ($script:SignMode -eq 'dlib') {
+        & $script:SignToolPath sign /fd SHA256 /dlib $SignDlib /dmdf $SignMetadata `
+            /tr $script:SignTimestampUrl /td SHA256 /d $SignDescription $Path
+    } else {
+        & $script:SignToolPath sign /fd SHA256 /sha1 $CertThumbprint `
+            /tr $script:SignTimestampUrl /td SHA256 /d $SignDescription $Path
+    }
     if ($LASTEXITCODE -ne 0) {
         Fail ('Не удалось подписать ' + $Path + ' (signtool вернул код ' + $LASTEXITCODE + ').')
     }
@@ -90,13 +107,56 @@ if (-not (Test-Path -LiteralPath (Join-Path $project 'public\index.php'))) {
 }
 
 # -------------------------- подпись кода (по желанию) --------------------------
+$script:SignMode = ''
 $script:SignToolPath = ''
-if ($CertThumbprint) {
-    if ($CertThumbprint -notmatch '^[0-9A-Fa-f]{40}$') {
-        Fail ('Отпечаток сертификата — это 40 шестнадцатеричных знаков без пробелов (получено: ' + $CertThumbprint + ').')
-    }
-    if (-not $TimestampUrl) {
+$script:SignTimestampUrl = ''
+if ($CertThumbprint -and $SignDlib) {
+    Fail 'Выберите один способ подписи: либо -CertThumbprint (обычный сертификат), либо -SignDlib с -SignMetadata (облачная подпись Microsoft). Оба сразу — нельзя.'
+}
+if ($SignMetadata -and -not $SignDlib) {
+    Fail '-SignMetadata без -SignDlib ничего не даст: metadata.json читает именно библиотека Azure.CodeSigning.Dlib.dll. Укажите оба параметра.'
+}
+if ($CertThumbprint) { $script:SignMode = 'thumbprint' } elseif ($SignDlib) { $script:SignMode = 'dlib' }
+if ($script:SignMode) {
+    if ($PSBoundParameters.ContainsKey('TimestampUrl') -and (-not $TimestampUrl)) {
         Fail 'Без метки времени подпись протухнет вместе с сертификатом. Укажите -TimestampUrl или не задавайте его вовсе (возьмётся значение по умолчанию).'
+    }
+    $script:SignTimestampUrl = $TimestampUrl
+    if (-not $script:SignTimestampUrl) {
+        if ($script:SignMode -eq 'dlib') {
+            $script:SignTimestampUrl = 'http://timestamp.acs.microsoft.com'
+        } else {
+            $script:SignTimestampUrl = 'http://timestamp.digicert.com'
+        }
+    }
+    if ($script:SignMode -eq 'thumbprint') {
+        if ($CertThumbprint -notmatch '^[0-9A-Fa-f]{40}$') {
+            Fail ('Отпечаток сертификата — это 40 шестнадцатеричных знаков без пробелов (получено: ' + $CertThumbprint + ').')
+        }
+    } else {
+        if (-not (Test-Path -LiteralPath $SignDlib)) {
+            Fail ('Не найдена библиотека облачной подписи: ' + $SignDlib + '. Поставьте её командой winget install -e --id Microsoft.Azure.ArtifactSigningClientTools (см. docs\CODE_SIGNING.md).')
+        }
+        if ((Split-Path -Leaf $SignDlib) -ne 'Azure.CodeSigning.Dlib.dll') {
+            Fail ('-SignDlib должен указывать именно на Azure.CodeSigning.Dlib.dll из папки x64 (получено: ' + (Split-Path -Leaf $SignDlib) + ').')
+        }
+        if (-not $SignMetadata) {
+            Fail 'Для облачной подписи нужен ещё -SignMetadata — путь к metadata.json с адресом и именами вашего аккаунта подписи.'
+        }
+        if (-not (Test-Path -LiteralPath $SignMetadata)) {
+            Fail ('Не найден файл настроек подписи: ' + $SignMetadata)
+        }
+        $meta = $null
+        try {
+            $meta = Get-Content -LiteralPath $SignMetadata -Raw -Encoding UTF8 | ConvertFrom-Json
+        } catch {
+            Fail ('Файл ' + $SignMetadata + ' не похож на JSON. Образец — docs\CODE_SIGNING.md.')
+        }
+        foreach ($key in @('Endpoint', 'CodeSigningAccountName', 'CertificateProfileName')) {
+            if (-not $meta.$key) {
+                Fail ('В ' + $SignMetadata + ' нет обязательного поля ' + $key + '. Образец — docs\CODE_SIGNING.md.')
+            }
+        }
     }
     $script:SignToolPath = $SignTool
     if (-not $script:SignToolPath) {
@@ -113,9 +173,14 @@ if ($CertThumbprint) {
     if (-not $script:SignToolPath -or -not (Test-Path -LiteralPath $script:SignToolPath)) {
         Fail 'Не найден signtool.exe. Поставьте Windows SDK («Windows App Certification Kit» хватает) или укажите путь параметром -SignTool.'
     }
-    Write-Host ('Подпись кода: ' + $script:SignToolPath + ', отпечаток ' + $CertThumbprint)
+    if ($script:SignMode -eq 'dlib') {
+        Write-Host ('Подпись кода (облако Microsoft): ' + $script:SignToolPath + ', библиотека ' + $SignDlib)
+    } else {
+        Write-Host ('Подпись кода: ' + $script:SignToolPath + ', отпечаток ' + $CertThumbprint)
+    }
+    Write-Host ('Метка времени: ' + $script:SignTimestampUrl)
 } else {
-    Write-Host 'Сертификат не указан (-CertThumbprint): файлы не будут подписаны, при установке Windows покажет «Windows защитила ваш компьютер». Как это исправить - docs\INSTALLER.md, раздел 2а.' -ForegroundColor Yellow
+    Write-Host 'Сертификат не указан (нет ни -CertThumbprint, ни -SignDlib): файлы не будут подписаны, при установке Windows покажет «Windows защитила ваш компьютер». Как это исправить - docs\CODE_SIGNING.md.' -ForegroundColor Yellow
 }
 
 if (-not $Iscc) {

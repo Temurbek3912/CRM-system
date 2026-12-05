@@ -2435,29 +2435,65 @@ $signPs = (string) file_get_contents(dirname(__DIR__) . '/installer/build_instal
 $signMake = (string) file_get_contents(dirname(__DIR__) . '/installer/make_installer.ps1');
 check('у сборки есть необязательные параметры подписи, по умолчанию пустые',
     str_contains($signPs, "[string]\$CertThumbprint = ''") && str_contains($signPs, "[string]\$SignTool = ''")
-    && str_contains($signPs, "[string]\$TimestampUrl = 'http://timestamp.digicert.com'")
+    && str_contains($signPs, "[string]\$SignDlib = ''") && str_contains($signPs, "[string]\$SignMetadata = ''")
+    && str_contains($signPs, "[string]\$TimestampUrl = ''")
     && str_contains($signPs, "[string]\$SignDescription = 'ShopBase'"));
-check('без отпечатка сертификата ничего не подписывается (сборка как раньше)',
-    (bool) preg_match('/function Invoke-CodeSign\(\[string\]\$Path\) \{\s*if \(-not \$CertThumbprint\) \{ return \}/', $signPs));
+check('без параметров подписи ничего не подписывается (сборка как раньше)',
+    (bool) preg_match('/function Invoke-CodeSign\(\[string\]\$Path\) \{\s*if \(-not \$script:SignMode\) \{ return \}/', $signPs)
+    && (bool) preg_match("/\\\$script:SignMode = ''\s*\n\\\$script:SignToolPath = ''/", $signPs));
 check('подписываются оба файла: ShopBase.exe до сборки установщика и сам установщик',
     (bool) preg_match('/Не удалось собрать ShopBase\.exe.*?Invoke-CodeSign \$exeOut.*?Собираю установщик/s', $signPs)
     && str_contains($signPs, 'Invoke-CodeSign $exe'));
-check('подпись идёт с SHA-256 и меткой времени, иначе она протухнет вместе с сертификатом',
-    str_contains($signPs, 'sign /fd SHA256 /sha1 $CertThumbprint /tr $TimestampUrl /td SHA256')
+check('обычный сертификат подписывается через /sha1 с SHA-256 и меткой времени',
+    str_contains($signPs, 'sign /fd SHA256 /sha1 $CertThumbprint')
+    && str_contains($signPs, '/tr $script:SignTimestampUrl /td SHA256 /d $SignDescription $Path')
     && str_contains($signPs, 'verify /pa /q $Path'));
+check('облачная подпись Microsoft вызывается через /dlib и /dmdf, а не через /sha1',
+    str_contains($signPs, "if (\$script:SignMode -eq 'dlib') {")
+    && str_contains($signPs, 'sign /fd SHA256 /dlib $SignDlib /dmdf $SignMetadata'));
+check('у каждого способа своя служба меток времени по умолчанию (у Microsoft сертификат живёт 3 дня)',
+    str_contains($signPs, "\$script:SignTimestampUrl = 'http://timestamp.acs.microsoft.com'")
+    && str_contains($signPs, "\$script:SignTimestampUrl = 'http://timestamp.digicert.com'"));
 check('ошибка подписи останавливает сборку — неподписанный установщик молча не уедет',
     substr_count($signPs, 'if ($LASTEXITCODE -ne 0) {') >= 2
     && str_contains($signPs, 'Не удалось подписать ') && str_contains($signPs, 'Подпись легла, но Windows её не принимает'));
 check('кривой отпечаток и пропавший signtool.exe ловятся до сборки',
     str_contains($signPs, "if (\$CertThumbprint -notmatch '^[0-9A-Fa-f]{40}\$')")
     && str_contains($signPs, 'Не найден signtool.exe'));
-check('make_installer.ps1 передаёт параметры подписи дальше',
+check('два способа сразу и -SignMetadata без -SignDlib отбиваются до сборки',
+    str_contains($signPs, 'if ($CertThumbprint -and $SignDlib) {')
+    && str_contains($signPs, 'if ($SignMetadata -and -not $SignDlib) {'));
+check('для облачной подписи проверяются библиотека и три обязательных поля metadata.json',
+    str_contains($signPs, "(Split-Path -Leaf \$SignDlib) -ne 'Azure.CodeSigning.Dlib.dll'")
+    && str_contains($signPs, "foreach (\$key in @('Endpoint', 'CodeSigningAccountName', 'CertificateProfileName'))")
+    && str_contains($signPs, 'ConvertFrom-Json'));
+check('пустой -TimestampUrl, заданный явно, останавливает сборку',
+    str_contains($signPs, "\$PSBoundParameters.ContainsKey('TimestampUrl') -and (-not \$TimestampUrl)"));
+check('make_installer.ps1 передаёт оба способа подписи дальше',
     str_contains($signMake, 'if ($CertThumbprint) { $buildArgs.CertThumbprint = $CertThumbprint }')
+    && str_contains($signMake, 'if ($SignDlib) { $buildArgs.SignDlib = $SignDlib }')
+    && str_contains($signMake, 'if ($SignMetadata) { $buildArgs.SignMetadata = $SignMetadata }')
     && str_contains($signMake, 'if ($SignTool) { $buildArgs.SignTool = $SignTool }'));
-check('в docs/INSTALLER.md есть раздел про подпись: что купить и как собрать с ней',
-    str_contains($signDoc = (string) file_get_contents(dirname(__DIR__) . '/docs/INSTALLER.md'), '## 2а. Цифровая подпись установщика')
-    && str_contains($signDoc, 'Microsoft Trusted Signing') && str_contains($signDoc, '-CertThumbprint')
+check('в docs/INSTALLER.md остался короткий раздел про подпись со ссылкой на подробный файл',
+    str_contains($signDoc = (string) file_get_contents(dirname(__DIR__) . '/docs/INSTALLER.md'), '## 2а. Цифровая подпись')
+    && str_contains($signDoc, '[docs/CODE_SIGNING.md](CODE_SIGNING.md)')
+    && str_contains($signDoc, '-CertThumbprint') && str_contains($signDoc, '-SignDlib')
     && str_contains($signDoc, 'Метка времени обязательна'));
+$signGuide = (string) file_get_contents(dirname(__DIR__) . '/docs/CODE_SIGNING.md');
+check('docs/CODE_SIGNING.md разбирает выбор: Trusted Signing Узбекистану недоступен, EV покупать не нужно',
+    str_contains($signGuide, 'Trusted Signing') && str_contains($signGuide, 'Artifact Signing')
+    && str_contains($signGuide, 'Узбекистана в списке нет')
+    && str_contains($signGuide, '## 4. Почему EV покупать не нужно')
+    && str_contains($signGuide, 'Certum') && str_contains($signGuide, 'SSL.com'));
+check('docs/CODE_SIGNING.md говорит, что делать бесплатно и пошагово ведёт к покупке',
+    str_contains($signGuide, '## 2. Пока сертификата нет: что делать бесплатно')
+    && str_contains($signGuide, '**Шаг 1.') && str_contains($signGuide, '**Шаг 7.')
+    && str_contains($signGuide, 'signtool verify /pa /v')
+    && str_contains($signGuide, '## 10. Когда сертификат кончается'));
+check('docs/CODE_SIGNING.md честно пишет, что настоящей подписью ничего не проверено, и даёт источники',
+    str_contains($signGuide, 'ни разу не выполнялись с живым ключом')
+    && str_contains($signGuide, '## Источники')
+    && str_contains($signGuide, 'learn.microsoft.com'));
 
 // =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {

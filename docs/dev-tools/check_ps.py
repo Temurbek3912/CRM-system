@@ -134,7 +134,8 @@ def strip(src, errors, path):
 
 # Переменные, которые PowerShell создаёт сам или которые мы берём из окружения.
 BUILTIN_VARS = {'_', 'true', 'false', 'null', 'args', 'psscriptroot', 'psversiontable', 'lastexitcode',
-                'erroractionpreference', 'progresspreference', 'psitem', 'myinvocation', 'env', 'script', 'global'}
+                'erroractionpreference', 'progresspreference', 'psitem', 'myinvocation', 'env', 'script', 'global',
+                'psboundparameters', 'pshome', 'pwd', 'profile'}
 
 
 def check_vars(path, code, errors):
