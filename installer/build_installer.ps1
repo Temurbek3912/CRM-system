@@ -99,6 +99,13 @@ foreach ($f in @($PhpZip, $MariaDbZip)) {
 foreach ($f in @($VcRedist, $CaBundle)) {
     if ($f -and -not (Test-Path -LiteralPath $f)) { Fail ('Не найден файл: ' + $f) }
 }
+# .NET (распаковка zip) не знает про Set-Location и считает относительные пути от своей папки,
+# а не от текущей. Без этого сборка с .\downloads\... падала на распаковке PHP — уже после
+# того, как проверки сказали «всё на месте».
+$PhpZip = (Resolve-Path -LiteralPath $PhpZip).Path
+$MariaDbZip = (Resolve-Path -LiteralPath $MariaDbZip).Path
+if ($VcRedist) { $VcRedist = (Resolve-Path -LiteralPath $VcRedist).Path }
+if ($CaBundle) { $CaBundle = (Resolve-Path -LiteralPath $CaBundle).Path }
 if ($Version -notmatch '^\d{1,4}(\.\d{1,4}){0,3}$') {
     Fail ('Версия должна быть числами через точку, например 1.0.4 (получено: ' + $Version + ').')
 }

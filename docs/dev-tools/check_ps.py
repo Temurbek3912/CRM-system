@@ -25,6 +25,7 @@ Get-Item Get-Content Set-Content Add-Content Test-Path New-Item Remove-Item Move
 Join-Path Split-Path Start-Process Stop-Process Get-Process Start-Sleep Get-Date New-Object Add-Type
 Write-Host Get-ChildItem Sort-Object Select-Object Where-Object ConvertTo-Json ConvertFrom-Json
 Get-CimInstance Get-ItemProperty Out-Null Write-Output Write-Error Start-Transcript Get-FileHash Get-Command Out-Host
+Resolve-Path Measure-Object ForEach-Object
 '''.split())
 
 PS7_ONLY = [(re.compile(r'&&'), '&&'), (re.compile(r'\|\|'), '||'), (re.compile(r'\?\?'), '??'), (re.compile(r'\?\.'), '?.')]
