@@ -39,13 +39,16 @@ function drawFrame(int $size): string
         }
     };
 
-    $roundRect(0, 0, $s - 1, $s - 1, $p(14), $purple);       // фон
-    $roundRect($p(16), $p(24), $p(48), $p(51), $p(2), $white); // витрина
-    imagefilledrectangle($im, $p(27), $p(34), $p(37), $p(51), $purple); // дверь
-    $roundRect($p(12), $p(13), $p(52), $p(23), $p(2), $gold);  // навес
-    foreach ([17, 27, 37, 47] as $cx) {                        // фестоны навеса
-        imagefilledellipse($im, $p($cx), $p(23), $p(10), $p(10), $gold);
+    $roundRect(0, 0, $s - 1, $s - 1, $p(14), $purple);            // фон
+    $roundRect($p(14), $p(25), $p(50), $p(52), $p(2.5), $white);  // витрина
+    // Дверь с круглым верхом: прямоугольник до верха проёма плюс полукруг сверху.
+    imagefilledrectangle($im, $p(26), $p(42), $p(38), $p(52), $purple);
+    imagefilledellipse($im, $p(32), $p(42), $p(12), $p(12), $purple);
+    // Навес: сначала фестоны, поверх них полотно — иначе на стыке видна светлая нитка от сглаживания.
+    foreach ([14.75, 26.25, 37.75, 49.25] as $cx) {
+        imagefilledellipse($im, $p($cx), $p(25), $p(11.5), $p(11.5), $gold);
     }
+    $roundRect($p(9), $p(14), $p(55), $p(25), $p(2.5), $gold);
 
     $out = imagecreatetruecolor($size, $size);
     imagealphablending($out, false);

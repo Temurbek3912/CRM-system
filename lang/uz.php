@@ -1650,6 +1650,7 @@ Sozlamalar → Zaxira nusxalar bo'limida papkani tekshiring.",
     'setup.step_shop' => '1-qadam. Do\'koningiz',
     'setup.step_owner' => '2-qadam. Egasi',
     'setup.logo' => 'Logotip (keyin ham mumkin)',
+    'setup.currency_hint' => "Pulni nimada sanaysiz: «{cur}», «₸», «\$», «so'm». Bo'sh qoldirsangiz «{cur}» bo'ladi. Keyin «Sozlamalar → Do'kon»da o'zgaradi.",
     // Этап 7.11: «Штрихкоды» — массовая печать наклеек
     'bc.title' => 'Shtrixkodlar va yorliqlar',
     'bc.sub' => 'Mahsulotlarni belgilang, yorliqni tekshiring va «Chop etish»ni bosing',

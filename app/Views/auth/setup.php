@@ -71,6 +71,21 @@ use App\Core\View;
                     <label for="shop_address"><?= t('bf.address') ?></label>
                     <input type="text" id="shop_address" name="shop_address" maxlength="255" value="<?= View::e($old['shop_address'] ?? '') ?>" autocomplete="street-address">
                 </div>
+                <?php /* Валюта спрашивается сразу: магазин не в Узбекистане иначе видит «сум» на всех ценах, пока не
+                         найдёт «Настройки → Магазин». Поле то же самое (app_settings.currency_label), потом его можно сменить. */ ?>
+                <div class="field">
+                    <label for="currency_label"><?= t('settings.currency_label') ?></label>
+                    <input type="text" id="currency_label" name="currency_label" maxlength="12" list="setup-currencies"
+                           value="<?= View::e($old['currency_label'] ?? '') ?>" placeholder="<?= View::e(I18n::defaultCurrency()) ?>"
+                           aria-describedby="currency-hint">
+                    <datalist id="setup-currencies">
+                        <?php // Обозначение языка (сум / so'm) берётся из переводов: кириллицы в коде быть не должно. ?>
+                        <?php foreach (array_unique([I18n::defaultCurrency(), '₸', '₽', '$', '€', '¥', '₺']) as $cur): ?>
+                            <option value="<?= View::e($cur) ?>"></option>
+                        <?php endforeach; ?>
+                    </datalist>
+                    <p id="currency-hint" class="field-hint"><?= t('setup.currency_hint', ['cur' => I18n::defaultCurrency()]) ?></p>
+                </div>
                 <p class="bf-lbl"><?= t('bf.preview') ?></p>
                 <?php $bpName = (string) ($old['shop_name'] ?? ''); $bpLogo = null; $bpSub = (string) ($old['shop_address'] ?? ''); ?>
                 <?php require __DIR__ . '/../partials/brand_preview.php'; ?>

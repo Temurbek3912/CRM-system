@@ -4,7 +4,8 @@
 # Пароль владельца генерируется случайно и нигде не печатается.
 # Без down -v (этап 7.10): второй экземпляр на отдельной пустой базе, демо-база не трогается —
 #   docker compose exec -T db mariadb -uroot -proot -e "CREATE DATABASE qarz_wiz"
-#   docker compose run -d --rm --name qarz-wiz -p 127.0.0.1:8091:8000 -e QARZ_DB_NAME=qarz_wiz -e QARZ_DB_USER=root \
+#   (в Git Bash обязательно MSYS_NO_PATHCONV=1, иначе /app/... в -e превратится в C:/Program Files/Git/app/...)
+#   MSYS_NO_PATHCONV=1 docker compose run -d --rm --name qarz-wiz -p 127.0.0.1:8091:8000 -e QARZ_DB_NAME=qarz_wiz -e QARZ_DB_USER=root \
 #     -e QARZ_DB_PASSWORD=root -e QARZ_SEED_DEMO=0 -e QARZ_STORAGE_DIR=/app/storage/wiz/storage \
 #     -e QARZ_UPLOADS_DIR=/app/storage/wiz/uploads -e QARZ_BRAND_DIR=/app/storage/wiz/brand app
 #   WIZ_DB=qarz_wiz WIZ_DIR=storage/wiz bash tests/setup_wizard.sh http://localhost:8091
@@ -44,6 +45,9 @@ LOGO_TMP="$(mktemp -d ./.wiz_logo.XXXXXX)"
 trap 'rm -f "$JAR" "$JAR2"; rm -rf "$LOGO_TMP"' EXIT
 docker compose exec -T app php -r '$i=imagecreatetruecolor(256,256);imagefilledrectangle($i,0,0,256,256,imagecolorallocate($i,30,110,70));imagepng($i);' > "$LOGO_TMP/logo.png"
 printf '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><rect width="50" height="50"/></svg>' > "$LOGO_TMP/logo.svg"
+# Знак валюты (₸) передаём файлом: не-ASCII в аргументах командной строки родной curl для Windows
+# превращает в «?». Файл — рядом с логотипом, в папке проекта: /tmp из MSYS этот curl тоже не видит.
+printf '\342\202\270' > "$LOGO_TMP/currency.txt"; CUR="$(cat "$LOGO_TMP/currency.txt")"
 T="$(csrf "$JAR" /setup)"
 loc=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" --form-string "_csrf=$T" --form-string "shop_name=Wizard Shop" \
   --form-string "full_name=Test Owner" --form-string "username=owner.test" --form-string "password=$PASS" --form-string "password_confirm=$PASS" \
@@ -55,11 +59,16 @@ T="$(csrf "$JAR" /setup)"
 loc=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" --form-string "_csrf=$T" --form-string "shop_name=Wizard Shop" \
   --form-string "full_name=Test Owner" --form-string "username=owner.test" --form-string "password=$PASS" --form-string "password_confirm=$PASS" \
   --form-string "shop_phone=+998 90 111 22 33" --form-string "shop_address=Fergana, Mustaqillik 12" \
+  -F "currency_label=<$LOGO_TMP/currency.txt" \
   -F "shop_logo=@$LOGO_TMP/logo.png;type=image/png" "$BASE/setup")
 [[ "$loc" == */dashboard ]] && ok "владелец создан, сразу вход" || bad "создание: $loc"
 wsql() { docker compose exec -T db mariadb -uroot -proot "$WIZ_DB" -N -e "$1" 2>/dev/null | tr -d '\r'; }
 [ "$(wsql "SELECT setting_value FROM app_settings WHERE setting_key='shop_phone'")|$(wsql "SELECT setting_value FROM app_settings WHERE setting_key='shop_address'")" = "+998 90 111 22 33|Fergana, Mustaqillik 12" ] \
   && ok "мастер: телефон и адрес для чека сохранены" || bad "мастер: телефон/адрес не сохранены"
+# Этап 7.18: валюта спрашивается в мастере — и сразу видна на ценах, без похода в настройки.
+[ "$(wsql "SELECT setting_value FROM app_settings WHERE setting_key='currency_label'")" = "$CUR" ] \
+  && ok "мастер: валюта сохранена" || bad "мастер: валюта не сохранена"
+curl -s -b "$JAR" "$BASE/products" | grep -q -- "$CUR" && ok "валюта из мастера — на экране" || bad "валюты из мастера нет на экране"
 LOGO="$(wsql "SELECT setting_value FROM app_settings WHERE setting_key='shop_logo'")"
 case "$LOGO" in /uploads/brand/logo_*.png) ok "мастер: логотип сохранён ($LOGO)";; *) bad "мастер: логотип '$LOGO'";; esac
 curl -s -b "$JAR" "$BASE/dashboard" | grep -q "src=\"$LOGO\"" && ok "логотип из мастера — в шапке" || bad "в шапке нет логотипа из мастера"

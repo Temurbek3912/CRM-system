@@ -50,7 +50,11 @@ class SetupController
         foreach (['shop_phone', 'shop_address'] as $key) {
             $contacts[$key] = mb_substr(trim((string) preg_replace('/[\x00-\x1F]/u', '', (string) ($_POST[$key] ?? ''))), 0, 255);
         }
-        $old = ['full_name' => $fullName, 'username' => $username, 'shop_name' => $shopName] + $contacts;
+        // Валюта спрашивается на первом запуске: магазин не в Узбекистане иначе видит «сум» на всех ценах. Проверки
+        // те же, что в «Настройки → Магазин» (SettingsController): до 12 знаков, без управляющих символов и угловых скобок.
+        // Пусто — остаётся обозначение языка (сум / so'm), как было до этого.
+        $currency = mb_substr(trim((string) preg_replace('/[\x00-\x1F<>]/u', '', (string) ($_POST['currency_label'] ?? ''))), 0, 12);
+        $old = ['full_name' => $fullName, 'username' => $username, 'shop_name' => $shopName, 'currency_label' => $currency] + $contacts;
 
         $errors = [];
         if ($shopName === '') {
@@ -122,6 +126,9 @@ class SetupController
                 if ($value !== '') {
                     $setting->execute(['k' => $key, 'v' => $value]);
                 }
+            }
+            if ($currency !== '') {
+                $setting->execute(['k' => 'currency_label', 'v' => $currency]);
             }
             if ($logoUrl !== null) {
                 $setting->execute(['k' => \App\Core\Brand::SETTING_LOGO, 'v' => $logoUrl]);
