@@ -44,7 +44,7 @@ import { lowContrast, smallTargets, clippedText } from './ui_audit.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { writeFileSync, unlinkSync, existsSync, readFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, unlinkSync, existsSync, readFileSync, mkdirSync, statSync } from 'node:fs';
 
 const BASE = process.argv[2] || process.env.QARZ_E2E_BASE || 'http://localhost:8080';
 const LOGIN = process.env.QARZ_SMOKE_USER || 'nishonova';
@@ -747,6 +747,26 @@ try {
   ok('«О программе»: версия программы первой строкой',
     (await page.locator('.set-pane table.data tbody tr').first().locator('td').allTextContents())
       .map((x) => x.trim()).join('|') === 'Версия программы|не из установщика');
+  // После аудита, совет 5: «Собрать отчёт для поддержки». Нажатие по кнопке Playwright превращает в скачивание,
+  // а незавершённый переход такой страницы валит прогон в самом конце — поэтому отправляем ту же форму тем же
+  // сеансом через page.request (настоящий POST с токеном формы). Живое нажатие проверено в tests/smoke.sh.
+  {
+    const supCsrf = await page.locator('form[action="/settings/support-report"] input[name=_csrf]').getAttribute('value');
+    ok('«О программе»: кнопка «Собрать отчёт для поддержки» на месте',
+      await page.locator('[data-support-report]').isVisible() && !!supCsrf);
+    // connection: close обязателен: иначе открытый сокет этого запроса занимает единственный процесс php -S
+    // в Docker, и следующие страницы прогона начинают отваливаться по тайм-ауту.
+    const supRes = await page.request.post(`${BASE}/settings/support-report`, { form: { _csrf: supCsrf }, headers: { connection: 'close' } });
+    const supBody = await supRes.body();
+    ok('«Собрать отчёт для поддержки» — отдаётся zip с именем shopbase-support-….zip',
+      supRes.status() === 200 && supRes.headers()['content-type'] === 'application/zip'
+      && /filename="shopbase-support-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}\.zip"/.test(supRes.headers()['content-disposition'] || '')
+      && supBody.subarray(0, 2).toString() === 'PK' && supBody.length > 500,
+      `${supRes.status()} ${supRes.headers()['content-disposition'] || ''} ${supBody.length} байт`);
+    await page.goto(`${BASE}/settings/activity`);
+    ok('сбор отчёта виден в журнале действий',
+      ((await page.locator('table').first().textContent()) || '').includes('Собран отчёт для поддержки'));
+  }
   await page.goto(`${BASE}/settings?tab=notify`);
   ok('старое имя вкладки ?tab=notify → «Telegram»', (await page.locator('.set-nav a[aria-current=page]').getAttribute('data-tab')) === 'telegram');
 

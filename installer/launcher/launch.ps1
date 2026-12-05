@@ -253,6 +253,8 @@ function Set-AppEnv {
     $env:QARZ_UPLOADS_DIR = $AppUploads
     $env:QARZ_BRAND_DIR   = $BrandDir
     $env:QARZ_NET_DIR     = $NetDir
+    # Журналы лаунчера (launcher.log, check.txt) — их кладёт в «Отчёт для поддержки» App\Services\SupportReport.
+    $env:QARZ_LAUNCHER_LOG_DIR = $LogDir
 }
 
 # ----------------------- название и значок магазина (этап 7.10b) -----------------------

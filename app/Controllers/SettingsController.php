@@ -7,6 +7,7 @@ use App\Core\AdminBotService;
 use App\Core\AppLog;
 use App\Core\AppVersion;
 use App\Core\Auth;
+use App\Core\Bytes;
 use App\Core\BotLinks;
 use App\Core\BackupGenerator;
 use App\Core\ClientBotService;
@@ -22,6 +23,7 @@ use App\Core\StaffLogin;
 use App\Services\ActivityLogService;
 use App\Services\BackupService;
 use App\Services\FinanceException;
+use App\Services\SupportReport;
 
 class SettingsController
 {
@@ -87,7 +89,7 @@ class SettingsController
             'restoreReport'      => $restoreReport,
             'healthLog'          => $isOwner ? AppLog::recentLines(30) : [],
             // Размер данных — из information_schema, а не генерацией полного дампа при каждом открытии страницы.
-            'healthDataSize'     => $isOwner ? $this->formatBytes((new BackupService($db))->databaseSize()) : null,
+            'healthDataSize'     => $isOwner ? Bytes::format((new BackupService($db))->databaseSize()) : null,
             'healthAppVersion'   => AppVersion::label(),
             'healthPhpVersion'   => PHP_VERSION,
             'healthCurl'         => function_exists('curl_init'),
@@ -760,6 +762,28 @@ class SettingsController
     }
 
     /**
+     * «Собрать отчёт для поддержки» (после аудита, совет 5): один zip для того, кто помогает с программой.
+     * Только владелец (право support.report), только POST с CSRF-токеном — чтобы чужая страница не могла
+     * выкачать журналы ссылкой или картинкой. Что внутри и чего внутри нет — в App\Services\SupportReport.
+     */
+    public function supportReport(): void
+    {
+        Auth::requirePermission('support.report');
+        Csrf::requireValid();
+
+        $zip = SupportReport::build(Database::connection());
+
+        Activity::log('support_report', 'system');
+
+        header('Content-Type: application/zip');
+        header('Content-Disposition: attachment; filename="' . SupportReport::filename() . '"');
+        header('Content-Length: ' . strlen($zip));
+        header('X-Content-Type-Options: nosniff');
+        echo $zip;
+        exit;
+    }
+
+    /**
      * Восстановление из файла: только владелец, с его паролем и галочкой «понимаю». Перед заменой данных
      * текущие сохраняются в storage/backups (страховочная копия) — восстановление можно откатить.
      */
@@ -850,16 +874,5 @@ class SettingsController
         $_SESSION['flash_error'] = $message;
         header('Location: /settings?tab=backup');
         exit;
-    }
-
-    private function formatBytes(int $bytes): string
-    {
-        if ($bytes < 1024) {
-            return $bytes . ' ' . t('unit.b');
-        }
-        if ($bytes < 1024 * 1024) {
-            return round($bytes / 1024, 1) . ' ' . t('unit.kb');
-        }
-        return round($bytes / (1024 * 1024), 2) . ' ' . t('unit.mb');
     }
 }

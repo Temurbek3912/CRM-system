@@ -314,6 +314,7 @@ $router->post('/settings/users/{id}/reset-password', function (string $id) use (
 });
 $router->get('/settings/activity', [$settings, 'activity']);
 $router->get('/settings/backup.sql', [$settings, 'backup']);
+$router->post('/settings/support-report', [$settings, 'supportReport']);   // отчёт для поддержки (после аудита, совет 5)
 $router->post('/settings/restore', [$settings, 'restore']);
 $router->post('/settings/restore/rollback', [$settings, 'rollbackRestore']);
 $router->post('/settings/backup-cloud', [$settings, 'saveCloudBackup']);

@@ -1012,6 +1012,36 @@ page="$(curl -s -b "$JAR" "$BASE/settings?tab=system")"
 rm -f version.txt
 grep -q '<strong data-app-version>9.9.9</strong>' <<<"$page" \
   && ok "«О программе»: version.txt от сборки — показан его номер" || bad "version.txt есть, а номер в настройках не появился"
+# После аудита, совет 5: «Собрать отчёт для поддержки» — только владелец, только POST с токеном.
+grep -q 'action="/settings/support-report"' <<<"$page" && grep -q 'data-support-report' <<<"$page" \
+  && ok "«О программе»: кнопка «Собрать отчёт для поддержки»" || bad "нет кнопки отчёта для поддержки"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/settings/support-report")" = "404" ] \
+  && ok "отчёт для поддержки: ссылкой (GET) не скачать" || bad "GET /settings/support-report отвечает не 404"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" --data-urlencode "_csrf=нет" "$BASE/settings/support-report")" = "419" ] \
+  && ok "отчёт для поддержки: без CSRF-токена 419" || bad "отчёт для поддержки отдаётся без токена"
+t="$(csrf /settings)"
+RZIP="$(mktemp)"
+RHDR="$(curl -s -D - -o "$RZIP" -b "$JAR" -c "$JAR" --data-urlencode "_csrf=$t" "$BASE/settings/support-report")"
+grep -qi 'Content-Type: application/zip' <<<"$RHDR" && grep -qi 'filename="shopbase-support-' <<<"$RHDR" \
+  && ok "отчёт для поддержки: отдаётся zip с именем shopbase-support-…" || bad "заголовки отчёта: $(grep -i 'content-\|filename' <<<"$RHDR" | tr '\r\n' ' ')"
+head -c 4 "$RZIP" | grep -q 'PK' && [ "$(stat -c%s "$RZIP")" -gt 500 ] \
+  && ok "отчёт для поддержки: внутри настоящий архив ($(stat -c%s "$RZIP") байт)" || bad "отчёт не похож на zip: $(stat -c%s "$RZIP") байт"
+python -I -c "
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+bad = z.testzip()
+names = z.namelist()
+txt = z.read('otchet.txt').decode('utf-8')
+assert bad is None, bad
+assert names == ['otchet.txt', 'app.log'], names
+assert 'password_hash' not in txt and '\$2y\$' not in txt, 'в отчёте хеши паролей'
+assert 'не из установщика' in txt, 'в отчёте нет версии'
+print('ok')
+" "$RZIP" >/dev/null 2>&1 \
+  && ok "отчёт для поддержки: otchet.txt и app.log, без хешей паролей" || bad "содержимое отчёта не прошло проверку"
+grep -q 'Собран отчёт для поддержки' <<<"$(curl -s -b "$JAR" "$BASE/settings/activity")" \
+  && ok "журнал показывает «Собран отчёт для поддержки»" || bad "сбор отчёта не попал в журнал действий"
+rm -f "$RZIP"
 CJAR="$(mktemp)"
 CTOKEN="$(curl -s -b "$CJAR" -c "$CJAR" "$BASE/login" | grep -o 'name="_csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"$//')"
 curl -s -o /dev/null -b "$CJAR" -c "$CJAR" --data-urlencode "_csrf=$CTOKEN" --data-urlencode "username=$CASH_LOGIN" --data-urlencode "password=$CASH_PASS" "$BASE/login"
@@ -1020,6 +1050,8 @@ tabs="$(grep -o 'data-tab="[a-z]*"' <<<"$page" | tr '\n' ' ')"
 [ "$tabs" = 'data-tab="printer" data-tab="telegram" data-tab="password" ' ] && ok "кассиру видны 3 раздела настроек (без магазина, сотрудников, копий, системы)" || bad "разделы кассира: $tabs"
 page="$(curl -s -b "$CJAR" "$BASE/settings?tab=system")"
 grep -q 'data-tab="system"\|healthDataSize\|settings/activity' <<<"$page" && bad "кассир открыл «О программе»" || ok "кассир: ?tab=system → свой раздел, системы нет"
+grep -q 'data-support-report' <<<"$page" && bad "кассир видит кнопку отчёта для поддержки" || ok "кассиру не видна кнопка отчёта для поддержки"
+[ "$(cash_code POST /settings/support-report)" = "403" ] && ok "кассир POST /settings/support-report → 403" || bad "кассир скачал отчёт для поддержки"
 grep -q 'export.csv' <<<"$(curl -s -b "$CJAR" "$BASE/reports/sales")" && bad "кассиру видна кнопка Excel" || ok "кассиру нет кнопки Excel (нет reports.view)"
 rm -f "$CJAR"
 

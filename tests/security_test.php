@@ -2327,6 +2327,109 @@ check('номер версии в сборку кладёт installer\build_inst
 check('переводы версии ru и uz', I18n::t('settings.app_version') !== 'settings.app_version');
 
 // =====================================================================================================
+echo "\n== После аудита, совет 5: отчёт для поддержки\n";
+$zipText = str_repeat("строка отчёта\n", 200);
+$zipW = new App\Core\ZipWriter();
+$zipW->add('a.txt', $zipText);
+$zipW->add('b.txt', 'x');
+$zipBytes = $zipW->build(1764930000);
+check('zip собирается без расширения zip: подпись, оба файла и конец архива на месте',
+    str_starts_with($zipBytes, "PK\x03\x04") && str_contains($zipBytes, "PK\x05\x06")
+    && substr_count($zipBytes, "PK\x01\x02") === 2 && str_contains($zipBytes, 'a.txt') && str_contains($zipBytes, 'b.txt'));
+check('zip: число записей в конце архива совпадает с числом файлов',
+    str_contains($zipBytes, "PK\x05\x06" . pack('vvvv', 0, 0, 2, 2)));
+$zipEntries = [];
+$pos = 0;
+while (($pos = strpos($zipBytes, "PK\x03\x04", $pos)) !== false) {
+    $head = unpack('vver/vflag/vmethod/vtime/vdate/Vcrc/Vcsize/Vusize/vnamelen/vextralen', substr($zipBytes, $pos + 4, 26));
+    $name = substr($zipBytes, $pos + 30, (int) $head['namelen']);
+    $body = substr($zipBytes, $pos + 30 + (int) $head['namelen'] + (int) $head['extralen'], (int) $head['csize']);
+    $zipEntries[$name] = ['raw' => (int) $head['method'] === 8 ? (string) gzinflate($body) : $body,
+                          'crc' => (int) $head['crc'], 'usize' => (int) $head['usize']];
+    $pos += 30;
+}
+check('zip: файл распаковывается обратно байт в байт, crc32 и размер сходятся',
+    count($zipEntries) === 2 && ($zipEntries['a.txt']['raw'] ?? '') === $zipText
+    && ($zipEntries['a.txt']['crc'] ?? 0) === crc32($zipText)
+    && ($zipEntries['a.txt']['usize'] ?? 0) === strlen($zipText)
+    && ($zipEntries['b.txt']['raw'] ?? '') === 'x');
+$zipBadNames = 0;
+foreach (['../x.txt', 'dir/x.txt', 'отчёт.txt', '', str_repeat('a', 90)] as $zipName) {
+    try {
+        (new App\Core\ZipWriter())->add($zipName, 'x');
+    } catch (\InvalidArgumentException) {
+        $zipBadNames++;
+    }
+}
+check('zip: имя с папкой, кириллицей, пустое или слишком длинное отвергается', $zipBadNames === 5);
+
+check('отчёт для поддержки — право «только владелец», сотруднику его не выдать',
+    in_array('support.report', Permissions::OWNER_ONLY, true) && Permissions::isKnown('support.report')
+    && !Permissions::isGrantable('support.report') && !Permissions::allows('manager', 'support.report', ['support.report' => true])
+    && Permissions::allows('owner', 'support.report'));
+$setSrcS = (string) file_get_contents(dirname(__DIR__) . '/app/Controllers/SettingsController.php');
+check('скачивание отчёта: только POST с CSRF-токеном и правом support.report',
+    (bool) preg_match("/function supportReport\(\): void\s*\{\s*Auth::requirePermission\('support\.report'\);\s*Csrf::requireValid\(\);/s", $setSrcS)
+    && str_contains($indexSrc, "\$router->post('/settings/support-report', [\$settings, 'supportReport']);")
+    && !str_contains($indexSrc, "get('/settings/support-report"));
+
+$scrubbed = App\Services\SupportReport::scrub(
+    "api.telegram.org/bot123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw/sendMessage\n"
+    . "db password = Hq8s2ZxvQ1\nPIN: 4821\ntoken=abcdefghij\n"
+);
+check('чистка журнала: токен бота, пароль и PIN заменяются на ***',
+    !str_contains($scrubbed, 'AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw') && !str_contains($scrubbed, 'Hq8s2ZxvQ1')
+    && !str_contains($scrubbed, '4821') && !str_contains($scrubbed, 'abcdefghij')
+    && str_contains($scrubbed, 'api.telegram.org/bot***'));
+
+// Заданный токен бота в отчёт попасть не должен — только «задан»; незаданный секрет — «не задан».
+App\Core\Settings::set('telegram_client_bot_token', 'SECRET-CLIENT-TOKEN');
+App\Core\Settings::set('telegram_staff_bot_token', 'SECRET-STAFF-TOKEN');
+App\Core\Settings::set('backup_cloud_folder', null);
+App\Core\Settings::set('telegram_client_bot_username', 'shop_bot');
+$supText = App\Services\SupportReport::summary($db, 1764930000);
+check('в отчёте нет токенов ботов — только «задан / не задан»',
+    !str_contains($supText, 'SECRET-CLIENT-TOKEN') && !str_contains($supText, 'SECRET-STAFF-TOKEN')
+    && str_contains($supText, 'telegram_client_bot_token: ' . I18n::t('support.secret_set'))
+    && str_contains($supText, 'telegram_staff_bot_token: ' . I18n::t('support.secret_set'))
+    && str_contains($supText, 'backup_cloud_folder: ' . I18n::t('support.secret_unset')));
+check('в отчёте нет хешей паролей, PIN-кодов и имён клиентов — только числа записей',
+    !str_contains($supText, '$2y$') && !str_contains($supText, 'password_hash') && !str_contains($supText, 'pin_hash')
+    && !str_contains($supText, "O'Brien") && !str_contains($supText, 'Клиент Один')
+    && (bool) preg_match('/\n  clients: \d+/', $supText));
+check('в отчёте есть версии, миграции и настройки без секретов',
+    str_contains($supText, I18n::t('support.title'))
+    && str_contains($supText, I18n::t('settings.php_version') . ': ' . PHP_VERSION)
+    && str_contains($supText, I18n::t('settings.app_version') . ': ')
+    && str_contains($supText, '021_product_variants')
+    && str_contains($supText, '  currency_label = ')
+    && str_contains($supText, '  telegram_client_bot_username = shop_bot')
+    && str_contains($supText, I18n::t('support.privacy_note')));
+check('список безопасных настроек и список секретов не пересекаются',
+    array_intersect(App\Services\SupportReport::SAFE_SETTINGS, App\Services\SupportReport::SECRET_SETTINGS) === []);
+$supZip = App\Services\SupportReport::build($db, 1764930000);
+check('готовый отчёт — настоящий zip, внутри otchet.txt и app.log',
+    str_starts_with($supZip, "PK\x03\x04") && str_contains($supZip, 'otchet.txt') && str_contains($supZip, 'app.log')
+    && (bool) preg_match('/^shopbase-support-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}\.zip$/', App\Services\SupportReport::filename(1764930000)));
+putenv('QARZ_LAUNCHER_LOG_DIR=C:/ProgramData/ShopBase/logs');
+$supLauncher = App\Services\SupportReport::launcherFiles();
+putenv('QARZ_LAUNCHER_LOG_DIR');
+putenv('QARZ_STORAGE_DIR=C:/ProgramData/ShopBase/storage');
+$supLogDir = App\Core\Paths::launcherLogs();
+putenv('QARZ_STORAGE_DIR');
+check('журналы лаунчера Windows берутся из папки данных, в Docker их просто нет',
+    App\Core\Paths::launcherLogs() === null && App\Services\SupportReport::launcherFiles() === []
+    && $supLauncher === ['launcher.log' => 'C:/ProgramData/ShopBase/logs/launcher.log',
+                         'check.txt' => 'C:/ProgramData/ShopBase/logs/check.txt']
+    && $supLogDir === 'C:/ProgramData/ShopBase/logs');
+check('размер данных одним видом и в настройках, и в отчёте',
+    App\Core\Bytes::format(512) === '512 ' . I18n::t('unit.b')
+    && App\Core\Bytes::format(2048) === '2 ' . I18n::t('unit.kb')
+    && App\Core\Bytes::format(3 * 1024 * 1024) === '3 ' . I18n::t('unit.mb'));
+check('переводы отчёта ru и uz', I18n::t('settings.support_btn') !== 'settings.support_btn'
+    && I18n::t('log.support_report') !== 'log.support_report' && I18n::t('support.sec_app') !== 'support.sec_app');
+
+// =====================================================================================================
 foreach (glob($tmpDir . '/*') ?: [] as $f) {
     @unlink($f);
 }

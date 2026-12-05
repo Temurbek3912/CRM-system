@@ -13,6 +13,12 @@ class AppLog
 {
     private const MAX_BYTES = 2 * 1024 * 1024; // 2 МБ — после этого начинаем заново, не даём расти бесконечно
 
+    /** Путь к своему файлу журнала — его кладёт в отчёт для поддержки App\Services\SupportReport. */
+    public static function file(): string
+    {
+        return self::path();
+    }
+
     private static function path(): string
     {
         $dir = Paths::storage() . '/logs';

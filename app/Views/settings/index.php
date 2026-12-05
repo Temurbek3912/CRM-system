@@ -617,6 +617,17 @@ $bfRest = array_diff_key(\App\Core\ShopInfo::FIELDS, array_flip(['shop_name', 's
             <?php endif; ?>
         </div>
 
+        <?php if (Auth::can('support.report')): ?>
+        <div class="ui-card set-card">
+            <h2 class="set-h"><?= t('settings.support_title') ?></h2>
+            <p class="rp-muted"><?= t('settings.support_desc') ?></p>
+            <form method="post" action="/settings/support-report">
+                <?= Csrf::field() ?>
+                <button type="submit" class="ui-btn" data-support-report><?= Icon::svg('package-down') ?> <?= t('settings.support_btn') ?></button>
+            </form>
+        </div>
+        <?php endif; ?>
+
         <?php if (Auth::can('activity.view')): ?>
         <div class="ui-card set-card">
             <h2 class="set-h"><?= t('settings.activity_log') ?></h2>

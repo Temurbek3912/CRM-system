@@ -56,6 +56,22 @@ final class Paths
         return self::fromEnv('QARZ_NET_DIR') ?? self::storage() . '/net';
     }
 
+    /**
+     * Журналы лаунчера Windows: launcher.log и check.txt («Проверка ShopBase»). Их пишет не программа, а
+     * installer\launcher\launch.ps1 — в <папка данных>\logs, рядом с storage (QARZ_STORAGE_DIR). Лаунчер
+     * задаёт QARZ_LAUNCHER_LOG_DIR; у установок до этого (1.0.4 и раньше) переменной нет, поэтому берём
+     * папку рядом со storage. В Docker и на своём хостинге лаунчера нет — тогда null.
+     */
+    public static function launcherLogs(): ?string
+    {
+        $explicit = self::fromEnv('QARZ_LAUNCHER_LOG_DIR');
+        if ($explicit !== null) {
+            return $explicit;
+        }
+        $storage = self::fromEnv('QARZ_STORAGE_DIR');
+        return $storage === null ? null : dirname($storage) . '/logs';
+    }
+
     private static function fromEnv(string $name): ?string
     {
         $value = getenv($name);
